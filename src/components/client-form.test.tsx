@@ -141,6 +141,111 @@ describe("ClientForm — campo Site", () => {
     expect(body.website).toBe("example.com");
   });
 
+  it("edita cliente quando os campos opcionais retornam null", async () => {
+    const fetchMock = mockFetch((_url, init) =>
+      init?.method === "PUT"
+        ? jsonResponse({ id: "client-1" })
+        : jsonResponse(
+            savedClient({
+              trade_name: null,
+              tax_id: null,
+              industry: null,
+              website: null,
+              phone: null,
+              email: null,
+              postal_code: null,
+              street: null,
+              street_number: null,
+              complement: null,
+              city: null,
+              state: null,
+              country: null,
+              notes: null,
+              logo_path: null,
+              contacts: [
+                {
+                  id: "contact-1",
+                  full_name: "Ana Souza",
+                  job_title: null,
+                  email: null,
+                  phone: null,
+                  mobile: null,
+                  birthday: null,
+                  linkedin_url: null,
+                  notes: null,
+                  is_primary: true,
+                },
+              ],
+            }),
+          ),
+    );
+
+    render(<ClientForm id="client-1" />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /Razão social/ })).toHaveValue(
+        "Aurora Tecnologia",
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Salvar cliente" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: "E-mail geral" })).toHaveValue(
+      "",
+    );
+    expect(screen.getByRole("textbox", { name: "E-mail" })).toHaveValue("");
+    expect(
+      screen.getByRole("textbox", { name: "Perfil do LinkedIn" }),
+    ).toHaveValue("");
+
+    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/clients/client-1",
+        expect.objectContaining({ method: "PUT" }),
+      ),
+    );
+    const putCall = fetchMock.mock.calls.find(
+      ([, init]) => (init as RequestInit | undefined)?.method === "PUT",
+    )!;
+    const body = JSON.parse((putCall[1] as RequestInit).body as string);
+    expect(body.company_name).toBe("Aurora Tecnologia");
+    expect(body.website).toBe("");
+    expect(body.email).toBe("");
+    expect(body.contacts[0]).toMatchObject({
+      id: "contact-1",
+      full_name: "Ana Souza",
+      email: "",
+      linkedin_url: "",
+    });
+  });
+
+  it.each([
+    ["contatos fora de um array", { contacts: { id: "contact-1" } }],
+    ["um campo opcional com tipo inesperado", { email: 42 }],
+  ])(
+    "impede salvar quando a resposta de edição tem %s",
+    async (_description, invalidData) => {
+      const fetchMock = mockFetch(() => jsonResponse(savedClient(invalidData)));
+      render(<ClientForm id="client-1" />);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "A resposta do cliente contém dados inválidos.",
+      );
+      const saveButton = screen.getByRole("button", {
+        name: "Salvar cliente",
+      });
+      expect(saveButton).toBeDisabled();
+
+      fireEvent.click(saveButton);
+
+      expect(
+        fetchMock.mock.calls.some(([, init]) => init?.method === "PUT"),
+      ).toBe(false);
+    },
+  );
+
   it("salva o cliente sem exigir contato", async () => {
     const fetchMock = mockFetch();
     render(<ClientForm />);

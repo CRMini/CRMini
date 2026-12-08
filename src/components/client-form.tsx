@@ -124,10 +124,77 @@ const initial: FormData = {
   contacts: [emptyContact()],
 };
 
+function formString(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value !== "string")
+    throw new Error("A resposta do cliente contém dados inválidos.");
+  return value;
+}
+
+function normalizeClient(result: unknown): FormData {
+  if (!result || typeof result !== "object" || Array.isArray(result))
+    throw new Error("A resposta do cliente contém dados inválidos.");
+
+  const client = result as Record<string, unknown>;
+  if (
+    typeof client.company_name !== "string" ||
+    !Array.isArray(client.contacts)
+  )
+    throw new Error("A resposta do cliente contém dados inválidos.");
+
+  return {
+    company_name: client.company_name,
+    trade_name: formString(client.trade_name),
+    tax_id: formatCnpjForDisplay(formString(client.tax_id)),
+    industry: formString(client.industry),
+    website: formString(client.website),
+    phone: formatPhoneForDisplay(formString(client.phone)),
+    email: formString(client.email),
+    postal_code: formatCepForDisplay(formString(client.postal_code)),
+    street: formString(client.street),
+    street_number: formString(client.street_number),
+    complement: formString(client.complement),
+    city: formString(client.city),
+    state: formString(client.state),
+    country: formString(client.country),
+    notes: formString(client.notes),
+    logo_path: formString(client.logo_path),
+    contacts: client.contacts.length
+      ? client.contacts.map((value) => {
+          if (!value || typeof value !== "object" || Array.isArray(value))
+            throw new Error("A resposta do cliente contém dados inválidos.");
+
+          const contact = value as Record<string, unknown>;
+          if (
+            typeof contact.id !== "string" ||
+            typeof contact.full_name !== "string" ||
+            typeof contact.is_primary !== "boolean"
+          )
+            throw new Error("A resposta do cliente contém dados inválidos.");
+
+          return {
+            id: contact.id,
+            full_name: contact.full_name,
+            job_title: formString(contact.job_title),
+            email: formString(contact.email),
+            phone: formatPhoneForDisplay(formString(contact.phone)),
+            mobile: formatPhoneForDisplay(formString(contact.mobile)),
+            birthday: formString(contact.birthday).slice(0, 10),
+            linkedin_url: formString(contact.linkedin_url),
+            notes: formString(contact.notes),
+            is_primary: contact.is_primary,
+          };
+        })
+      : [emptyContact()],
+  };
+}
+
 export default function ClientForm({ id }: { id?: string }) {
   const router = useRouter();
   const [data, setData] = useState<FormData>(initial);
   const [error, setError] = useState("");
+  const [clientLoaded, setClientLoaded] = useState(!id);
+  const [clientLoadError, setClientLoadError] = useState(false);
   const [postalCodeError, setPostalCodeError] = useState("");
   const [siteError, setSiteError] = useState("");
   const [searchingLogo, setSearchingLogo] = useState(false);
@@ -148,29 +215,34 @@ export default function ClientForm({ id }: { id?: string }) {
     if (profileStatus === "ready") profileHeadingRef.current?.focus();
   }, [profileStatus]);
   useEffect(() => {
-    if (id)
+    if (id) {
+      setClientLoaded(false);
+      setClientLoadError(false);
+      setError("");
       fetch(`/api/clients/${id}`)
         .then(async (response) => {
           const result = await response.json();
-          if (!response.ok) throw new Error(result.error);
-          setData({
-            ...initial,
-            ...result,
-            tax_id: formatCnpjForDisplay(result.tax_id),
-            postal_code: formatCepForDisplay(result.postal_code),
-            phone: formatPhoneForDisplay(result.phone),
-            contacts: result.contacts?.length
-              ? result.contacts.map((contact: Contact) => ({
-                  ...emptyContact(),
-                  ...contact,
-                  phone: formatPhoneForDisplay(contact.phone),
-                  mobile: formatPhoneForDisplay(contact.mobile),
-                  birthday: contact.birthday?.slice(0, 10) || "",
-                }))
-              : [emptyContact()],
-          });
+          if (!response.ok)
+            throw new Error(
+              typeof result?.error === "string"
+                ? result.error
+                : "Não foi possível carregar o cliente.",
+            );
+          setData(normalizeClient(result));
+          setClientLoaded(true);
+          setClientLoadError(false);
         })
-        .catch((reason: Error) => setError(reason.message));
+        .catch((reason: unknown) => {
+          setClientLoadError(true);
+          setError(
+            reason instanceof Error
+              ? reason.message
+              : "Não foi possível carregar o cliente.",
+          );
+        });
+    } else {
+      setClientLoaded(true);
+    }
   }, [id]);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
@@ -373,6 +445,7 @@ export default function ClientForm({ id }: { id?: string }) {
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!clientLoaded) return;
     setSaving(true);
     setError("");
     try {
@@ -798,12 +871,19 @@ export default function ClientForm({ id }: { id?: string }) {
             rows={4}
           />
         </section>
-        {error && <p className="form-error">{error}</p>}
+        {error && (
+          <p
+            className="form-error"
+            role={clientLoadError ? "alert" : undefined}
+          >
+            {error}
+          </p>
+        )}
         <div className="form-actions">
           <Link className="filter-button" href="/clientes">
             Cancelar
           </Link>
-          <button className="primary-button" disabled={saving}>
+          <button className="primary-button" disabled={saving || !clientLoaded}>
             {saving ? "Salvando..." : "Salvar cliente"}
           </button>
         </div>
