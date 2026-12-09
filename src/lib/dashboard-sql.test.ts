@@ -16,7 +16,6 @@ import {
   getDashboardMetrics,
   type DashboardMetricRow,
 } from "./dashboard-metrics";
-import type { RecentOpportunity } from "./recent-opportunities";
 
 function cleanTables() {
   getDb().exec(
@@ -28,17 +27,6 @@ function runMetrics() {
   return getDashboardMetrics((sql) => ({
     rows: [getDb().prepare(sql).get() as DashboardMetricRow],
   }));
-}
-
-function runRecent() {
-  return getDb()
-    .prepare(
-      `SELECT o.id, o.name, c.company_name, p.full_name AS contact_name, o.status, o.value, o.currency, o.updated_at
-       FROM opportunities o JOIN companies c ON c.id=o.company_id
-       JOIN contacts p ON p.id=o.contact_id AND p.company_id=o.company_id
-       ORDER BY o.created_at DESC, o.id DESC LIMIT 4`,
-    )
-    .all() as RecentOpportunity[];
 }
 
 beforeEach(cleanTables);
@@ -138,9 +126,6 @@ describe("consultas do painel no SQLite", () => {
       contact_id: contactId,
       value: "321.45",
     });
-    vi.spyOn(getDashboardRepository(), "getRecentOpportunities").mockImplementation(
-      runRecent,
-    );
 
     await expect(getDashboardData()).resolves.toEqual({
       opportunities: [
@@ -189,7 +174,7 @@ describe("consultas do painel no SQLite", () => {
       value: "1200.00",
     });
 
-    const rows = runRecent();
+    const rows = await getDashboardRepository().getRecentOpportunities();
 
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
