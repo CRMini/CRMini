@@ -10,12 +10,12 @@ import {
 } from "@/lib/sidebar-preference";
 
 const items = [
-  ["/", "⌂", "Visão geral"],
-  ["/clientes", "♙", "Clientes"],
+  ["/", "⌂", "Visão Geral"],
+  ["/tarefas", "✓", "Tarefas"],
   ["/leads", "◎", "Leads"],
+  ["/clientes", "♙", "Clientes"],
   ["/contatos", "♧", "Contatos"],
   ["/oportunidades", "◈", "Oportunidades"],
-  ["/tarefas", "✓", "Tarefas"],
 ] as const;
 
 export default function AppSidebar() {

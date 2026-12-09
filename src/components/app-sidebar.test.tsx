@@ -67,7 +67,7 @@ describe("Menu lateral", () => {
       name: "Navegação principal",
     });
     expect(navigation.querySelectorAll("a")).toHaveLength(6);
-    expect(screen.getByRole("link", { name: "Visão geral" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Visão Geral" })).toHaveAttribute(
       "href",
       "/",
     );
@@ -102,7 +102,7 @@ describe("Menu lateral", () => {
       "page",
     );
     expect(
-      screen.getByRole("link", { name: "Visão geral" }),
+      screen.getByRole("link", { name: "Visão Geral" }),
     ).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", { name: "Clientes" })).not.toHaveAttribute(
       "aria-current",
@@ -125,34 +125,43 @@ describe("Menu lateral", () => {
     );
   });
 
-  it("posiciona Leads entre Clientes e Contatos na navegação", () => {
+  it("exibe os destinos na ordem e com os rótulos esperados", () => {
     pathname.current = "/";
     render(<AppSidebar />);
 
-    const links = Array.from(
-      screen
-        .getByRole("navigation", { name: "Navegação principal" })
-        .querySelectorAll("a"),
-    ).map((link) => {
-      link.querySelector('span[aria-hidden="true"]')?.remove();
-      return link.textContent;
+    const destinations = [
+      ["Visão Geral", "/"],
+      ["Tarefas", "/tarefas"],
+      ["Leads", "/leads"],
+      ["Clientes", "/clientes"],
+      ["Contatos", "/contatos"],
+      ["Oportunidades", "/oportunidades"],
+    ] as const;
+    const navigation = screen.getByRole("navigation", {
+      name: "Navegação principal",
     });
 
-    expect(links).toEqual([
-      "Visão geral",
-      "Clientes",
-      "Leads",
-      "Contatos",
-      "Oportunidades",
-      "Tarefas",
-    ]);
+    expect(
+      Array.from(navigation.querySelectorAll("a")).map((link) => {
+        const label = link.cloneNode(true) as HTMLAnchorElement;
+        label.querySelector('[aria-hidden="true"]')?.remove();
+        return label.textContent?.trim();
+      }),
+    ).toEqual(destinations.map(([label]) => label));
+
+    for (const [label, href] of destinations) {
+      const link = screen.getByRole("link", { name: label });
+      expect(link).toHaveAttribute("href", href);
+      expect(link).toHaveAttribute("title", label);
+      expect(link.querySelector("span")).toHaveAttribute("aria-hidden", "true");
+    }
   });
 
   it("indica somente a visão geral como ativa na página inicial", () => {
     pathname.current = "/";
     render(<AppSidebar />);
 
-    expect(screen.getByRole("link", { name: "Visão geral" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Visão Geral" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -190,6 +199,23 @@ describe("Menu lateral", () => {
     const settingsLink = screen.getByRole("link", { name: "Configurações" });
     expect(settingsLink).toHaveAttribute("href", "/configuracoes");
     expect(settingsLink).toHaveAttribute("aria-current", "page");
+    expect(
+      Array.from(sidebar().querySelectorAll("nav a, a.sidebar-settings")).map(
+        (link) => {
+          const label = link.cloneNode(true) as HTMLAnchorElement;
+          label.querySelector('[aria-hidden="true"]')?.remove();
+          return label.textContent?.trim();
+        },
+      ),
+    ).toEqual([
+      "Visão Geral",
+      "Tarefas",
+      "Leads",
+      "Clientes",
+      "Contatos",
+      "Oportunidades",
+      "Configurações",
+    ]);
   });
 });
 
@@ -359,12 +385,12 @@ describe("Barra lateral recolhível", () => {
     expect(navigation.querySelectorAll("a")).toHaveLength(6);
 
     const destinations = [
-      ["Visão geral", "/"],
-      ["Clientes", "/clientes"],
+      ["Visão Geral", "/"],
+      ["Tarefas", "/tarefas"],
       ["Leads", "/leads"],
+      ["Clientes", "/clientes"],
       ["Contatos", "/contatos"],
       ["Oportunidades", "/oportunidades"],
-      ["Tarefas", "/tarefas"],
     ] as const;
 
     for (const [name, href] of destinations) {
