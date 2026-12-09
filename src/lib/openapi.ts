@@ -113,7 +113,7 @@ const compactParameter: JsonSchema = {
   in: "query",
   required: false,
   description:
-    "Quando `1` ou `true`, retorna apenas as opções de cliente (`id`, `company_name`, `trade_name`, `is_active`).",
+    "Quando `1` ou `true`, retorna apenas as opções de empresa (`id`, `company_name`, `trade_name`, `is_active`).",
   schema: { type: "string", enum: ["1", "true"] },
 };
 
@@ -122,15 +122,15 @@ const includeInactiveParameter: JsonSchema = {
   in: "query",
   required: false,
   description:
-    "Quando `1` ou `true`, inclui registros inativos. Em `/api/clients` só tem efeito junto com `compact`.",
+    "Quando `1` ou `true`, inclui registros inativos. Em `/api/companies` só tem efeito junto com `compact`.",
   schema: { type: "string", enum: ["1", "true"] },
 };
 
-const clientIdQueryParameter: JsonSchema = {
-  name: "client_id",
+const companyIdQueryParameter: JsonSchema = {
+  name: "company_id",
   in: "query",
   required: false,
-  description: "Filtra pelo identificador UUID do cliente.",
+  description: "Filtra pelo identificador UUID da empresa.",
   schema: { type: "string", format: "uuid" },
 };
 
@@ -164,12 +164,12 @@ export const openApiDocument = {
     title: "CRMini API",
     version: "0.8.0",
     description:
-      "API do CRMini para clientes, contatos, oportunidades, tarefas, histórico de eventos, configurações e consultas externas.",
+      "API do CRMini para empresas, contatos, oportunidades, tarefas, histórico de eventos, configurações e consultas externas. As rotas legadas `/api/clients` permanecem temporariamente disponíveis com o campo `client_id`.",
   },
   servers: [{ url: "/" }],
   tags: [
-    { name: "Clientes", description: "Empresas clientes e seus contatos." },
-    { name: "Contatos", description: "Contatos vinculados a clientes." },
+    { name: "Empresas", description: "Empresas e seus contatos." },
+    { name: "Contatos", description: "Contatos vinculados a empresas." },
     {
       name: "Leads",
       description: "Leads em qualificação e sua conversão em conta.",
@@ -185,95 +185,95 @@ export const openApiDocument = {
       name: "Consultas externas",
       description: "Integrações com ViaCEP e sites públicos.",
     },
-    { name: "Logos", description: "Upload e leitura de logos de clientes." },
+    { name: "Logos", description: "Upload e leitura de logos de empresas." },
   ],
   paths: {
-    "/api/clients": {
+    "/api/companies": {
       get: {
-        operationId: "listClients",
-        tags: ["Clientes"],
-        summary: "Lista clientes",
+        operationId: "listCompanies",
+        tags: ["Empresas"],
+        summary: "Lista empresas",
         description:
-          "Com `compact=1` ou `compact=true`, retorna as opções de cliente; caso contrário, retorna os clientes com seus contatos ativos.",
+          "Com `compact=1` ou `compact=true`, retorna as opções de empresa; caso contrário, retorna as empresas com seus contatos ativos.",
         parameters: [qParameter, compactParameter, includeInactiveParameter],
         responses: {
           "200": {
             description:
-              "Lista de clientes ou, quando `compact` é informado, lista de opções de cliente.",
+              "Lista de empresas ou, quando `compact` é informado, lista de opções de empresa.",
             content: {
               "application/json": {
                 schema: {
                   oneOf: [
-                    { type: "array", items: ref("Client") },
-                    { type: "array", items: ref("ClientOption") },
+                    { type: "array", items: ref("Company") },
+                    { type: "array", items: ref("CompanyOption") },
                   ],
                 },
               },
             },
           },
           "503": errorResponse(
-            "Não foi possível carregar os clientes por falha no banco de dados.",
+            "Não foi possível carregar as empresas por falha no banco de dados.",
           ),
         },
       },
       post: {
-        operationId: "createClient",
-        tags: ["Clientes"],
-        summary: "Cadastra um cliente",
+        operationId: "createCompany",
+        tags: ["Empresas"],
+        summary: "Cadastra uma empresa",
         description:
           "O nome da empresa é obrigatório. Contatos sem nome são ignorados.",
         requestBody: {
           required: true,
-          content: jsonContent(ref("ClientInput")),
+          content: jsonContent(ref("CompanyInput")),
         },
         responses: {
-          "201": success("Cliente criado.", ref("Client")),
+          "201": success("Empresa criada.", ref("Company")),
           "400": errorResponse(
             "Corpo JSON inválido ou ausente, ou nome da empresa não informado.",
           ),
-          "500": errorResponse("Não foi possível cadastrar o cliente."),
+          "500": errorResponse("Não foi possível cadastrar a empresa."),
         },
       },
     },
-    "/api/clients/{id}": {
+    "/api/companies/{id}": {
       parameters: [idParameter],
       get: {
-        operationId: "getClient",
-        tags: ["Clientes"],
-        summary: "Consulta um cliente",
+        operationId: "getCompany",
+        tags: ["Empresas"],
+        summary: "Consulta uma empresa",
         responses: {
-          "200": success("Cliente encontrado, com contatos ativos.", ref("Client")),
-          "404": errorResponse("Cliente não encontrado."),
-          "503": errorResponse("Erro ao consultar cliente."),
+          "200": success("Empresa encontrada, com contatos ativos.", ref("Company")),
+          "404": errorResponse("Empresa não encontrada."),
+          "503": errorResponse("Erro ao consultar empresa."),
         },
       },
       put: {
-        operationId: "updateClient",
-        tags: ["Clientes"],
-        summary: "Atualiza um cliente",
+        operationId: "updateCompany",
+        tags: ["Empresas"],
+        summary: "Atualiza uma empresa",
         description:
-          "Substitui os dados do cliente. Contatos enviados sem `id` são criados; contatos ativos omitidos são desativados.",
+          "Substitui os dados da empresa. Contatos enviados sem `id` são criados; contatos ativos omitidos são desativados.",
         requestBody: {
           required: true,
-          content: jsonContent(ref("ClientInput")),
+          content: jsonContent(ref("CompanyInput")),
         },
         responses: {
-          "200": success("Cliente atualizado.", ref("Client")),
+          "200": success("Empresa atualizada.", ref("Company")),
           "400": errorResponse(
             "Corpo JSON inválido ou ausente, ou nome da empresa não informado.",
           ),
-          "404": errorResponse("Cliente não encontrado."),
-          "500": errorResponse("Não foi possível atualizar o cliente."),
+          "404": errorResponse("Empresa não encontrada."),
+          "500": errorResponse("Não foi possível atualizar a empresa."),
         },
       },
       delete: {
-        operationId: "deactivateClient",
-        tags: ["Clientes"],
-        summary: "Desativa um cliente",
+        operationId: "deactivateCompany",
+        tags: ["Empresas"],
+        summary: "Desativa uma empresa",
         responses: {
-          "204": noContent("Cliente desativado."),
-          "404": errorResponse("Cliente não encontrado."),
-          "500": errorResponse("Não foi possível desativar o cliente."),
+          "204": noContent("Empresa desativada."),
+          "404": errorResponse("Empresa não encontrada."),
+          "500": errorResponse("Não foi possível desativar a empresa."),
         },
       },
     },
@@ -286,7 +286,7 @@ export const openApiDocument = {
           name: "segment",
           in: "query",
           required: false,
-          description: "Filtra pelo segmento/indústria do cliente.",
+          description: "Filtra pelo segmento/indústria da empresa.",
           schema: { type: "string" },
         }],
         responses: {
@@ -308,9 +308,9 @@ export const openApiDocument = {
         responses: {
           "201": success("Contato criado.", ref("Contact")),
           "400": errorResponse(
-            "Corpo JSON inválido, nome do contato ausente ou cliente não informado.",
+            "Corpo JSON inválido, nome do contato ausente ou empresa não informado.",
           ),
-          "404": errorResponse("Cliente não encontrado ou inativo."),
+          "404": errorResponse("Empresa não encontrado ou inativo."),
           "500": errorResponse("Não foi possível cadastrar o contato."),
         },
       },
@@ -391,7 +391,7 @@ export const openApiDocument = {
             ref("ContactImportResponse"),
           ),
           "400": errorResponse(
-            "Corpo JSON inválido ou item fora das regras de validação (lote, `rowId`, cliente, nome, cargo, e-mail ou LinkedIn).",
+            "Corpo JSON inválido ou item fora das regras de validação (lote, `rowId`, empresa, nome, cargo, e-mail ou LinkedIn).",
           ),
           "500": errorResponse("Não foi possível importar os contatos."),
         },
@@ -546,7 +546,7 @@ export const openApiDocument = {
         operationId: "listOpportunities",
         tags: ["Oportunidades"],
         summary: "Lista oportunidades",
-        parameters: [qParameter, clientIdQueryParameter, opportunityStatusQueryParameter],
+        parameters: [qParameter, companyIdQueryParameter, opportunityStatusQueryParameter],
         responses: {
           "200": success("Lista de oportunidades.", {
             type: "array",
@@ -562,7 +562,7 @@ export const openApiDocument = {
         tags: ["Oportunidades"],
         summary: "Cadastra uma oportunidade",
         description:
-          "Cliente e contato são obrigatórios e precisam pertencer ao mesmo cliente. O status padrão é `Em andamento`; moeda padrão `BRL`; abertura padrão é a data atual.",
+          "Empresa e contato são obrigatórios e precisam pertencer ao mesma empresa. O status padrão é `Em andamento`; moeda padrão `BRL`; abertura padrão é a data atual.",
         requestBody: {
           required: true,
           content: jsonContent(ref("OpportunityCreate")),
@@ -570,7 +570,7 @@ export const openApiDocument = {
         responses: {
           "201": success("Oportunidade criada.", ref("Opportunity")),
           "400": errorResponse(
-            "Corpo inválido, campos obrigatórios ausentes, status/motivo/moeda inválidos, valor negativo ou cliente/contato não encontrados.",
+            "Corpo inválido, campos obrigatórios ausentes, status/motivo/moeda inválidos, valor negativo ou empresa/contato não encontrados.",
           ),
         },
       },
@@ -623,7 +623,7 @@ export const openApiDocument = {
             "Corpo inválido, campos obrigatórios ausentes, status/motivo/moeda inválidos ou valor negativo.",
           ),
           "404": errorResponse(
-            "Oportunidade ou associação válida de cliente/contato não encontrada.",
+            "Oportunidade ou associação válida de empresa/contato não encontrada.",
           ),
         },
       },
@@ -665,7 +665,7 @@ export const openApiDocument = {
         responses: {
           "201": success("Tarefa criada.", ref("Task")),
           "400": errorResponse(
-            "Corpo inválido, tipo/assunto/data inválidos, descrição muito longa ou cliente/contato não encontrados.",
+            "Corpo inválido, tipo/assunto/data inválidos, descrição muito longa ou empresa/contato não encontrados.",
           ),
         },
       },
@@ -700,9 +700,9 @@ export const openApiDocument = {
         tags: ["Eventos"],
         summary: "Lista o histórico de eventos",
         description:
-          "É obrigatório informar `client_id` ou `opportunity_id`. O limite padrão é 50.",
+          "É obrigatório informar `company_id` ou `opportunity_id`. O limite padrão é 50.",
         parameters: [
-          clientIdQueryParameter,
+          companyIdQueryParameter,
           {
             name: "opportunity_id",
             in: "query",
@@ -725,7 +725,7 @@ export const openApiDocument = {
             items: ref("Event"),
           }),
           "400": errorResponse(
-            "Cliente/oportunidade não informados, tipo de evento inválido ou limite inválido.",
+            "Empresa/oportunidade não informados, tipo de evento inválido ou limite inválido.",
           ),
           "503": errorResponse("Não foi possível carregar o histórico."),
         },
@@ -743,7 +743,7 @@ export const openApiDocument = {
         responses: {
           "201": success("Evento criado.", ref("Event")),
           "400": errorResponse(
-            "Corpo inválido, campos de validação do evento inválidos ou cliente/oportunidade/contato não encontrados.",
+            "Corpo inválido, campos de validação do evento inválidos ou empresa/oportunidade/contato não encontrados.",
           ),
         },
       },
@@ -755,7 +755,7 @@ export const openApiDocument = {
         tags: ["Eventos"],
         summary: "Atualiza um evento",
         description:
-          "O cliente e a origem do evento não podem ser alterados. Eventos de origem também não podem trocar de oportunidade.",
+          "A empresa e a origem do evento não podem ser alterados. Eventos de origem também não podem trocar de oportunidade.",
         requestBody: {
           required: true,
           content: jsonContent(ref("EventUpdate")),
@@ -763,7 +763,7 @@ export const openApiDocument = {
         responses: {
           "200": success("Evento atualizado.", ref("Event")),
           "400": errorResponse(
-            "Corpo inválido, alteração de cliente/origem não permitida, validação do evento falhou ou associação inválida.",
+            "Corpo inválido, alteração de empresa/origem não permitida, validação do evento falhou ou associação inválida.",
           ),
           "404": errorResponse("Evento não encontrado ou inativo."),
         },
@@ -956,9 +956,9 @@ export const openApiDocument = {
           },
         },
       },
-      ClientOption: {
+      CompanyOption: {
         type: "object",
-        description: "Opção resumida de cliente usada em seletores.",
+        description: "Opção resumida de empresa usada em seletores.",
         required: ["id", "company_name", "is_active"],
         properties: {
           id: { type: "string", format: "uuid" },
@@ -967,13 +967,13 @@ export const openApiDocument = {
           is_active: { type: "boolean" },
         },
       },
-      ClientContact: {
+      CompanyContact: {
         type: "object",
-        description: "Contato embutido na resposta de um cliente.",
+        description: "Contato embutido na resposta de uma empresa.",
         required: ["id", "full_name", "is_primary", "is_active"],
         properties: {
           id: { type: "string", format: "uuid" },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           full_name: { type: "string" },
           job_title: nullableString("Cargo."),
           email: nullableString("E-mail do contato."),
@@ -1005,9 +1005,9 @@ export const openApiDocument = {
           },
         },
       },
-      Client: {
+      Company: {
         type: "object",
-        description: "Empresa cliente do CRM.",
+        description: "Empresa empresa do CRM.",
         required: ["id", "company_name", "is_active", "created_at", "updated_at"],
         properties: {
           id: { type: "string", format: "uuid" },
@@ -1046,15 +1046,15 @@ export const openApiDocument = {
           contacts: {
             type: "array",
             description:
-              "Contatos ativos; presente nas respostas de listagem e consulta de cliente.",
-            items: ref("ClientContact"),
+              "Contatos ativos; presente nas respostas de listagem e consulta de empresa.",
+            items: ref("CompanyContact"),
           },
         },
       },
-      ClientContactInput: {
+      CompanyContactInput: {
         type: "object",
         description:
-          "Contato enviado junto do cliente. Sem `id`, é criado; com `id` existente, é atualizado.",
+          "Contato enviado junto da empresa. Sem `id`, é criado; com `id` existente, é atualizado.",
         properties: {
           id: { type: "string", format: "uuid" },
           full_name: { type: "string" },
@@ -1285,9 +1285,9 @@ export const openApiDocument = {
       },
       LeadConversionResult: {
         type: "object",
-        required: ["client_id", "contact_id", "opportunity_id"],
+        required: ["company_id", "contact_id", "opportunity_id"],
         properties: {
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           contact_id: { type: "string", format: "uuid" },
           opportunity_id: { type: "string", format: "uuid" },
         },
@@ -1329,10 +1329,10 @@ export const openApiDocument = {
           lead_sources: { type: "array", items: ref("LeadReference") },
         },
       },
-      ClientInput: {
+      CompanyInput: {
         type: "object",
         description:
-          "Dados de criação/atualização de cliente. Em atualizações, os contatos ativos omitidos são desativados.",
+          "Dados de criação/atualização de empresa. Em atualizações, os contatos ativos omitidos são desativados.",
         required: ["company_name"],
         properties: {
           company_name: { type: "string", description: "Nome da empresa." },
@@ -1353,17 +1353,17 @@ export const openApiDocument = {
           logo_path: nullableString("Caminho público do logo."),
           contacts: {
             type: "array",
-            items: ref("ClientContactInput"),
+            items: ref("CompanyContactInput"),
           },
         },
       },
       Contact: {
         type: "object",
-        description: "Contato vinculado a um cliente.",
-        required: ["id", "client_id", "full_name", "is_primary", "is_active"],
+        description: "Contato vinculado a uma empresa.",
+        required: ["id", "company_id", "full_name", "is_primary", "is_active"],
         properties: {
           id: { type: "string", format: "uuid" },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           full_name: { type: "string" },
           job_title: nullableString("Cargo."),
           email: nullableString("E-mail."),
@@ -1384,12 +1384,12 @@ export const openApiDocument = {
           },
           is_active: { type: "boolean" },
           company_name: nullableString(
-            "Nome do cliente; presente nas respostas de consulta/listagem.",
+            "Nome da empresa; presente nas respostas de consulta/listagem.",
           ),
-          trade_name: nullableString("Nome fantasia do cliente."),
-          industry: nullableString("Segmento/indústria do cliente."),
+          trade_name: nullableString("Nome fantasia da empresa."),
+          industry: nullableString("Segmento/indústria da empresa."),
           logo_path: nullableString(
-            "Caminho público do logo do cliente; presente na listagem.",
+            "Caminho público do logo da empresa; presente na listagem.",
           ),
           created_at: {
             type: "string",
@@ -1405,10 +1405,10 @@ export const openApiDocument = {
       },
       ContactCreate: {
         type: "object",
-        required: ["full_name", "client_id"],
+        required: ["full_name", "company_id"],
         properties: {
           full_name: { type: "string", description: "Nome do contato." },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           job_title: nullableString("Cargo."),
           email: nullableString("E-mail."),
           phone: nullableString("Telefone fixo."),
@@ -1426,7 +1426,7 @@ export const openApiDocument = {
       ContactUpdate: {
         type: "object",
         description:
-          "Dados de atualização do contato. O vínculo com o cliente não é alterado.",
+          "Dados de atualização do contato. O vínculo com a empresa não é alterado.",
         required: ["full_name"],
         properties: {
           full_name: { type: "string", description: "Nome do contato." },
@@ -1456,13 +1456,13 @@ export const openApiDocument = {
       },
       ContactImportItem: {
         type: "object",
-        required: ["rowId", "clientId", "fullName"],
+        required: ["rowId", "companyId", "fullName"],
         properties: {
           rowId: {
             type: "number",
             description: "Identificador da linha no arquivo de origem.",
           },
-          clientId: { type: "string", description: "UUID do cliente." },
+          companyId: { type: "string", description: "UUID da empresa." },
           fullName: {
             type: "string",
             description: "Nome do contato; até 200 caracteres após trim.",
@@ -1540,11 +1540,11 @@ export const openApiDocument = {
       },
       Opportunity: {
         type: "object",
-        description: "Oportunidade comercial vinculada a um cliente e contato.",
+        description: "Oportunidade comercial vinculada a uma empresa e contato.",
         required: [
           "id",
           "name",
-          "client_id",
+          "company_id",
           "contact_id",
           "currency",
           "status",
@@ -1555,11 +1555,11 @@ export const openApiDocument = {
         properties: {
           id: { type: "string", format: "uuid" },
           name: { type: "string" },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           contact_id: {
             type: "string",
             format: "uuid",
-            description: "Contato do mesmo cliente da oportunidade.",
+            description: "Contato do mesma empresa da oportunidade.",
           },
           technology: nullableString("Tecnologia."),
           value: nullableString(
@@ -1580,7 +1580,7 @@ export const openApiDocument = {
             description: "Moeda do budget.",
           },
           notes: nullableString("Observações."),
-          customer_need: nullableString("Necessidade do cliente."),
+          customer_need: nullableString("Necessidade da empresa."),
           offered_solution: nullableString("Solução oferecida."),
           project_hours: nullableString(
             "Horas de projeto em decimal canônico, não negativo.",
@@ -1614,7 +1614,7 @@ export const openApiDocument = {
             description: "Instante da última atualização em ISO-8601 UTC.",
           },
           company_name: nullableString(
-            "Nome do cliente; presente nas respostas de consulta/listagem.",
+            "Nome da empresa; presente nas respostas de consulta/listagem.",
           ),
           contact_name: nullableString("Nome do contato."),
           contact_email: nullableString("E-mail do contato."),
@@ -1623,10 +1623,10 @@ export const openApiDocument = {
       },
       OpportunityCreate: {
         type: "object",
-        required: ["name", "client_id", "contact_id"],
+        required: ["name", "company_id", "contact_id"],
         properties: {
           name: { type: "string" },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           contact_id: { type: "string", format: "uuid" },
           technology: nullableString("Tecnologia."),
           value: decimalInput(
@@ -1646,7 +1646,7 @@ export const openApiDocument = {
             anyOf: [{ type: "string", enum: currencies }, { type: "null" }],
           },
           notes: nullableString("Observações."),
-          customer_need: nullableString("Necessidade do cliente."),
+          customer_need: nullableString("Necessidade da empresa."),
           offered_solution: nullableString("Solução oferecida."),
           project_hours: decimalInput(
             "Horas de projeto não negativas; aceita string decimal ou número.",
@@ -1678,14 +1678,14 @@ export const openApiDocument = {
           "Atualização completa da oportunidade. Status e moeda são obrigatórios nesta rota.",
         required: [
           "name",
-          "client_id",
+          "company_id",
           "contact_id",
           "status",
           "currency",
         ],
         properties: {
           name: { type: "string" },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           contact_id: { type: "string", format: "uuid" },
           technology: nullableString("Tecnologia."),
           value: decimalInput(
@@ -1701,7 +1701,7 @@ export const openApiDocument = {
             anyOf: [{ type: "string", enum: currencies }, { type: "null" }],
           },
           notes: nullableString("Observações."),
-          customer_need: nullableString("Necessidade do cliente."),
+          customer_need: nullableString("Necessidade da empresa."),
           offered_solution: nullableString("Solução oferecida."),
           project_hours: decimalInput(
             "Horas de projeto não negativas; aceita string decimal ou número.",
@@ -1736,14 +1736,14 @@ export const openApiDocument = {
       },
       Task: {
         type: "object",
-        description: "Tarefa de acompanhamento vinculada a cliente e contato.",
+        description: "Tarefa de acompanhamento vinculada a empresa e contato.",
         required: [
           "id",
           "contact_type",
           "subject",
           "scheduled_at",
           "status",
-          "client_id",
+          "company_id",
           "contact_id",
         ],
         properties: {
@@ -1758,14 +1758,14 @@ export const openApiDocument = {
               "Instante agendado em ISO-8601; persistido em UTC e exibido em `America/Sao_Paulo`.",
           },
           status: { type: "string", enum: taskStatuses },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           contact_id: {
             type: "string",
             format: "uuid",
-            description: "Contato do mesmo cliente da tarefa.",
+            description: "Contato do mesma empresa da tarefa.",
           },
           company_name: nullableString(
-            "Nome do cliente; presente nas respostas de listagem.",
+            "Nome da empresa; presente nas respostas de listagem.",
           ),
           contact_name: nullableString("Nome do contato; presente na listagem."),
           created_at: {
@@ -1788,7 +1788,7 @@ export const openApiDocument = {
           "contact_type",
           "subject",
           "scheduled_at",
-          "client_id",
+          "company_id",
           "contact_id",
         ],
         properties: {
@@ -1800,7 +1800,7 @@ export const openApiDocument = {
             format: "date-time",
             description: "Instante agendado em ISO-8601.",
           },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           contact_id: { type: "string", format: "uuid" },
         },
       },
@@ -1816,7 +1816,7 @@ export const openApiDocument = {
         description: "Evento do histórico de relacionamento.",
         required: [
           "id",
-          "client_id",
+          "company_id",
           "event_type",
           "title",
           "occurred_at",
@@ -1827,17 +1827,17 @@ export const openApiDocument = {
         ],
         properties: {
           id: { type: "string", format: "uuid" },
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           opportunity_id: {
             type: ["string", "null"],
             format: "uuid",
             description:
-              "Oportunidade do mesmo cliente; obrigatória para eventos de origem.",
+              "Oportunidade do mesma empresa; obrigatória para eventos de origem.",
           },
           contact_id: {
             type: ["string", "null"],
             format: "uuid",
-            description: "Contato do mesmo cliente.",
+            description: "Contato do mesma empresa.",
           },
           event_type: { type: "string", enum: eventTypes },
           title: { type: "string", description: "Título, até 200 caracteres." },
@@ -1855,7 +1855,7 @@ export const openApiDocument = {
           },
           is_active: { type: "boolean" },
           company_name: nullableString(
-            "Nome do cliente; presente nas respostas de consulta/listagem.",
+            "Nome da empresa; presente nas respostas de consulta/listagem.",
           ),
           opportunity_name: nullableString("Nome da oportunidade."),
           contact_name: nullableString("Nome do contato."),
@@ -1873,9 +1873,9 @@ export const openApiDocument = {
       },
       EventCreate: {
         type: "object",
-        required: ["client_id", "title"],
+        required: ["company_id", "title"],
         properties: {
-          client_id: { type: "string", format: "uuid" },
+          company_id: { type: "string", format: "uuid" },
           opportunity_id: {
             type: ["string", "null"],
             format: "uuid",
@@ -1902,9 +1902,9 @@ export const openApiDocument = {
       EventUpdate: {
         type: "object",
         description:
-          "Campos editáveis do evento. `client_id` e `is_origin` só podem ser enviados com o valor atual.",
+          "Campos editáveis do evento. `company_id` e `is_origin` só podem ser enviados com o valor atual.",
         properties: {
-          client_id: {
+          company_id: {
             type: "string",
             format: "uuid",
             description: "Não pode ser alterado.",
@@ -1917,12 +1917,12 @@ export const openApiDocument = {
             type: ["string", "null"],
             format: "uuid",
             description:
-              "Não pode ser alterado em eventos de origem; nos demais, precisa pertencer ao cliente.",
+              "Não pode ser alterado em eventos de origem; nos demais, precisa pertencer à empresa.",
           },
           contact_id: {
             type: ["string", "null"],
             format: "uuid",
-            description: "Precisa pertencer ao cliente.",
+            description: "Precisa pertencer à empresa.",
           },
           event_type: { type: "string", enum: eventTypes },
           title: { type: "string", description: "Título, até 200 caracteres." },
@@ -2002,7 +2002,7 @@ export const openApiDocument = {
           fields: {
             type: "object",
             description:
-              "Campos encontrados, indexados pelo nome do campo do cliente.",
+              "Campos encontrados, indexados pelo nome do campo da empresa.",
             propertyNames: { enum: COMPANY_PROFILE_FIELDS },
             additionalProperties: ref("CompanyProfileField"),
           },

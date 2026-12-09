@@ -49,13 +49,18 @@ describe("PATCH /api/tasks/[id]", () => {
   });
 
   it("altera o status e retorna a tarefa", async () => {
-    updateTaskStatus.mockResolvedValue({ id: "task-1", status: "Concluído" });
+    updateTaskStatus.mockResolvedValue({
+      id: "task-1",
+      company_id: "client-1",
+      status: "Concluído",
+    });
 
     const response = await PATCH(patchRequest({ status: "Concluído" }), params);
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
       id: "task-1",
+      company_id: "client-1",
       status: "Concluído",
     });
     expect(updateTaskStatus).toHaveBeenCalledWith("task-1", "Concluído");

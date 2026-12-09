@@ -32,7 +32,7 @@ function rawPostRequest(body: string) {
 }
 
 const validEvent = () => ({
-  client_id: "client-1",
+  company_id: "client-1",
   event_type: "reuniao",
   title: "Conversa inicial",
   occurred_at: "2026-10-01",
@@ -48,19 +48,25 @@ describe("GET /api/events", () => {
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
-      error: "Informe o cliente ou a oportunidade.",
+      error: "Informe a empresa ou a oportunidade.",
     });
     expect(listEvents).not.toHaveBeenCalled();
   });
 
   it("repassa cliente, tipo e limite", async () => {
+    listEvents.mockResolvedValue([
+      { id: "event-1", company_id: "client-1", title: "Reunião" },
+    ]);
     const response = await GET(
-      getRequest("?client_id=client-1&type=reuniao&limit=10"),
+      getRequest("?company_id=client-1&type=reuniao&limit=10"),
     );
 
     expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([
+      { id: "event-1", company_id: "client-1", title: "Reunião" },
+    ]);
     expect(listEvents).toHaveBeenCalledWith({
-      clientId: "client-1",
+      companyId: "client-1",
       opportunityId: null,
       type: "reuniao",
       limit: 10,
@@ -72,7 +78,7 @@ describe("GET /api/events", () => {
 
     expect(response.status).toBe(200);
     expect(listEvents).toHaveBeenCalledWith({
-      clientId: null,
+      companyId: null,
       opportunityId: "opp-1",
       type: null,
       limit: null,
@@ -80,7 +86,7 @@ describe("GET /api/events", () => {
   });
 
   it("rejeita tipo inválido", async () => {
-    const response = await GET(getRequest("?client_id=client-1&type=sms"));
+    const response = await GET(getRequest("?company_id=client-1&type=sms"));
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
@@ -89,11 +95,23 @@ describe("GET /api/events", () => {
     expect(listEvents).not.toHaveBeenCalled();
   });
 
+  it("rejeita filtros de cliente legados e canônicos conflitantes", async () => {
+    const response = await GET(
+      getRequest("?company_id=client-1&clientId=company-2"),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Filtro de empresa inválido.",
+    });
+    expect(listEvents).not.toHaveBeenCalled();
+  });
+
   it.each(["0", "101", "abc", "1.5", "-1"])(
     "rejeita limite %s",
     async (limit) => {
       const response = await GET(
-        getRequest(`?client_id=client-1&limit=${limit}`),
+        getRequest(`?company_id=client-1&limit=${limit}`),
       );
 
       expect(response.status).toBe(400);
@@ -107,7 +125,7 @@ describe("GET /api/events", () => {
   it("retorna 503 quando o repositório falha", async () => {
     listEvents.mockRejectedValue(new Error("database is locked"));
 
-    const response = await GET(getRequest("?client_id=client-1"));
+    const response = await GET(getRequest("?company_id=client-1"));
 
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({
@@ -144,7 +162,7 @@ describe("POST /api/events", () => {
   it.each([
     ["tipo inválido", { event_type: "sms" }, "Tipo de evento inválido."],
     ["título vazio", { title: "  " }, "Informe um título (até 200 caracteres)."],
-    ["cliente ausente", { client_id: undefined }, "Informe o cliente."],
+    ["cliente ausente", { company_id: undefined }, "Informe a empresa."],
     ["data inválida", { occurred_at: "2026-02-30" }, "Informe uma data válida."],
   ])("retorna 400 para %s", async (_label, overrides, message) => {
     const response = await POST(postRequest({ ...validEvent(), ...overrides }));
@@ -155,15 +173,21 @@ describe("POST /api/events", () => {
   });
 
   it("preenche a data de hoje quando occurred_at está ausente", async () => {
-    createEvent.mockResolvedValue({ id: "event-1" });
+    createEvent.mockResolvedValue({ id: "event-1", company_id: "client-1" });
     const { occurred_at, ...withoutDate } = validEvent();
 
     const response = await POST(postRequest(withoutDate));
 
     expect(response.status).toBe(201);
     expect(createEvent).toHaveBeenCalledWith({
-      ...withoutDate,
+      company_id: "client-1",
+      event_type: withoutDate.event_type,
+      title: withoutDate.title,
       occurred_at: getBrazilDateString(),
+    });
+    await expect(response.json()).resolves.toEqual({
+      id: "event-1",
+      company_id: "client-1",
     });
   });
 
@@ -174,13 +198,19 @@ describe("POST /api/events", () => {
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
-      error: "Cliente, oportunidade ou contato válido não encontrado.",
+      error: "Empresa, oportunidade ou contato válido não encontrado.",
     });
   });
 
   it("cria o evento e retorna 201", async () => {
     const payload = validEvent();
-    createEvent.mockResolvedValue({ id: "event-1", ...payload });
+    createEvent.mockResolvedValue({
+      id: "event-1",
+      company_id: "client-1",
+      event_type: payload.event_type,
+      title: payload.title,
+      occurred_at: payload.occurred_at,
+    });
 
     const response = await POST(postRequest(payload));
 
@@ -189,7 +219,24 @@ describe("POST /api/events", () => {
       id: "event-1",
       ...payload,
     });
-    expect(createEvent).toHaveBeenCalledWith(payload);
+    expect(createEvent).toHaveBeenCalledWith({
+      company_id: "client-1",
+      event_type: "reuniao",
+      title: "Conversa inicial",
+      occurred_at: "2026-10-01",
+    });
+  });
+
+  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
+    const response = await POST(
+      postRequest({ ...validEvent(), client_id: "client-1", company_id: "company-2" }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Informe a empresa.",
+    });
+    expect(createEvent).not.toHaveBeenCalled();
   });
 
   it("retorna 400 quando o repositório lança exceção", async () => {

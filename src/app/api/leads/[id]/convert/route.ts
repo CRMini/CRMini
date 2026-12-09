@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
 import { validateLeadConversion } from "@/lib/lead-validation";
 import { convertLead, getLead } from "@/lib/repositories/leads";
+import {
+  hasAmbiguousClientFields,
+  toCompanyFields,
+} from "@/lib/repositories/client-compat";
 
 export const runtime = "nodejs";
 
@@ -25,6 +29,11 @@ export async function POST(
     shapeError: "Dados inválidos.",
   });
   if (!parsed.ok) return parsed.response;
+  if (hasAmbiguousClientFields(parsed.body))
+    return NextResponse.json(
+      { error: "Dados inválidos para a oportunidade." },
+      { status: 400 },
+    );
 
   try {
     const lead = await getLead(id);
@@ -34,17 +43,18 @@ export async function POST(
         { status: 404 },
       );
 
-    const error = validateLeadConversion(lead, parsed.body);
+    const body = toCompanyFields(parsed.body);
+    const error = validateLeadConversion(lead, body);
     if (error) return NextResponse.json({ error }, { status: 400 });
 
-    const converted = await convertLead(id, parsed.body);
+    const converted = await convertLead(id, body);
     if (!converted)
       return NextResponse.json(
         { error: "O lead não pode mais ser convertido." },
         { status: 409 },
       );
 
-    return NextResponse.json(converted, { status: 201 });
+    return NextResponse.json(toCompanyFields(converted), { status: 201 });
   } catch (reason) {
     if (isConstraintViolation(reason))
       return NextResponse.json(

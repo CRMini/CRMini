@@ -35,7 +35,7 @@ function rawPostRequest(body: string) {
 
 const validOpportunity = () => ({
   name: "Projeto de Integração",
-  client_id: "client-1",
+  company_id: "client-1",
   contact_id: "contact-1",
 });
 
@@ -45,13 +45,18 @@ describe("GET /api/opportunities", () => {
   });
 
   it("repassa busca (com trim), cliente e status", async () => {
-    listOpportunities.mockResolvedValue([]);
+    listOpportunities.mockResolvedValue([
+      { id: "opp-1", company_id: "client-1", name: "Projeto" },
+    ]);
 
     const response = await GET(
-      getRequest("?q=%20alfa%20&client_id=client-1&status=Proposta"),
+      getRequest("?q=%20alfa%20&company_id=client-1&status=Proposta"),
     );
 
     expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([
+      { id: "opp-1", company_id: "client-1", name: "Projeto" },
+    ]);
     expect(listOpportunities).toHaveBeenCalledWith(
       "alfa",
       "client-1",
@@ -96,15 +101,15 @@ describe("POST /api/opportunities", () => {
   });
 
   it.each([
-    ["sem nome", { client_id: "client-1", contact_id: "contact-1" }],
+    ["sem nome", { company_id: "client-1", contact_id: "contact-1" }],
     ["sem cliente", { name: "Projeto", contact_id: "contact-1" }],
-    ["sem contato", { name: "Projeto", client_id: "client-1" }],
+    ["sem contato", { name: "Projeto", company_id: "client-1" }],
   ])("retorna 400 informando dados obrigatórios quando %s", async (_label, body) => {
     const response = await POST(postRequest(body));
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
-      error: "Informe nome, cliente e contato.",
+      error: "Informe nome, empresa e contato.",
     });
     expect(createOpportunity).not.toHaveBeenCalled();
   });
@@ -116,6 +121,22 @@ describe("POST /api/opportunities", () => {
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: "Status inválido." });
+    expect(createOpportunity).not.toHaveBeenCalled();
+  });
+
+  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
+    const response = await POST(
+      postRequest({
+        ...validOpportunity(),
+        client_id: "client-1",
+        company_id: "company-2",
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Informe nome, empresa e contato.",
+    });
     expect(createOpportunity).not.toHaveBeenCalled();
   });
 
@@ -217,7 +238,11 @@ describe("POST /api/opportunities", () => {
 
   it("cria a oportunidade e retorna 201", async () => {
     const payload = validOpportunity();
-    createOpportunity.mockResolvedValue({ id: "opp-1", name: "Projeto" });
+    createOpportunity.mockResolvedValue({
+      id: "opp-1",
+      name: "Projeto",
+      company_id: "client-1",
+    });
 
     const response = await POST(postRequest(payload));
 
@@ -225,8 +250,13 @@ describe("POST /api/opportunities", () => {
     await expect(response.json()).resolves.toEqual({
       id: "opp-1",
       name: "Projeto",
+      company_id: "client-1",
     });
-    expect(createOpportunity).toHaveBeenCalledWith(payload);
+    expect(createOpportunity).toHaveBeenCalledWith({
+      name: "Projeto de Integração",
+      company_id: "client-1",
+      contact_id: "contact-1",
+    });
   });
 
   it("retorna 400 quando cliente ou contato não são válidos", async () => {
@@ -236,7 +266,7 @@ describe("POST /api/opportunities", () => {
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
-      error: "Cliente ativo ou contato válido não encontrado.",
+      error: "Empresa ativa ou contato válido não encontrado.",
     });
   });
 

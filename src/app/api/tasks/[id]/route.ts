@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
 import { updateTaskStatus } from "@/lib/repositories/tasks";
+import { toCompanyFields } from "@/lib/repositories/client-compat";
 export const runtime = "nodejs";
 export async function PATCH(
   request: NextRequest,
@@ -22,7 +23,7 @@ export async function PATCH(
         { error: "Tarefa não encontrada." },
         { status: 404 },
       );
-    return NextResponse.json(updated);
+    return NextResponse.json(toCompanyFields(updated));
   } catch {
     return NextResponse.json(
       { error: "Não foi possível atualizar a tarefa." },

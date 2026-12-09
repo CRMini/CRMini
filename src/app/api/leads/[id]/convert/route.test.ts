@@ -34,24 +34,46 @@ describe("POST /api/leads/[id]/convert", () => {
     getLead.mockResolvedValue(convertibleLead);
     convertLead.mockReset();
     convertLead.mockResolvedValue({
-      client_id: "client-1",
+      company_id: "client-1",
       contact_id: "contact-1",
       opportunity_id: "opp-1",
     });
   });
 
   it("converte o lead e devolve 201", async () => {
-    const response = await POST(request({ name: "Oportunidade ERP" }), params);
+    const response = await POST(
+      request({ name: "Oportunidade ERP", company_id: "client-1" }),
+      params,
+    );
 
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toEqual({
-      client_id: "client-1",
+      company_id: "client-1",
       contact_id: "contact-1",
       opportunity_id: "opp-1",
     });
     expect(convertLead).toHaveBeenCalledWith("lead-1", {
       name: "Oportunidade ERP",
+      company_id: "client-1",
     });
+  });
+
+  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
+    const response = await POST(
+      request({
+        name: "Oportunidade ERP",
+        client_id: "client-1",
+        company_id: "company-2",
+      }),
+      params,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Dados inválidos para a oportunidade.",
+    });
+    expect(getLead).not.toHaveBeenCalled();
+    expect(convertLead).not.toHaveBeenCalled();
   });
 
   it("retorna 404 quando o lead não existe", async () => {

@@ -7,6 +7,10 @@ import {
   validateEvent,
 } from "@/lib/event-validation";
 import { createEvent, listEvents } from "@/lib/repositories/events";
+import {
+  hasAmbiguousClientFields,
+  toCompanyFields,
+} from "@/lib/repositories/client-compat";
 
 export const runtime = "nodejs";
 
@@ -24,12 +28,24 @@ function parseLimit(rawLimit: string | null): number | null | "invalid" {
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
-  const clientId = searchParams.get("client_id")?.trim() || null;
+  const values = [
+    searchParams.get("company_id"),
+    searchParams.get("companyId"),
+    searchParams.get("client_id"),
+    searchParams.get("clientId"),
+  ].filter((value): value is string => value !== null);
+  if (new Set(values).size > 1) {
+    return NextResponse.json(
+      { error: "Filtro de empresa inválido." },
+      { status: 400 },
+    );
+  }
+  const companyId = values[0]?.trim() || null;
   const opportunityId = searchParams.get("opportunity_id")?.trim() || null;
 
-  if (!clientId && !opportunityId) {
+  if (!companyId && !opportunityId) {
     return NextResponse.json(
-      { error: "Informe o cliente ou a oportunidade." },
+      { error: "Informe a empresa ou a oportunidade." },
       { status: 400 },
     );
   }
@@ -52,7 +68,14 @@ export async function GET(request: NextRequest) {
 
   try {
     return NextResponse.json(
-      await listEvents({ clientId, opportunityId, type, limit }),
+      toCompanyFields(
+        await listEvents({
+          companyId,
+          opportunityId,
+          type,
+          limit,
+        }),
+      ),
     );
   } catch {
     return NextResponse.json(
@@ -69,7 +92,12 @@ export async function POST(request: NextRequest) {
   });
   if (!parsed.ok) return parsed.response;
 
-  const body = { ...parsed.body };
+  if (hasAmbiguousClientFields(parsed.body))
+    return NextResponse.json(
+      { error: "Informe a empresa." },
+      { status: 400 },
+    );
+  const body = toCompanyFields(parsed.body);
   if (body.occurred_at == null || body.occurred_at === "") {
     body.occurred_at = getBrazilDateString();
   }
@@ -81,11 +109,11 @@ export async function POST(request: NextRequest) {
     const created = await createEvent(body);
     if (!created) {
       return NextResponse.json(
-        { error: "Cliente, oportunidade ou contato válido não encontrado." },
+        { error: "Empresa, oportunidade ou contato válido não encontrado." },
         { status: 400 },
       );
     }
-    return NextResponse.json(created, { status: 201 });
+    return NextResponse.json(toCompanyFields(created), { status: 201 });
   } catch {
     return NextResponse.json(
       { error: "Não foi possível cadastrar o evento." },

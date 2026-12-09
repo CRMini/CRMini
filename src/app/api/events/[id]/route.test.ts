@@ -20,7 +20,7 @@ const params = { params: Promise.resolve({ id: "event-1" }) };
 function currentEvent(overrides: Record<string, unknown> = {}) {
   return {
     id: "event-1",
-    client_id: "client-1",
+    company_id: "client-1",
     contact_id: "contact-1",
     opportunity_id: "opp-1",
     event_type: "reuniao",
@@ -90,14 +90,33 @@ describe("PATCH /api/events/[id]", () => {
     getEvent.mockResolvedValue(currentEvent());
 
     const response = await PATCH(
-      jsonRequest("PATCH", { client_id: "client-2" }),
+      jsonRequest("PATCH", { company_id: "client-2" }),
       params,
     );
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
-      error: "O cliente do evento não pode ser alterado.",
+      error: "A empresa do evento não pode ser alterada.",
     });
+    expect(updateEvent).not.toHaveBeenCalled();
+  });
+
+  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
+    getEvent.mockResolvedValue(currentEvent());
+
+    const response = await PATCH(
+      jsonRequest("PATCH", {
+        client_id: "client-1",
+        company_id: "company-2",
+      }),
+      params,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "A empresa do evento não pode ser alterada.",
+    });
+    expect(getEvent).not.toHaveBeenCalled();
     expect(updateEvent).not.toHaveBeenCalled();
   });
 
@@ -159,7 +178,7 @@ describe("PATCH /api/events/[id]", () => {
     expect(updateEvent).toHaveBeenCalledWith(
       "event-1",
       expect.objectContaining({
-        client_id: "client-1",
+        company_id: "client-1",
         title: "Novo título",
         details: "Detalhe",
         event_type: "reuniao",
@@ -175,7 +194,7 @@ describe("PATCH /api/events/[id]", () => {
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
-      error: "Cliente, oportunidade ou contato válido não encontrado.",
+      error: "Empresa, oportunidade ou contato válido não encontrado.",
     });
   });
 

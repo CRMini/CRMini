@@ -105,7 +105,7 @@ describe("POST /api/contacts", () => {
 
   it("exige apenas o nome para recusar o contato", async () => {
     const response = await POST(
-      postRequest({ full_name: "   ", client_id: "client-id" }),
+      postRequest({ full_name: "   ", company_id: "client-id" }),
     );
     expect(response.status).toBe(400);
     expect(await response.json()).toEqual({
@@ -117,40 +117,61 @@ describe("POST /api/contacts", () => {
   it("exige o cliente vinculado", async () => {
     const response = await POST(postRequest({ full_name: "Nome" }));
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: "Selecione um cliente." });
+    expect(await response.json()).toEqual({ error: "Selecione uma empresa." });
     expect(createContact).not.toHaveBeenCalled();
   });
 
   it("recusa cliente em branco", async () => {
     const response = await POST(
-      postRequest({ full_name: "Nome", client_id: "   " }),
+      postRequest({ full_name: "Nome", company_id: "   " }),
     );
     expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ error: "Selecione um cliente." });
+    expect(await response.json()).toEqual({ error: "Selecione uma empresa." });
     expect(createContact).not.toHaveBeenCalled();
   });
 
   it("creates contact with associated client", async () => {
-    createContact.mockResolvedValue({ id: "contact-id", client_id: "client-id", full_name: "Nome" });
-    const payload = { full_name: "Nome", client_id: "client-id" };
+    createContact.mockResolvedValue({ id: "contact-id", company_id: "client-id", full_name: "Nome" });
+    const payload = { full_name: "Nome", company_id: "client-id" };
     const response = await POST(postRequest(payload));
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ client_id: "client-id" });
-    expect(createContact).toHaveBeenCalledWith(payload);
+    expect(await response.json()).toEqual({
+      id: "contact-id",
+      company_id: "client-id",
+      full_name: "Nome",
+    });
+    expect(createContact).toHaveBeenCalledWith({
+      full_name: "Nome",
+      company_id: "client-id",
+    });
+  });
+
+  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
+    const response = await POST(
+      postRequest({
+        full_name: "Nome",
+        client_id: "client-1",
+        company_id: "company-2",
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Dados inválidos." });
+    expect(createContact).not.toHaveBeenCalled();
   });
 
   it("returns not found for an unavailable client", async () => {
     createContact.mockResolvedValue(undefined);
-    const response = await POST(postRequest({ full_name: "Nome", client_id: "missing" }));
+    const response = await POST(postRequest({ full_name: "Nome", company_id: "missing" }));
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({
-      error: "Cliente não encontrado ou inativo.",
+      error: "Empresa não encontrada ou inativa.",
     });
   });
 
   it("retorna 500 sem vazar detalhes quando o repositório falha", async () => {
     createContact.mockRejectedValue(new Error("database is locked"));
-    const response = await POST(postRequest({ full_name: "Nome", client_id: "client-id" }));
+    const response = await POST(postRequest({ full_name: "Nome", company_id: "client-id" }));
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({
       error: "Não foi possível cadastrar o contato.",

@@ -6,6 +6,7 @@ import {
   planContactImport,
   type ContactImportInput,
 } from "@/lib/repositories/contacts";
+import { hasAmbiguousClientFields } from "@/lib/repositories/client-compat";
 import { normalizeLinkedInProfileUrl } from "@/lib/linkedin-connections";
 
 export const runtime = "nodejs";
@@ -58,15 +59,22 @@ export async function POST(request: NextRequest) {
       );
     }
     const item = rawItem as Record<string, unknown>;
+    if (hasAmbiguousClientFields(item)) {
+      return NextResponse.json(
+        { error: "O campo clientId deve ser uma string não vazia." },
+        { status: 400 },
+      );
+    }
     if (typeof item.rowId !== "number" || !Number.isFinite(item.rowId)) {
       return NextResponse.json(
         { error: "O campo rowId deve ser um número." },
         { status: 400 },
       );
     }
-    if (typeof item.clientId !== "string" || !item.clientId.trim()) {
+    const companyId = item.companyId ?? item.clientId;
+    if (typeof companyId !== "string" || !companyId.trim()) {
       return NextResponse.json(
-        { error: "O campo clientId deve ser uma string não vazia." },
+        { error: "O campo companyId deve ser uma string não vazia." },
         { status: 400 },
       );
     }
@@ -110,7 +118,7 @@ export async function POST(request: NextRequest) {
 
     items.push({
       rowId: item.rowId,
-      clientId: item.clientId.trim(),
+      companyId: companyId.trim(),
       fullName: item.fullName,
       jobTitle,
       email,

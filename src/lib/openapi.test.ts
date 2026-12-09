@@ -49,8 +49,8 @@ const document = openApiDocument as unknown as Document;
 const operations = ["get", "post", "put", "patch", "delete"] as const;
 
 const expectedPaths = [
-  "/api/clients",
-  "/api/clients/{id}",
+  "/api/companies",
+  "/api/companies/{id}",
   "/api/contacts",
   "/api/contacts/{id}",
   "/api/contacts/import",
@@ -333,7 +333,7 @@ describe("Documento OpenAPI", () => {
     expect(Object.keys(document.components.schemas)).toEqual(
       expect.arrayContaining([
         "ErrorResponse",
-        "Client",
+        "Company",
         "Contact",
         "Opportunity",
         "Task",

@@ -1,16 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { updateClient, getClient, deactivateClient } = vi.hoisted(() => ({
-  updateClient: vi.fn(),
-  getClient: vi.fn(),
-  deactivateClient: vi.fn(),
+const { updateCompany, getCompany, deactivateCompany } = vi.hoisted(() => ({
+  updateCompany: vi.fn(),
+  getCompany: vi.fn(),
+  deactivateCompany: vi.fn(),
 }));
 
-vi.mock("@/lib/repositories/clients", () => ({
-  updateClient,
-  getClient,
-  deactivateClient,
+vi.mock("@/lib/repositories/companies", () => ({
+  updateCompany,
+  getCompany,
+  deactivateCompany,
 }));
 
 import { DELETE, GET, PUT } from "./route";
@@ -37,14 +37,14 @@ const params = { params: Promise.resolve({ id: "client-1" }) };
 
 describe("GET /api/clients/[id]", () => {
   beforeEach(() => {
-    getClient.mockReset();
+    getCompany.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   it("retorna o cliente encontrado", async () => {
-    getClient.mockResolvedValue({
+    getCompany.mockResolvedValue({
       found: true,
-      client: { id: "client-1", company_name: "Empresa" },
+      company: { id: "client-1", company_name: "Empresa" },
     });
 
     const response = await GET(getRequest(), params);
@@ -54,11 +54,11 @@ describe("GET /api/clients/[id]", () => {
       id: "client-1",
       company_name: "Empresa",
     });
-    expect(getClient).toHaveBeenCalledWith("client-1");
+    expect(getCompany).toHaveBeenCalledWith("client-1");
   });
 
   it("retorna 404 quando o cliente não existe", async () => {
-    getClient.mockResolvedValue({ found: false, client: undefined });
+    getCompany.mockResolvedValue({ found: false, company: undefined });
 
     const response = await GET(getRequest(), params);
 
@@ -69,7 +69,7 @@ describe("GET /api/clients/[id]", () => {
   });
 
   it("retorna 503 quando o repositório falha", async () => {
-    getClient.mockRejectedValue(new Error("database is locked"));
+    getCompany.mockRejectedValue(new Error("database is locked"));
 
     const response = await GET(getRequest(), params);
 
@@ -82,7 +82,7 @@ describe("GET /api/clients/[id]", () => {
 
 describe("PUT /api/clients/[id]", () => {
   beforeEach(() => {
-    updateClient.mockReset();
+    updateCompany.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -97,7 +97,7 @@ describe("PUT /api/clients/[id]", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Informe o nome da empresa.",
     });
-    expect(updateClient).not.toHaveBeenCalled();
+    expect(updateCompany).not.toHaveBeenCalled();
   });
 
   it("retorna 400 quando o corpo não é JSON", async () => {
@@ -114,7 +114,7 @@ describe("PUT /api/clients/[id]", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Corpo JSON inválido.",
     });
-    expect(updateClient).not.toHaveBeenCalled();
+    expect(updateCompany).not.toHaveBeenCalled();
   });
 
   it("retorna 400 quando o corpo é um array", async () => {
@@ -131,11 +131,11 @@ describe("PUT /api/clients/[id]", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Corpo JSON inválido.",
     });
-    expect(updateClient).not.toHaveBeenCalled();
+    expect(updateCompany).not.toHaveBeenCalled();
   });
 
   it("retorna 404 quando o cliente não existe", async () => {
-    updateClient.mockResolvedValue(null);
+    updateCompany.mockResolvedValue(null);
 
     const response = await PUT(
       putRequest({ company_name: "Empresa", contacts: [] }),
@@ -149,7 +149,7 @@ describe("PUT /api/clients/[id]", () => {
   });
 
   it("aceita a remoção de contatos sem bloquear por vínculos", async () => {
-    updateClient.mockResolvedValue({
+    updateCompany.mockResolvedValue({
       id: "client-1",
       company_name: "Empresa",
       contacts: [],
@@ -166,14 +166,55 @@ describe("PUT /api/clients/[id]", () => {
       company_name: "Empresa",
       contacts: [],
     });
-    expect(updateClient).toHaveBeenCalledWith("client-1", {
+    expect(updateCompany).toHaveBeenCalledWith("client-1", {
       company_name: "Empresa",
       contacts: [],
     });
   });
 
+  it("rejeita campos de cliente legados e canônicos conflitantes nos contatos", async () => {
+    const response = await PUT(
+      putRequest({
+        company_name: "Empresa",
+        contacts: [
+          {
+            full_name: "Nome",
+            client_id: "client-1",
+            company_id: "company-2",
+          },
+        ],
+      }),
+      params,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "Dados inválidos." });
+    expect(updateCompany).not.toHaveBeenCalled();
+  });
+
+  it("converte os vínculos dos contatos antes de atualizar", async () => {
+    updateCompany.mockResolvedValue({
+      id: "client-1",
+      company_name: "Empresa",
+    });
+
+    const response = await PUT(
+      putRequest({
+        company_name: "Empresa",
+        contacts: [{ full_name: "Nome", client_id: "client-1" }],
+      }),
+      params,
+    );
+
+    expect(response.status).toBe(200);
+    expect(updateCompany).toHaveBeenCalledWith("client-1", {
+      company_name: "Empresa",
+      contacts: [{ full_name: "Nome", company_id: "client-1" }],
+    });
+  });
+
   it("mantém o contrato de sucesso", async () => {
-    updateClient.mockResolvedValue({ id: "client-1", company_name: "Empresa" });
+    updateCompany.mockResolvedValue({ id: "client-1", company_name: "Empresa" });
 
     const response = await PUT(
       putRequest({ company_name: "Empresa", contacts: [] }),
@@ -188,7 +229,7 @@ describe("PUT /api/clients/[id]", () => {
   });
 
   it("retorna 500 sem vazar detalhes quando o repositório falha", async () => {
-    updateClient.mockRejectedValue(new Error("database is locked"));
+    updateCompany.mockRejectedValue(new Error("database is locked"));
 
     const response = await PUT(
       putRequest({ company_name: "Empresa", contacts: [] }),
@@ -205,22 +246,22 @@ describe("PUT /api/clients/[id]", () => {
 
 describe("DELETE /api/clients/[id]", () => {
   beforeEach(() => {
-    deactivateClient.mockReset();
+    deactivateCompany.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
   it("desativa o cliente e retorna 204 sem corpo", async () => {
-    deactivateClient.mockResolvedValue({ found: true, row: { id: "client-1" } });
+    deactivateCompany.mockResolvedValue({ found: true, row: { id: "client-1" } });
 
     const response = await DELETE(deleteRequest(), params);
 
     expect(response.status).toBe(204);
-    expect(deactivateClient).toHaveBeenCalledWith("client-1");
+    expect(deactivateCompany).toHaveBeenCalledWith("client-1");
     expect(await response.text()).toBe("");
   });
 
   it("retorna 404 quando o cliente não existe", async () => {
-    deactivateClient.mockResolvedValue({ found: false, row: undefined });
+    deactivateCompany.mockResolvedValue({ found: false, row: undefined });
 
     const response = await DELETE(deleteRequest(), params);
 
@@ -231,7 +272,7 @@ describe("DELETE /api/clients/[id]", () => {
   });
 
   it("retorna 500 quando o repositório falha", async () => {
-    deactivateClient.mockRejectedValue(new Error("database is locked"));
+    deactivateCompany.mockRejectedValue(new Error("database is locked"));
 
     const response = await DELETE(deleteRequest(), params);
 

@@ -5,6 +5,10 @@ import {
   createOpportunity,
   listOpportunities,
 } from "@/lib/repositories/opportunities";
+import {
+  hasAmbiguousClientFields,
+  toCompanyFields,
+} from "@/lib/repositories/client-compat";
 
 export const runtime = "nodejs";
 
@@ -12,21 +16,34 @@ function validate(body: Record<string, unknown>) {
   if (
     typeof body.name !== "string" ||
     !body.name.trim() ||
-    typeof body.client_id !== "string" ||
+    typeof body.company_id !== "string" ||
     typeof body.contact_id !== "string"
   )
-    return "Informe nome, cliente e contato.";
+    return "Informe nome, empresa e contato.";
   return validateOpportunityFields(body);
 }
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = request.nextUrl;
+    const companyId = searchParams.get("company_id");
+    const companyCamelId = searchParams.get("companyId");
+    const legacyClientId = searchParams.get("client_id");
+    const legacyClientCamelId = searchParams.get("clientId");
+    const suppliedIds = [companyId, companyCamelId, legacyClientId, legacyClientCamelId]
+      .filter((value): value is string => value !== null);
+    if (new Set(suppliedIds).size > 1)
+      return NextResponse.json(
+        { error: "Filtro de empresa inválido." },
+        { status: 400 },
+      );
     return NextResponse.json(
-      await listOpportunities(
-        searchParams.get("q")?.trim() || null,
-        searchParams.get("client_id") || null,
-        searchParams.get("status") || null,
+      toCompanyFields(
+        await listOpportunities(
+          searchParams.get("q")?.trim() || null,
+          suppliedIds[0] ?? null,
+          searchParams.get("status") || null,
+        ),
       ),
     );
   } catch {
@@ -43,17 +60,22 @@ export async function POST(request: NextRequest) {
     shapeError: "Dados inválidos.",
   });
   if (!parsed.ok) return parsed.response;
-  const body = parsed.body;
+  if (hasAmbiguousClientFields(parsed.body))
+    return NextResponse.json(
+      { error: "Informe nome, empresa e contato." },
+      { status: 400 },
+    );
+  const body = toCompanyFields(parsed.body);
   const error = validate(body);
   if (error) return NextResponse.json({ error }, { status: 400 });
   try {
     const created = await createOpportunity(body);
     if (!created)
       return NextResponse.json(
-        { error: "Cliente ativo ou contato válido não encontrado." },
+        { error: "Empresa ativa ou contato válido não encontrado." },
         { status: 400 },
       );
-    return NextResponse.json(created, { status: 201 });
+    return NextResponse.json(toCompanyFields(created), { status: 201 });
   } catch {
     return NextResponse.json(
       { error: "Não foi possível cadastrar a oportunidade." },

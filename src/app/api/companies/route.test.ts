@@ -1,0 +1,224 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const { listCompanies, createCompany, listCompanyOptions } = vi.hoisted(() => ({
+  listCompanies: vi.fn(),
+  createCompany: vi.fn(),
+  listCompanyOptions: vi.fn(),
+}));
+
+vi.mock("@/lib/repositories/companies", () => ({
+  listCompanies,
+  createCompany,
+  listCompanyOptions,
+}));
+
+import { GET, POST } from "./route";
+
+function getRequest(query = "") {
+  return new NextRequest(`http://localhost/api/companies${query}`);
+}
+
+function postRequest(body: unknown) {
+  return new NextRequest("http://localhost/api/companies", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+function rawPostRequest(body: string) {
+  return new NextRequest("http://localhost/api/companies", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  });
+}
+
+describe("GET /api/companies", () => {
+  beforeEach(() => {
+    listCompanies.mockReset();
+    listCompanyOptions.mockReset();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("lista clientes sem busca quando nenhum parâmetro é informado", async () => {
+    listCompanies.mockResolvedValue([
+      { id: "client-1", company_name: "Empresa", company_id: "parent-1" },
+    ]);
+
+    const response = await GET(getRequest());
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([
+      { id: "client-1", company_name: "Empresa", company_id: "parent-1" },
+    ]);
+    expect(listCompanies).toHaveBeenCalledWith(null);
+  });
+
+  it("aplica trim e repassa a busca", async () => {
+    listCompanies.mockResolvedValue([]);
+
+    const response = await GET(getRequest("?q=%20alfa%20"));
+
+    expect(response.status).toBe(200);
+    expect(listCompanies).toHaveBeenCalledWith("alfa");
+  });
+
+  it("trata busca vazia ou só de espaços como null", async () => {
+    listCompanies.mockResolvedValue([]);
+
+    const response = await GET(getRequest("?q=%20%20%20"));
+
+    expect(response.status).toBe(200);
+    expect(listCompanies).toHaveBeenCalledWith(null);
+  });
+
+  it("retorna 503 sem vazar detalhes quando o repositório falha", async () => {
+    listCompanies.mockRejectedValue(new Error("database is locked"));
+
+    const response = await GET(getRequest());
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: "Não foi possível carregar as empresas.",
+    });
+    expect(console.error).toHaveBeenCalled();
+  });
+
+  it("retorna opções compactas com compact=1", async () => {
+    listCompanyOptions.mockResolvedValue([
+      { id: "client-1", company_name: "Empresa", trade_name: null, is_active: true },
+    ]);
+
+    const response = await GET(getRequest("?compact=1"));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([
+      { id: "client-1", company_name: "Empresa", trade_name: null, is_active: true },
+    ]);
+    expect(listCompanyOptions).toHaveBeenCalledWith(false);
+    expect(listCompanies).not.toHaveBeenCalled();
+  });
+
+  it("retorna opções compactas com compact=true", async () => {
+    listCompanyOptions.mockResolvedValue([]);
+
+    const response = await GET(getRequest("?compact=true"));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([]);
+    expect(listCompanyOptions).toHaveBeenCalledWith(false);
+    expect(listCompanies).not.toHaveBeenCalled();
+  });
+
+  it("inclui clientes inativos quando compact=1&include_inactive=1", async () => {
+    listCompanyOptions.mockResolvedValue([
+      { id: "client-1", company_name: "Ativa", trade_name: null, is_active: true },
+      { id: "client-2", company_name: "Inativa", trade_name: null, is_active: false },
+    ]);
+
+    const response = await GET(getRequest("?compact=1&include_inactive=1"));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toHaveLength(2);
+    expect(listCompanyOptions).toHaveBeenCalledWith(true);
+  });
+
+  it("ignora compact com valor não reconhecido e segue a listagem normal", async () => {
+    listCompanies.mockResolvedValue([{ id: "client-1", company_name: "Empresa" }]);
+
+    const response = await GET(getRequest("?compact=0"));
+
+    expect(response.status).toBe(200);
+    expect(listCompanies).toHaveBeenCalledWith(null);
+    expect(listCompanyOptions).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/companies", () => {
+  beforeEach(() => {
+    createCompany.mockReset();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it.each([
+    ["ausente", {}],
+    ["em branco", { company_name: "   " }],
+    ["só espaços", { company_name: " \t " }],
+  ])("retorna 400 quando o nome da empresa está %s", async (_label, body) => {
+    const response = await POST(postRequest(body));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Informe o nome da empresa.",
+    });
+    expect(createCompany).not.toHaveBeenCalled();
+  });
+
+  it("cria o cliente e retorna 201", async () => {
+    createCompany.mockResolvedValue({
+      id: "client-1",
+      company_name: "Empresa",
+    });
+
+    const payload = { company_name: "  Empresa  " };
+    const response = await POST(postRequest(payload));
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toEqual({
+      id: "client-1",
+      company_name: "Empresa",
+    });
+    expect(createCompany).toHaveBeenCalledWith(payload);
+  });
+
+  it("rejeita campos legados e canônicos conflitantes", async () => {
+    const response = await POST(
+      postRequest({
+        company_name: "Empresa",
+        client_id: "client-1",
+        company_id: "company-2",
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "Dados inválidos." });
+    expect(createCompany).not.toHaveBeenCalled();
+  });
+
+  it("rejeita corpo que não é JSON com 400", async () => {
+    const response = await POST(rawPostRequest("não é json"));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Corpo JSON inválido.",
+    });
+    expect(createCompany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["array", "[]"],
+    ["nulo", "null"],
+  ])("rejeita corpo %s com 400", async (_, body) => {
+    const response = await POST(rawPostRequest(body));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Corpo JSON inválido.",
+    });
+    expect(createCompany).not.toHaveBeenCalled();
+  });
+
+  it("retorna 500 sem vazar detalhes quando o repositório falha", async () => {
+    createCompany.mockRejectedValue(new Error("database is locked"));
+
+    const response = await POST(postRequest({ company_name: "Empresa" }));
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      error: "Não foi possível cadastrar a empresa.",
+    });
+    expect(console.error).toHaveBeenCalled();
+  });
+});

@@ -36,7 +36,7 @@ function rawRequest(method: string, body: string) {
 
 const validUpdate = () => ({
   name: "Projeto de Integração",
-  client_id: "client-1",
+  company_id: "client-1",
   contact_id: "contact-1",
   status: "Proposta",
   currency: "BRL",
@@ -48,7 +48,11 @@ describe("GET /api/opportunities/[id]", () => {
   });
 
   it("retorna a oportunidade encontrada", async () => {
-    getOpportunity.mockResolvedValue({ id: "opp-1", name: "Projeto" });
+    getOpportunity.mockResolvedValue({
+      id: "opp-1",
+      name: "Projeto",
+      company_id: "client-1",
+    });
 
     const response = await GET(
       new NextRequest("http://localhost/api/opportunities/opp-1"),
@@ -59,6 +63,7 @@ describe("GET /api/opportunities/[id]", () => {
     await expect(response.json()).resolves.toEqual({
       id: "opp-1",
       name: "Projeto",
+      company_id: "client-1",
     });
     expect(getOpportunity).toHaveBeenCalledWith("opp-1");
   });
@@ -207,7 +212,7 @@ describe("PUT /api/opportunities/[id]", () => {
   it.each([
     [
       "sem nome",
-      { client_id: "client-1", contact_id: "contact-1", status: "Proposta", currency: "BRL" },
+      { company_id: "client-1", contact_id: "contact-1", status: "Proposta", currency: "BRL" },
     ],
     [
       "sem cliente",
@@ -215,7 +220,7 @@ describe("PUT /api/opportunities/[id]", () => {
     ],
     [
       "sem contato",
-      { name: "Projeto", client_id: "client-1", status: "Proposta", currency: "BRL" },
+      { name: "Projeto", company_id: "client-1", status: "Proposta", currency: "BRL" },
     ],
   ])("retorna 400 informando dados obrigatórios quando %s", async (_label, body) => {
     const response = await PUT(jsonRequest("PUT", body), params);
@@ -324,11 +329,21 @@ describe("PUT /api/opportunities/[id]", () => {
     const response = await PUT(jsonRequest("PUT", payload), params);
 
     expect(response.status).toBe(200);
-    expect(updateOpportunity).toHaveBeenCalledWith("opp-1", payload);
+    expect(updateOpportunity).toHaveBeenCalledWith("opp-1", {
+      name: "Projeto de Integração",
+      company_id: "client-1",
+      contact_id: "contact-1",
+      status: "Proposta",
+      currency: "BRL",
+    });
   });
 
   it("atualiza a oportunidade e retorna 200", async () => {
-    updateOpportunity.mockResolvedValue({ id: "opp-1", name: "Projeto" });
+    updateOpportunity.mockResolvedValue({
+      id: "opp-1",
+      name: "Projeto",
+      company_id: "client-1",
+    });
 
     const response = await PUT(jsonRequest("PUT", validUpdate()), params);
 
@@ -336,8 +351,28 @@ describe("PUT /api/opportunities/[id]", () => {
     await expect(response.json()).resolves.toEqual({
       id: "opp-1",
       name: "Projeto",
+      company_id: "client-1",
     });
-    expect(updateOpportunity).toHaveBeenCalledWith("opp-1", validUpdate());
+    expect(updateOpportunity).toHaveBeenCalledWith("opp-1", {
+      name: "Projeto de Integração",
+      company_id: "client-1",
+      contact_id: "contact-1",
+      status: "Proposta",
+      currency: "BRL",
+    });
+  });
+
+  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
+    const response = await PUT(
+      jsonRequest("PUT", { ...validUpdate(), client_id: "client-1", company_id: "company-2" }),
+      params,
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Informe nome, cliente e contato.",
+    });
+    expect(updateOpportunity).not.toHaveBeenCalled();
   });
 
   it("retorna 404 quando a oportunidade ou associação não existe", async () => {
