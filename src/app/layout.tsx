@@ -6,7 +6,7 @@ import UpdateChip from "@/components/update-chip";
 export const metadata: Metadata = {
   title: "CRMini",
   description:
-    "Um espaço simples para acompanhar seus empresas e oportunidades.",
+    "Um espaço simples para acompanhar seus clientes e oportunidades.",
   icons: { icon: "/brand/crmini-favicon.ico" },
 };
 
