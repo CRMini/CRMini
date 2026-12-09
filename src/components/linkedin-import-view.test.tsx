@@ -22,7 +22,7 @@ vi.mock("next/link", () => ({
 }));
 import LinkedInImportView from "./linkedin-import-view";
 
-const client = {
+const company = {
   id: "client-a",
   company_name: "Empresa Alfa",
   is_active: true,
@@ -35,14 +35,14 @@ const csv =
 const ok = (body: unknown) =>
   ({ ok: true, json: async () => body }) as Response;
 let contacts: unknown[];
-let clients: (typeof client)[];
+let companies: (typeof company)[];
 let importFails: boolean;
 let contactsFail: boolean;
 let fetchMock: ReturnType<typeof vi.fn<typeof fetch>>;
 beforeEach(() => {
   sessionStorage.clear();
   contacts = [];
-  clients = [client];
+  companies = [company];
   importFails = false;
   contactsFail = false;
   fetchMock = vi
@@ -66,7 +66,7 @@ beforeEach(() => {
           company_name: "Empresa Nova",
           is_active: true,
         });
-      if (String(url).startsWith("/api/clients")) return ok(clients);
+      if (String(url).startsWith("/api/companies")) return ok(companies);
       if (contactsFail) throw new Error("offline");
       return ok(contacts);
     });
@@ -98,7 +98,7 @@ const ana = () =>
 it("mostra estado inicial e carrega dados em paralelo", async () => {
   render(<LinkedInImportView />);
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Carregando clientes e contatos",
+    "Carregando empresas e contatos",
   );
   await waitFor(() =>
     expect(screen.getByLabelText("Selecionar arquivo CSV")).toBeEnabled(),
@@ -106,7 +106,7 @@ it("mostra estado inicial e carrega dados em paralelo", async () => {
   expect(screen.getByText("Selecione suas conexões")).toBeInTheDocument();
   expect(screen.getByText("Nenhum arquivo selecionado")).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledWith(
-    "/api/clients?compact=1&include_inactive=1",
+    "/api/companies?compact=1&include_inactive=1",
     undefined,
   );
   expect(fetchMock).toHaveBeenCalledWith(
@@ -157,7 +157,7 @@ it("bloqueia empresa ausente e permite vínculo manual", async () => {
     screen.getByRole("checkbox", { name: /Selecionar Davi/ }),
   ).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Empresa de Davi Teste"), {
-    target: { value: client.id },
+    target: { value: company.id },
   });
   expect(
     screen.getByRole("checkbox", { name: /Selecionar Davi/ }),
@@ -273,7 +273,7 @@ it("envia somente selecionadas e mostra resumo", async () => {
     items: [
       {
         rowId: 1,
-        clientId: "client-a",
+        companyId: "client-a",
         fullName: "Ana Exemplo",
         jobTitle: "Gestora",
         email: "ana@example.test",
@@ -297,7 +297,7 @@ it.each(["url", "email"])("bloqueia duplicata forte por %s", async (key) => {
   contacts = [
     {
       id: "existing",
-      client_id: client.id,
+      company_id: company.id,
       company_name: "Empresa Alfa",
       is_active: true,
       ...(key === "url"
@@ -326,8 +326,8 @@ it("avisa sobre contato inativo sem bloquear", async () => {
   contacts = [
     {
       id: "inactive",
-      client_id: client.id,
-      company_name: client.company_name,
+      company_id: company.id,
+      company_name: company.company_name,
       is_active: false,
       email: "ana@example.test",
     },
@@ -347,12 +347,12 @@ it("avisa quando a consulta de contatos falha e permite continuar", async () => 
   expect(ana()).toBeEnabled();
 });
 it("identifica empresa desativada", async () => {
-  clients = [
-    client,
+  companies = [
+    company,
     { id: "inactive", company_name: "Empresa Nova", is_active: false },
   ];
   await setup();
-  expect(screen.getAllByText("Cliente desativado")).toHaveLength(2);
+  expect(screen.getAllByText("Empresa desativado")).toHaveLength(2);
 });
 it("restaura rascunho, seleção e rolagem ao voltar do detalhe do contato", async () => {
   const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});

@@ -10,7 +10,7 @@ import { formatBrazilDate } from "@/lib/brazil-date";
 type Opportunity = {
   id: string;
   name: string;
-  client_id: string;
+  company_id: string;
   contact_id: string;
   company_name: string;
   contact_name: string;
@@ -143,7 +143,7 @@ export default function OpportunityDetail({ id }: { id: string }) {
           </header>
           <div className="detail-sections">
             <EventTimeline
-              clientId={opportunity.client_id}
+              clientId={opportunity.company_id}
               opportunityId={opportunity.id}
               lockOpportunity
               contacts={[
@@ -167,7 +167,7 @@ export default function OpportunityDetail({ id }: { id: string }) {
                   value={formatMoney(opportunity.value, opportunity.currency)}
                 />
                 <DetailItem
-                  label="Budget do cliente"
+                  label="Orçamento da empresa"
                   value={formatMoney(
                     opportunity.budget,
                     opportunity.budget_currency,
@@ -190,7 +190,7 @@ export default function OpportunityDetail({ id }: { id: string }) {
                   label="Previsão de fechamento"
                   value={formatBrazilDate(opportunity.expected_close_at)}
                 />
-                <DetailItem label="Cliente" value={opportunity.company_name} />
+                <DetailItem label="Empresa" value={opportunity.company_name} />
                 <DetailItem label="Contato" value={opportunity.contact_name} />
                 {opportunity.status === "Perdida" && (
                   <DetailItem
@@ -209,7 +209,7 @@ export default function OpportunityDetail({ id }: { id: string }) {
               </div>
               <div className="detail-text-grid">
                 <div className="detail-text">
-                  <b>Necessidade do cliente</b>
+                  <b>Necessidade da empresa</b>
                   <p>{opportunity.customer_need || "—"}</p>
                 </div>
                 <div className="detail-text">

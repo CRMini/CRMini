@@ -40,7 +40,7 @@ describe("Página Editar contato", () => {
           : input instanceof URL
             ? input.toString()
             : input.url;
-      if (url === "/api/clients") return jsonResponse([]);
+      if (url === "/api/companies") return jsonResponse([]);
       return jsonResponse(contact);
     });
 
@@ -66,7 +66,7 @@ describe("Página Editar contato", () => {
             : input instanceof URL
               ? input.toString()
               : input.url;
-        if (url === "/api/clients") return jsonResponse([]);
+        if (url === "/api/companies") return jsonResponse([]);
         return jsonResponse(contact);
       });
 

@@ -39,7 +39,7 @@ function contactDetailHref(id: string): string {
   return `/contatos/${id}?returnTo=${encodeURIComponent(IMPORT_RETURN_TO)}`;
 }
 
-type Client = {
+type Company = {
   id: string;
   company_name: string;
   trade_name?: string;
@@ -47,7 +47,7 @@ type Client = {
 };
 type Contact = {
   id: string;
-  client_id: string;
+  company_id: string;
   company_name: string;
   email?: string;
   linkedin_url?: string;
@@ -90,7 +90,7 @@ function readFile(file: File): Promise<string> {
 }
 
 export default function LinkedInImportView() {
-  const [clients, setClients] = useState<Client[]>([]);
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -147,14 +147,14 @@ export default function LinkedInImportView() {
       restoreScroll.current = draft.scrollY;
     }
     Promise.allSettled([
-      request<Client[]>("/api/clients?compact=1&include_inactive=1"),
+      request<Company[]>("/api/companies?compact=1&include_inactive=1"),
       request<Contact[]>("/api/contacts?include_inactive=1"),
     ]).then(([clientResult, contactResult]) => {
       if (!active) return;
-      if (clientResult.status === "fulfilled") setClients(clientResult.value);
+      if (clientResult.status === "fulfilled") setCompanies(clientResult.value);
       else
         setLoadError(
-          "Não foi possível carregar os clientes. Recarregue a página para tentar novamente.",
+          "Não foi possível carregar as empresas. Recarregue a página para tentar novamente.",
         );
       if (contactResult.status === "fulfilled")
         setContacts(contactResult.value);
@@ -178,18 +178,18 @@ export default function LinkedInImportView() {
     }
   }, [companyOpen]);
 
-  const activeClients = useMemo(
-    () => clients.filter((c) => c.is_active),
-    [clients],
+  const activeCompanies = useMemo(
+    () => companies.filter((c) => c.is_active),
+    [companies],
   );
   const companyIndex = useMemo(() => {
-    const index = new Map<string, Client[]>();
-    clients.forEach((c) => {
+    const index = new Map<string, Company[]>();
+    companies.forEach((c) => {
       const key = normalizeCompanyKey(c.company_name);
       index.set(key, [...(index.get(key) || []), c]);
     });
     return index;
-  }, [clients]);
+  }, [companies]);
   const contactIndex = useMemo(() => {
     const urls = new Map<string, Contact[]>();
     const emails = new Map<string, Contact[]>();
@@ -198,7 +198,7 @@ export default function LinkedInImportView() {
       const email = normalizeEmailKey(c.email);
       if (url) urls.set(url, [...(urls.get(url) || []), c]);
       if (email) {
-        const key = `${c.client_id}:${email}`;
+        const key = `${c.company_id}:${email}`;
         emails.set(key, [...(emails.get(key) || []), c]);
       }
     });
@@ -210,15 +210,15 @@ export default function LinkedInImportView() {
         const matches =
           companyIndex.get(normalizeCompanyKey(connection.company)) || [];
         const active = matches.filter((c) => c.is_active);
-        const client =
-          activeClients.find((c) => c.id === assignments[connection.rowId]) ||
+        const company =
+          activeCompanies.find((c) => c.id === assignments[connection.rowId]) ||
           (active.length === 1 ? active[0] : undefined);
         const url = normalizeLinkedInProfileUrl(connection.linkedinUrl);
         const email = normalizeEmailKey(connection.email);
         const existing = [
           ...(url ? contactIndex.urls.get(url) || [] : []),
-          ...(email && client
-            ? contactIndex.emails.get(`${client.id}:${email}`) || []
+          ...(email && company
+            ? contactIndex.emails.get(`${company.id}:${email}`) || []
             : []),
         ];
         const duplicate = existing.find((c) => c.is_active);
@@ -226,14 +226,14 @@ export default function LinkedInImportView() {
           ? "Conexão já processada"
           : !isLinkedInConnectionImportable(connection)
             ? "Conexão inválida ou repetida no arquivo"
-            : !client
+            : !company
               ? "Selecione uma empresa"
               : duplicate
                 ? "Contato já cadastrado"
                 : "";
         return {
           connection,
-          client,
+          company,
           active,
           inactiveCompany: matches.some((c) => !c.is_active),
           duplicate,
@@ -241,13 +241,13 @@ export default function LinkedInImportView() {
           reason,
         };
       }),
-    [parsed, companyIndex, activeClients, assignments, contactIndex, processed],
+    [parsed, companyIndex, activeCompanies, assignments, contactIndex, processed],
   );
   const filtered = rows.filter(
     (row) =>
       (!onlySelected || selected.has(row.connection.rowId)) &&
       (!onlyMissing ||
-        (!row.client && !row.active.length && !row.inactiveCompany)) &&
+        (!row.company && !row.active.length && !row.inactiveCompany)) &&
       matchesSearch(
         [
           row.connection.fullName,
@@ -432,7 +432,7 @@ export default function LinkedInImportView() {
     closeCompany();
   }
   const suggestions = company
-    ? activeClients.filter(
+    ? activeCompanies.filter(
         (c) =>
           normalizeCompanyKey(c.company_name) ===
           normalizeCompanyKey(company.name),
@@ -450,16 +450,16 @@ export default function LinkedInImportView() {
     setCompanyError("");
     setNameError("");
     try {
-      const client = await request<Client>(
-        "/api/clients",
+      const createdCompany = await request<Company>(
+        "/api/companies",
         post({
           company_name: company.name.trim(),
           industry: company.industry,
           website: company.website.trim(),
         }),
       );
-      setClients((current) => [...current, client]);
-      assignCompany(client.id);
+      setCompanies((current) => [...current, createdCompany]);
+      assignCompany(createdCompany.id);
     } catch (reason) {
       setCompanyError(
         reason instanceof Error
@@ -472,7 +472,7 @@ export default function LinkedInImportView() {
   }
   async function importContacts() {
     const chosen = rows.filter((row) => selected.has(row.connection.rowId));
-    if (chosen.some((row) => !row.client)) {
+    if (chosen.some((row) => !row.company)) {
       setError("Vincule todas as conexões selecionadas a uma empresa.");
       return;
     }
@@ -490,9 +490,9 @@ export default function LinkedInImportView() {
       for (let start = 0; start < chosen.length; start += 1000) {
         const items = chosen
           .slice(start, start + 1000)
-          .map(({ connection, client }) => ({
+          .map(({ connection, company }) => ({
             rowId: connection.rowId,
-            clientId: client!.id,
+            companyId: company!.id,
             fullName: connection.fullName,
             jobTitle: connection.jobTitle,
             email: connection.email,
@@ -597,7 +597,7 @@ export default function LinkedInImportView() {
       </div>
       {(loading || reading) && (
         <p role="status">
-          {reading ? "Lendo arquivo..." : "Carregando clientes e contatos..."}
+          {reading ? "Lendo arquivo..." : "Carregando empresas e contatos..."}
         </p>
       )}
       {loadError && (
@@ -686,7 +686,7 @@ export default function LinkedInImportView() {
               {visible.map((enriched) => {
                 const {
                   connection: row,
-                  client,
+                  company: linkedCompany,
                   active,
                   inactiveCompany,
                   duplicate,
@@ -698,14 +698,17 @@ export default function LinkedInImportView() {
                   active.length > 1 ||
                   (active.length === 0 && inactiveCompany);
                 const canRegisterCompany =
-                  !!row.company && !client && !active.length && !inactiveCompany;
-                const companyName = client
-                  ? client.company_name
+                  !!row.company &&
+                  !linkedCompany &&
+                  !active.length &&
+                  !inactiveCompany;
+                const companyName = linkedCompany
+                  ? linkedCompany.company_name
                   : row.company || "Empresa não informada";
                 const companyFromFile =
-                  client &&
+                  linkedCompany &&
                   row.company &&
-                  normalizeCompanyKey(client.company_name) !==
+                  normalizeCompanyKey(linkedCompany.company_name) !==
                     normalizeCompanyKey(row.company)
                     ? row.company
                     : null;
@@ -808,14 +811,14 @@ export default function LinkedInImportView() {
                               </b>
                               {inactiveCompany && (
                                 <span className="linkedin-import-badge linkedin-import-badge--warning">
-                                  Cliente desativado
+                                  Empresa desativado
                                 </span>
                               )}
                             </span>
                             <select
                               className="linkedin-import-client"
                               aria-label={`Empresa de ${row.fullName}`}
-                              value={client?.id || ""}
+                              value={linkedCompany?.id || ""}
                               disabled={
                                 importing || saving || processed.has(row.rowId)
                               }
@@ -834,7 +837,7 @@ export default function LinkedInImportView() {
                               <option value="">Selecione uma empresa</option>
                               {(row.company && active.length > 1
                                 ? active
-                                : activeClients
+                                : activeCompanies
                               ).map((c) => (
                                 <option key={c.id} value={c.id}>
                                   {c.company_name}
@@ -846,15 +849,17 @@ export default function LinkedInImportView() {
                           <>
                             <span className="linkedin-import-company-line">
                               <b title={companyName}>{companyName}</b>
-                              {!client && !active.length && (
+                              {!linkedCompany &&
+                                !active.length &&
+                                (
                                 <span
                                   className={`linkedin-import-badge${inactiveCompany ? " linkedin-import-badge--warning" : ""}`}
                                 >
                                   {inactiveCompany
-                                    ? "Cliente desativado"
+                                    ? "Empresa desativado"
                                     : "Não cadastrada"}
                                 </span>
-                              )}
+                                )}
                             </span>
                             {companyFromFile && (
                               <small className="linkedin-import-company-file">

@@ -1,21 +1,14 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const { ClientsView } = vi.hoisted(() => ({
-  ClientsView: vi.fn(() => <div data-testid="clients-view" />),
-}));
+const { redirect } = vi.hoisted(() => ({ redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect }));
 
-vi.mock("@/components/clients-view", () => ({ default: ClientsView }));
+import ClientsRedirectPage from "./page";
 
-import ClientsPage from "./page";
+describe("Redirecionamento de /clientes", () => {
+  it("redireciona para /empresas", () => {
+    ClientsRedirectPage();
 
-afterEach(() => cleanup());
-
-describe("Página Clientes", () => {
-  it("renderiza a visão de clientes", () => {
-    render(<ClientsPage />);
-
-    expect(ClientsView).toHaveBeenCalledTimes(1);
-    expect(screen.getByTestId("clients-view")).toBeInTheDocument();
+    expect(redirect).toHaveBeenCalledWith("/empresas");
   });
 });

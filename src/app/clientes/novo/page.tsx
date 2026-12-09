@@ -1,5 +1,5 @@
-import ClientForm from "@/components/client-form";
+import { redirect } from "next/navigation";
 
-export default function NewClientPage() {
-  return <ClientForm />;
+export default function NewClientRedirectPage() {
+  redirect("/empresas/novo");
 }

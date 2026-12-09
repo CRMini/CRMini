@@ -7,7 +7,7 @@ import EmptyState from "@/components/empty-state";
 import { RowActionButton, RowActionLink } from "@/components/row-action";
 import { useEffect, useState } from "react";
 
-type Client = {
+type Company = {
   id: string;
   company_name: string;
   trade_name?: string;
@@ -20,8 +20,8 @@ type Client = {
   contacts: { full_name: string; email?: string; is_primary: boolean }[];
 };
 
-export default function ClientsView() {
-  const [clients, setClients] = useState<Client[]>([]);
+export default function CompaniesView() {
+  const [companies, setCompanies] = useState<Company[]>([]);
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -29,11 +29,11 @@ export default function ClientsView() {
     let active = true;
     const load = () => {
       setLoading(true);
-      fetch(`/api/clients${query ? `?q=${encodeURIComponent(query)}` : ""}`)
+      fetch(`/api/companies${query ? `?q=${encodeURIComponent(query)}` : ""}`)
         .then(async (response) => {
           const data = await response.json();
           if (!response.ok) throw new Error(data.error);
-          if (active) { setClients(data); setError(""); }
+          if (active) { setCompanies(data); setError(""); }
         })
         .catch((reason: Error) => { if (active) setError(reason.message); })
         .finally(() => { if (active) setLoading(false); });
@@ -44,15 +44,15 @@ export default function ClientsView() {
   }, [query]);
 
   async function deactivate(id: string) {
-    if (!window.confirm("Desativar este cliente? O histórico será preservado."))
+    if (!window.confirm("Desativar esta empresa? O histórico será preservado."))
       return;
     try {
-      const response = await fetch(`/api/clients/${id}`, { method: "DELETE" });
+      const response = await fetch(`/api/companies/${id}`, { method: "DELETE" });
       if (!response.ok)
-        throw new Error("Não foi possível desativar o cliente.");
-      setClients((current) =>
-        current.map((client) =>
-          client.id === id ? { ...client, is_active: false } : client,
+        throw new Error("Não foi possível desativar a empresa.");
+      setCompanies((current) =>
+        current.map((company) =>
+          company.id === id ? { ...company, is_active: false } : company,
         ),
       );
     } catch (reason) {
@@ -62,101 +62,103 @@ export default function ClientsView() {
   return (
     <main className="records-page">
       <Breadcrumbs
-        items={[{ label: "Meu espaço", href: "/" }, { label: "Clientes" }]}
+        items={[{ label: "Meu espaço", href: "/" }, { label: "Empresas" }]}
       />
       <header className="records-header">
         <div>
           <p className="eyebrow">RELACIONAMENTO</p>
-          <h1>Clientes</h1>
+          <h1>Empresas</h1>
           <p className="subheading">
             Empresas e pessoas de contato em um só lugar.
           </p>
         </div>
-        <Link className="primary-button" href="/clientes/novo">
-          ＋ Novo cliente
+        <Link className="primary-button" href="/empresas/novo">
+          ＋ Nova empresa
         </Link>
       </header>
       <div className="records-toolbar">
         <input
-          aria-label="Buscar clientes"
+          aria-label="Buscar empresas"
           placeholder="Buscar empresa ou contato..."
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <span>{clients.length} cliente(s)</span>
+        <span>
+          {companies.length} {companies.length === 1 ? "empresa" : "empresas"}
+        </span>
       </div>
       {error && <p className="form-error">{error}</p>}
-      {loading ? <p role="status">Carregando clientes...</p> : error ? null : clients.length === 0 ? (
+      {loading ? <p role="status">Carregando empresas...</p> : error ? null : companies.length === 0 ? (
         <EmptyState
           icon="◎"
-          title="Nenhum cliente cadastrado"
+          title="Nenhuma empresa cadastrada"
           description="Comece adicionando uma empresa e seus contatos."
           action={
-            <Link className="primary-button" href="/clientes/novo">
-              Cadastrar primeiro cliente
+            <Link className="primary-button" href="/empresas/novo">
+              Cadastrar primeira empresa
             </Link>
           }
         />
       ) : (
         <div className="client-list">
-          {clients.map((client) => {
+          {companies.map((company) => {
             const main =
-              client.contacts?.find((contact) => contact.is_primary) ||
-              client.contacts?.[0];
+              company.contacts?.find((contact) => contact.is_primary) ||
+              company.contacts?.[0];
             return (
-              <article className="client-row" key={client.id}>
+              <article className="client-row" key={company.id}>
                 <div className="company-logo">
-                  {client.logo_path ? (
+                  {company.logo_path ? (
                     <Image
-                      src={client.logo_path}
-                      alt={`Logo ${client.company_name}`}
+                      src={company.logo_path}
+                      alt={`Logo ${company.company_name}`}
                       width={56}
                       height={56}
                       unoptimized
                     />
                   ) : (
-                    client.company_name.slice(0, 2).toUpperCase()
+                    company.company_name.slice(0, 2).toUpperCase()
                   )}
                 </div>
                 <div className="company-info">
                   <b>
-                    {client.company_name} {!client.is_active && "(Desativado)"}
+                    {company.company_name} {!company.is_active && "(Desativada)"}
                   </b>
-                  <small>Nome fantasia: {client.trade_name || "—"}</small>
+                  <small>Nome fantasia: {company.trade_name || "—"}</small>
                 </div>
                 <div className="company-meta">
                   <span>
                     <b>Telefone</b>
-                    {client.phone || "—"}
+                    {company.phone || "—"}
                   </span>
                   <span>
                     <b>Segmento</b>
-                    {client.industry || "—"}
+                    {company.industry || "—"}
                   </span>
                 </div>
                 <div className="company-contact">
                   <b>{main?.full_name || "Sem contato"}</b>
                   <small>
-                    {main?.email || client.email || "Nenhum e-mail"}
+                    {main?.email || company.email || "Nenhum e-mail"}
                   </small>
                 </div>
                 <Link
                   className="client-row-link"
-                  href={`/clientes/${client.id}`}
-                  aria-label={`Ver detalhes de ${client.company_name}`}
+                  href={`/empresas/${company.id}`}
+                  aria-label={`Ver detalhes de ${company.company_name}`}
                 />
                 <span className="client-row-actions">
                   <RowActionLink
-                    href={`/clientes/${client.id}/editar`}
+                    href={`/empresas/${company.id}/editar`}
                     icon="✎"
-                    label={`Editar cliente ${client.company_name}`}
+                    label={`Editar empresa ${company.company_name}`}
                   />
-                  {client.is_active && (
+                  {company.is_active && (
                     <RowActionButton
                       icon="⊘"
                       tone="danger"
-                      label={`Desativar cliente ${client.company_name}`}
-                      onClick={() => void deactivate(client.id)}
+                      label={`Desativar empresa ${company.company_name}`}
+                      onClick={() => void deactivate(company.id)}
                     />
                   )}
                 </span>

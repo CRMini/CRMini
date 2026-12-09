@@ -28,7 +28,7 @@ vi.mock("next/image", () => ({
   ),
 }));
 
-import ClientForm from "./client-form";
+import CompanyForm from "./company-form";
 import { formatCep, formatCnpj } from "@/lib/masks";
 import { formatPhone } from "@/lib/phone";
 
@@ -55,7 +55,7 @@ function mockFetch(
     });
 }
 
-function savedClient(overrides: Record<string, unknown> = {}) {
+function savedCompany(overrides: Record<string, unknown> = {}) {
   return {
     id: "client-1",
     company_name: "Aurora Tecnologia",
@@ -74,11 +74,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ClientForm — campo Site", () => {
+describe("CompanyForm — campo Site", () => {
   it.each(["example.com", "https://example.com", "http://example.com"])(
     "mantém %s como texto válido, sem validação de URL do navegador",
     (website) => {
-      render(<ClientForm />);
+      render(<CompanyForm />);
       const site = siteField();
 
       fireEvent.change(site, { target: { value: website } });
@@ -89,9 +89,9 @@ describe("ClientForm — campo Site", () => {
     },
   );
 
-  it("envia o site sem protocolo ao salvar um novo cliente", async () => {
+  it("envia o site sem protocolo ao salvar uma nova empresa", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.change(screen.getByRole("textbox", { name: /Razão social/ }), {
       target: { value: "Aurora Tecnologia" },
@@ -100,11 +100,11 @@ describe("ClientForm — campo Site", () => {
       target: { value: "Ana Souza" },
     });
     fireEvent.change(siteField(), { target: { value: "example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients",
+        "/api/companies",
         expect.objectContaining({ method: "POST" }),
       ),
     );
@@ -118,19 +118,19 @@ describe("ClientForm — campo Site", () => {
     const fetchMock = mockFetch((_url, init) =>
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
-        : jsonResponse(savedClient()),
+        : jsonResponse(savedCompany()),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     await waitFor(() => expect(siteField()).toHaveValue("example.com"));
     expect(siteField()).toBeValid();
     expect(siteField()).not.toHaveAttribute("type", "url");
 
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients/client-1",
+        "/api/companies/client-1",
         expect.objectContaining({ method: "PUT" }),
       ),
     );
@@ -141,12 +141,12 @@ describe("ClientForm — campo Site", () => {
     expect(body.website).toBe("example.com");
   });
 
-  it("edita cliente quando os campos opcionais retornam null", async () => {
+  it("edita empresa quando os campos opcionais retornam null", async () => {
     const fetchMock = mockFetch((_url, init) =>
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
         : jsonResponse(
-            savedClient({
+            savedCompany({
               trade_name: null,
               tax_id: null,
               industry: null,
@@ -180,7 +180,7 @@ describe("ClientForm — campo Site", () => {
           ),
     );
 
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: /Razão social/ })).toHaveValue(
@@ -188,7 +188,7 @@ describe("ClientForm — campo Site", () => {
       ),
     );
     expect(
-      screen.getByRole("button", { name: "Salvar cliente" }),
+      screen.getByRole("button", { name: "Salvar empresa" }),
     ).toBeEnabled();
     expect(screen.getByRole("textbox", { name: "E-mail geral" })).toHaveValue(
       "",
@@ -198,11 +198,11 @@ describe("ClientForm — campo Site", () => {
       screen.getByRole("textbox", { name: "Perfil do LinkedIn" }),
     ).toHaveValue("");
 
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients/client-1",
+        "/api/companies/client-1",
         expect.objectContaining({ method: "PUT" }),
       ),
     );
@@ -227,14 +227,14 @@ describe("ClientForm — campo Site", () => {
   ])(
     "impede salvar quando a resposta de edição tem %s",
     async (_description, invalidData) => {
-      const fetchMock = mockFetch(() => jsonResponse(savedClient(invalidData)));
-      render(<ClientForm id="client-1" />);
+      const fetchMock = mockFetch(() => jsonResponse(savedCompany(invalidData)));
+      render(<CompanyForm id="client-1" />);
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "A resposta do cliente contém dados inválidos.",
+        "A resposta da empresa contém dados inválidos.",
       );
       const saveButton = screen.getByRole("button", {
-        name: "Salvar cliente",
+        name: "Salvar empresa",
       });
       expect(saveButton).toBeDisabled();
 
@@ -246,18 +246,18 @@ describe("ClientForm — campo Site", () => {
     },
   );
 
-  it("salva o cliente sem exigir contato", async () => {
+  it("salva a empresa sem exigir contato", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.change(screen.getByRole("textbox", { name: /Razão social/ }), {
       target: { value: "Aurora Tecnologia" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients",
+        "/api/companies",
         expect.objectContaining({ method: "POST" }),
       ),
     );
@@ -269,7 +269,7 @@ describe("ClientForm — campo Site", () => {
   });
 
   it("não marca o nome do contato como obrigatório", () => {
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     expect(
       screen.getByRole("textbox", { name: "Nome completo" }),
@@ -284,7 +284,7 @@ describe("ClientForm — campo Site", () => {
 
   it("aceita site vazio como campo opcional e o envia ao salvar", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
     const site = siteField();
 
     expect(site).toHaveValue("");
@@ -298,11 +298,11 @@ describe("ClientForm — campo Site", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), {
       target: { value: "Ana Souza" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients",
+        "/api/companies",
         expect.objectContaining({ method: "POST" }),
       ),
     );
@@ -313,10 +313,10 @@ describe("ClientForm — campo Site", () => {
   });
 });
 
-describe("ClientForm — máscara de telefone", () => {
+describe("CompanyForm — máscara de telefone", () => {
   it("mascara o telefone geral ao digitar e envia o valor mascarado", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
     const phone = screen.getByRole("textbox", { name: "Telefone geral" });
 
     expect(phone).toHaveAttribute("placeholder", "(11) 91234-5678");
@@ -331,11 +331,11 @@ describe("ClientForm — máscara de telefone", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), {
       target: { value: "Ana Souza" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients",
+        "/api/companies",
         expect.objectContaining({ method: "POST" }),
       ),
     );
@@ -347,7 +347,7 @@ describe("ClientForm — máscara de telefone", () => {
 
   it("mascara telefone e celular do contato e envia os valores mascarados", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
     const contactPhone = screen.getByRole("textbox", { name: "Telefone" });
     const contactMobile = screen.getByRole("textbox", { name: "Celular" });
 
@@ -367,11 +367,11 @@ describe("ClientForm — máscara de telefone", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), {
       target: { value: "Ana Souza" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients",
+        "/api/companies",
         expect.objectContaining({ method: "POST" }),
       ),
     );
@@ -389,7 +389,7 @@ describe("ClientForm — máscara de telefone", () => {
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
         : jsonResponse(
-            savedClient({
+            savedCompany({
               phone: "+55 11 3333-1000",
               contacts: [
                 {
@@ -403,7 +403,7 @@ describe("ClientForm — máscara de telefone", () => {
             }),
           ),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     const phone = screen.getByRole("textbox", { name: "Telefone geral" });
     const contactPhone = screen.getByRole("textbox", { name: "Telefone" });
@@ -413,11 +413,11 @@ describe("ClientForm — máscara de telefone", () => {
     expect(contactPhone).toHaveValue("+55 (11) 3333-1000");
     expect(contactMobile).toHaveValue("(11) 91234-5678");
 
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients/client-1",
+        "/api/companies/client-1",
         expect.objectContaining({ method: "PUT" }),
       ),
     );
@@ -434,7 +434,7 @@ describe("ClientForm — máscara de telefone", () => {
 
   it("permite digitar o telefone geral caractere a caractere", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
     const phone = screen.getByRole("textbox", { name: "Telefone geral" });
 
     let masked = "";
@@ -452,11 +452,11 @@ describe("ClientForm — máscara de telefone", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), {
       target: { value: "Ana Souza" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients",
+        "/api/companies",
         expect.objectContaining({ method: "POST" }),
       ),
     );
@@ -468,7 +468,7 @@ describe("ClientForm — máscara de telefone", () => {
 
   it("permite digitar o prefixo +55 caractere a caractere", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
     const contactPhone = screen.getByRole("textbox", { name: "Telefone" });
 
     let masked = "";
@@ -486,11 +486,11 @@ describe("ClientForm — máscara de telefone", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), {
       target: { value: "Ana Souza" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients",
+        "/api/companies",
         expect.objectContaining({ method: "POST" }),
       ),
     );
@@ -506,7 +506,7 @@ describe("ClientForm — máscara de telefone", () => {
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
         : jsonResponse(
-            savedClient({
+            savedCompany({
               contacts: [
                 { id: "contact-1", full_name: "Ana Souza", is_primary: true },
                 { id: "contact-2", full_name: "Bruno Lima", is_primary: false },
@@ -514,7 +514,7 @@ describe("ClientForm — máscara de telefone", () => {
             }),
           ),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     await waitFor(() =>
       expect(screen.getByDisplayValue("Ana Souza")).toBeInTheDocument(),
@@ -535,7 +535,7 @@ describe("ClientForm — máscara de telefone", () => {
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
         : jsonResponse(
-            savedClient({
+            savedCompany({
               contacts: [
                 { id: "contact-1", full_name: "Ana Souza", is_primary: true },
                 { id: "contact-2", full_name: "Bruno Lima", is_primary: false },
@@ -543,7 +543,7 @@ describe("ClientForm — máscara de telefone", () => {
             }),
           ),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     await waitFor(() =>
       expect(screen.getByDisplayValue("Ana Souza")).toBeInTheDocument(),
@@ -553,10 +553,10 @@ describe("ClientForm — máscara de telefone", () => {
     expect(screen.queryByDisplayValue("Ana Souza")).not.toBeInTheDocument();
     expect(screen.getByDisplayValue("Bruno Lima")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients/client-1",
+        "/api/companies/client-1",
         expect.objectContaining({ method: "PUT" }),
       ),
     );
@@ -575,7 +575,7 @@ describe("ClientForm — máscara de telefone", () => {
   it("remove contato novo sem confirmação", () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.click(
       screen.getByRole("button", { name: "＋ Adicionar contato" }),
@@ -595,7 +595,7 @@ describe("ClientForm — máscara de telefone", () => {
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
         : jsonResponse(
-            savedClient({
+            savedCompany({
               phone: "3333-1000",
               contacts: [
                 {
@@ -609,7 +609,7 @@ describe("ClientForm — máscara de telefone", () => {
             }),
           ),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     const phone = screen.getByRole("textbox", { name: "Telefone geral" });
     const contactPhone = screen.getByRole("textbox", { name: "Telefone" });
@@ -620,11 +620,11 @@ describe("ClientForm — máscara de telefone", () => {
     expect(contactMobile).toHaveValue("0800 123 4567");
 
     fireEvent.change(siteField(), { target: { value: "example.org" } });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients/client-1",
+        "/api/companies/client-1",
         expect.objectContaining({ method: "PUT" }),
       ),
     );
@@ -640,7 +640,7 @@ describe("ClientForm — máscara de telefone", () => {
   });
 });
 
-describe("ClientForm — autocomplete de CEP", () => {
+describe("CompanyForm — autocomplete de CEP", () => {
   function field(label: string) {
     return screen.getByRole("textbox", { name: label });
   }
@@ -656,7 +656,7 @@ describe("ClientForm — autocomplete de CEP", () => {
           })
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.change(field("País"), { target: { value: "" } });
     fireEvent.change(field("Número"), { target: { value: "1000" } });
@@ -682,7 +682,7 @@ describe("ClientForm — autocomplete de CEP", () => {
 
   it("sinaliza CEP inválido e não altera os demais campos do endereço", () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.change(field("Logradouro"), {
       target: { value: "Rua Existente" },
@@ -720,7 +720,7 @@ describe("ClientForm — autocomplete de CEP", () => {
           )
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.change(field("Logradouro"), {
       target: { value: "Rua Existente" },
@@ -743,7 +743,7 @@ describe("ClientForm — autocomplete de CEP", () => {
 
   it("informa falha de conexão e preserva o endereço", async () => {
     mockFetch(() => Promise.reject(new Error("offline")));
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.change(field("Estado"), { target: { value: "SP" } });
     const postalCode = field("CEP");
@@ -763,7 +763,7 @@ describe("ClientForm — autocomplete de CEP", () => {
 
   it("não consulta nem sinaliza erro quando o CEP está vazio", () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.blur(field("CEP"));
 
@@ -773,10 +773,10 @@ describe("ClientForm — autocomplete de CEP", () => {
   });
 });
 
-describe("ClientForm — máscaras de CNPJ e CEP", () => {
+describe("CompanyForm — máscaras de CNPJ e CEP", () => {
   it("mascara CNPJ e CEP ao digitar e envia os valores mascarados", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
     const taxId = screen.getByRole("textbox", { name: "CNPJ" });
     const postalCode = screen.getByRole("textbox", { name: "CEP" });
 
@@ -807,11 +807,11 @@ describe("ClientForm — máscaras de CNPJ e CEP", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), {
       target: { value: "Ana Souza" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients",
+        "/api/companies",
         expect.objectContaining({ method: "POST" }),
       ),
     );
@@ -827,13 +827,13 @@ describe("ClientForm — máscaras de CNPJ e CEP", () => {
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
         : jsonResponse(
-            savedClient({
+            savedCompany({
               tax_id: "12345678000199",
               postal_code: "01310100",
             }),
           ),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     const taxId = screen.getByRole("textbox", { name: "CNPJ" });
     const postalCode = screen.getByRole("textbox", { name: "CEP" });
@@ -841,11 +841,11 @@ describe("ClientForm — máscaras de CNPJ e CEP", () => {
     await waitFor(() => expect(taxId).toHaveValue("12.345.678/0001-99"));
     expect(postalCode).toHaveValue("01310-100");
 
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients/client-1",
+        "/api/companies/client-1",
         expect.objectContaining({ method: "PUT" }),
       ),
     );
@@ -862,13 +862,13 @@ describe("ClientForm — máscaras de CNPJ e CEP", () => {
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
         : jsonResponse(
-            savedClient({
+            savedCompany({
               tax_id: "CNPJ pendente",
               postal_code: "01310",
             }),
           ),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     const taxId = screen.getByRole("textbox", { name: "CNPJ" });
     const postalCode = screen.getByRole("textbox", { name: "CEP" });
@@ -877,11 +877,11 @@ describe("ClientForm — máscaras de CNPJ e CEP", () => {
     expect(postalCode).toHaveValue("01310");
 
     fireEvent.change(siteField(), { target: { value: "example.org" } });
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients/client-1",
+        "/api/companies/client-1",
         expect.objectContaining({ method: "PUT" }),
       ),
     );
@@ -898,13 +898,13 @@ describe("ClientForm — máscaras de CNPJ e CEP", () => {
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
         : jsonResponse(
-            savedClient({
+            savedCompany({
               tax_id: "CNPJ: 12345678000199",
               postal_code: "CEP: 01310-100",
             }),
           ),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     const taxId = screen.getByRole("textbox", { name: "CNPJ" });
     const postalCode = screen.getByRole("textbox", { name: "CEP" });
@@ -912,11 +912,11 @@ describe("ClientForm — máscaras de CNPJ e CEP", () => {
     await waitFor(() => expect(taxId).toHaveValue("CNPJ: 12345678000199"));
     expect(postalCode).toHaveValue("CEP: 01310-100");
 
-    fireEvent.click(screen.getByRole("button", { name: "Salvar cliente" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/clients/client-1",
+        "/api/companies/client-1",
         expect.objectContaining({ method: "PUT" }),
       ),
     );
@@ -929,7 +929,7 @@ describe("ClientForm — máscaras de CNPJ e CEP", () => {
   });
 });
 
-describe("ClientForm — buscar logo do site", () => {
+describe("CompanyForm — buscar logo do site", () => {
   function logoPreview() {
     return screen.queryByRole("img", { name: "Prévia do logo" });
   }
@@ -940,7 +940,7 @@ describe("ClientForm — buscar logo do site", () => {
 
   it("mantém 'Buscar logo do site' desabilitado sem site preenchido", () => {
     mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     expect(searchButton()).toBeDisabled();
 
@@ -961,7 +961,7 @@ describe("ClientForm — buscar logo do site", () => {
         ? pending
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -994,7 +994,7 @@ describe("ClientForm — buscar logo do site", () => {
         ? jsonResponse({ logo_path: "/api/logo/do-site.png" })
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
     expect(logoPreview()).not.toBeInTheDocument();
 
@@ -1016,7 +1016,7 @@ describe("ClientForm — buscar logo do site", () => {
         ? jsonResponse({ error: "Nenhum logo encontrado no site." }, false, 404)
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(screen.getByRole("textbox", { name: /Razão social/ }), {
       target: { value: "Aurora Tecnologia" },
     });
@@ -1059,7 +1059,7 @@ describe("ClientForm — buscar logo do site", () => {
         ? jsonResponse({}, false, 500)
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1085,7 +1085,7 @@ describe("ClientForm — buscar logo do site", () => {
           )
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(screen.getByRole("textbox", { name: /Razão social/ }), {
       target: { value: "Aurora Tecnologia" },
     });
@@ -1116,7 +1116,7 @@ describe("ClientForm — buscar logo do site", () => {
         return jsonResponse({ id: "client-1" }, true, 201);
       return new Promise<Response>((resolve) => pending.push(resolve));
     });
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     const button = searchButton();
@@ -1153,7 +1153,7 @@ describe("ClientForm — buscar logo do site", () => {
         ? Promise.reject(new TypeError("failed to fetch"))
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1171,9 +1171,9 @@ describe("ClientForm — buscar logo do site", () => {
     const fetchMock = mockFetch((_url, init) =>
       init?.method === "PUT"
         ? jsonResponse({ id: "client-1" })
-        : jsonResponse(savedClient({ logo_path: "/api/logo/atual.png" })),
+        : jsonResponse(savedCompany({ logo_path: "/api/logo/atual.png" })),
     );
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     await waitFor(() =>
       expect(logoPreview()).toHaveAttribute("src", "/api/logo/atual.png"),
@@ -1195,9 +1195,9 @@ describe("ClientForm — buscar logo do site", () => {
       if (init?.method === "PUT") return jsonResponse({ id: "client-1" });
       if (url === "/api/logo/from-site")
         return jsonResponse({ logo_path: "/api/logo/novo.png" });
-      return jsonResponse(savedClient({ logo_path: "/api/logo/atual.png" }));
+      return jsonResponse(savedCompany({ logo_path: "/api/logo/atual.png" }));
     });
-    render(<ClientForm id="client-1" />);
+    render(<CompanyForm id="client-1" />);
 
     await waitFor(() =>
       expect(logoPreview()).toHaveAttribute("src", "/api/logo/atual.png"),
@@ -1216,7 +1216,7 @@ describe("ClientForm — buscar logo do site", () => {
         ? jsonResponse({ error: "Nenhum logo encontrado no site." }, false, 404)
         : jsonResponse({ id: "client-1" }, true, 201),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
     fireEvent.click(searchButton());
     await screen.findByRole("alert");
@@ -1230,7 +1230,7 @@ describe("ClientForm — buscar logo do site", () => {
   });
 });
 
-describe("ClientForm — buscar dados do site", () => {
+describe("CompanyForm — buscar dados do site", () => {
   const profileUrl = "/api/company/from-site";
 
   function searchButton() {
@@ -1265,7 +1265,7 @@ describe("ClientForm — buscar dados do site", () => {
     handler: (url: string, init?: RequestInit) => Promise<Response> | Response,
   ) {
     return mockFetch((url, init) =>
-      url === profileUrl ? handler(url, init) : jsonResponse(savedClient()),
+      url === profileUrl ? handler(url, init) : jsonResponse(savedCompany()),
     );
   }
 
@@ -1278,7 +1278,7 @@ describe("ClientForm — buscar dados do site", () => {
   }
 
   it("descreve o gatilho 'Buscar dados do site' com os campos que serão preenchidos", () => {
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     expect(searchButton()).toHaveAccessibleDescription(
       "Preenche nome, CNPJ, telefone, e-mail e endereço",
@@ -1289,7 +1289,7 @@ describe("ClientForm — buscar dados do site", () => {
   });
 
   it("associa a dica do campo Site ao input enquanto não há erro", () => {
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     expect(screen.getByText(siteHint)).toBeVisible();
     expect(siteField()).toHaveAccessibleDescription(siteHint);
@@ -1300,7 +1300,7 @@ describe("ClientForm — buscar dados do site", () => {
   });
 
   it("troca a descrição do campo Site para o erro e mantém a dica visível", async () => {
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.click(searchButton());
 
@@ -1319,7 +1319,7 @@ describe("ClientForm — buscar dados do site", () => {
     const fetchMock = mockProfile(() =>
       jsonResponse(profileResponse({ city: fieldResult("São Paulo") })),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     expect(
       within(companySection()).getByRole("button", {
@@ -1351,7 +1351,7 @@ describe("ClientForm — buscar dados do site", () => {
 
   it("mantém 'Buscar dados do site' habilitado sem site, com espaços e com site preenchido", () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     expect(searchButton()).toBeEnabled();
     expect(searchButton()).toHaveTextContent("Buscar dados do site");
@@ -1367,7 +1367,7 @@ describe("ClientForm — buscar dados do site", () => {
 
   it("sinaliza, foca o campo Site e não busca quando o site está vazio", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.click(searchButton());
 
@@ -1388,7 +1388,7 @@ describe("ClientForm — buscar dados do site", () => {
 
   it("sinaliza, foca o campo Site e não busca quando o site tem apenas espaços", async () => {
     const fetchMock = mockFetch();
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "   " } });
 
     fireEvent.click(searchButton());
@@ -1408,7 +1408,7 @@ describe("ClientForm — buscar dados do site", () => {
     const fetchMock = mockProfile(() =>
       jsonResponse(profileResponse({ city: fieldResult("São Paulo") })),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
 
     fireEvent.click(searchButton());
     await waitFor(() => expect(siteField()).toHaveFocus());
@@ -1444,7 +1444,7 @@ describe("ClientForm — buscar dados do site", () => {
       release = resolve;
     });
     mockProfile(() => pending);
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1472,7 +1472,7 @@ describe("ClientForm — buscar dados do site", () => {
           release = resolve;
         }),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1504,7 +1504,7 @@ describe("ClientForm — buscar dados do site", () => {
         }),
       ),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1540,7 +1540,7 @@ describe("ClientForm — buscar dados do site", () => {
         }),
       ),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(companyField(), {
       target: { value: "Empresa Já Cadastrada" },
     });
@@ -1566,7 +1566,7 @@ describe("ClientForm — buscar dados do site", () => {
         }),
       ),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(companyField(), {
       target: { value: "Aurora Antiga" },
     });
@@ -1596,7 +1596,7 @@ describe("ClientForm — buscar dados do site", () => {
         }),
       ),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(companyField(), {
       target: { value: "Aurora Antiga" },
     });
@@ -1626,7 +1626,7 @@ describe("ClientForm — buscar dados do site", () => {
     mockProfile(() =>
       jsonResponse(profileResponse({ city: fieldResult("São Paulo") })),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1653,7 +1653,7 @@ describe("ClientForm — buscar dados do site", () => {
     "mostra o erro %i no campo Site sem marcar os demais campos",
     async (status, message) => {
       mockProfile(() => jsonResponse({ error: message }, false, status));
-      render(<ClientForm />);
+      render(<CompanyForm />);
       fireEvent.change(companyField(), {
         target: { value: "Aurora Tecnologia" },
       });
@@ -1686,7 +1686,7 @@ describe("ClientForm — buscar dados do site", () => {
     mockProfile(() =>
       jsonResponse({ error: "Não foi possível analisar o site." }, false, 500),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1704,7 +1704,7 @@ describe("ClientForm — buscar dados do site", () => {
 
   it("sinaliza falha de rede no campo Site", async () => {
     mockProfile(() => Promise.reject(new TypeError("failed to fetch")));
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1727,7 +1727,7 @@ describe("ClientForm — buscar dados do site", () => {
           pending.push(resolve);
         }),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     const button = searchButton();
@@ -1766,7 +1766,7 @@ describe("ClientForm — buscar dados do site", () => {
     const fetchMock = mockProfile(() =>
       jsonResponse(profileResponse({ postal_code: fieldResult("01310-100") })),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1782,11 +1782,11 @@ describe("ClientForm — buscar dados do site", () => {
     expect(fetchMock.mock.calls.some(([url]) => url === profileUrl)).toBe(true);
   });
 
-  it("não salva o cliente ao aplicar a prévia", async () => {
+  it("não salva a empresa ao aplicar a prévia", async () => {
     const fetchMock = mockProfile(() =>
       jsonResponse(profileResponse({ company_name: fieldResult("Aurora") })),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());
@@ -1796,7 +1796,7 @@ describe("ClientForm — buscar dados do site", () => {
     const saveCalls = fetchMock.mock.calls.filter(([url, init]) => {
       const method = (init as RequestInit | undefined)?.method;
       return (
-        String(url).startsWith("/api/clients") &&
+        String(url).startsWith("/api/companies") &&
         (method === "POST" || method === "PUT")
       );
     });
@@ -1814,7 +1814,7 @@ describe("ClientForm — buscar dados do site", () => {
         }),
       ),
     );
-    render(<ClientForm />);
+    render(<CompanyForm />);
     fireEvent.change(siteField(), { target: { value: "example.com" } });
 
     fireEvent.click(searchButton());

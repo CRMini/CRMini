@@ -13,7 +13,7 @@ type OpportunityOption = { id: string; name: string };
 
 type TimelineEvent = {
   id: string;
-  client_id: string;
+  company_id: string;
   opportunity_id: string | null;
   contact_id: string | null;
   event_type: string;
@@ -78,7 +78,7 @@ export default function EventTimeline({
     try {
       const params = opportunityId
         ? new URLSearchParams({ opportunity_id: opportunityId })
-        : new URLSearchParams({ client_id: clientId });
+        : new URLSearchParams({ company_id: clientId });
       if (filter) params.set("type", filter);
       const response = await fetch(`/api/events?${params.toString()}`);
       const result = await response.json();
@@ -101,7 +101,7 @@ export default function EventTimeline({
 
   useEffect(() => {
     load(typeFilter);
-    // A lista é refeita quando o cliente, a oportunidade ou o filtro muda.
+    // A lista é refeita quando a empresa, a oportunidade ou o filtro muda.
   }, [clientId, opportunityId, typeFilter]);
 
   useEffect(() => {
@@ -109,7 +109,7 @@ export default function EventTimeline({
 
     let cancelled = false;
 
-    fetch(`/api/opportunities?client_id=${encodeURIComponent(clientId)}`)
+    fetch(`/api/opportunities?company_id=${encodeURIComponent(clientId)}`)
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok) throw new Error(result.error);
@@ -219,7 +219,7 @@ export default function EventTimeline({
           method: editing ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            client_id: clientId,
+            company_id: clientId,
             event_type: form.event_type,
             title: form.title,
             details: form.details,

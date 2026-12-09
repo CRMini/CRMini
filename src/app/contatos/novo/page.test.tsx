@@ -32,6 +32,6 @@ describe("Página Novo contato", () => {
     expect(
       screen.getByRole("button", { name: "Cadastrar contato" }),
     ).toBeInTheDocument();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/clients"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/companies"));
   });
 });

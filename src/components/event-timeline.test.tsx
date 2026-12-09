@@ -20,7 +20,7 @@ const contacts = [{ id: "contact-1", full_name: "Ana Souza" }];
 
 const baseEvent = {
   id: "event-1",
-  client_id: "client-1",
+  company_id: "client-1",
   opportunity_id: null,
   contact_id: null,
   event_type: "reuniao",
@@ -158,7 +158,7 @@ describe("EventTimeline — lista", () => {
       async (input) => {
         if (String(input).startsWith("/api/opportunities"))
           return jsonResponse([]);
-        if (String(input) === "/api/events?client_id=client-1&type=email") {
+        if (String(input) === "/api/events?company_id=client-1&type=email") {
           return jsonResponse([
             {
               ...baseEvent,
@@ -181,7 +181,7 @@ describe("EventTimeline — lista", () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/events?client_id=client-1&type=email",
+        "/api/events?company_id=client-1&type=email",
       ),
     );
     expect(await screen.findByText("E-mail enviado")).toBeInTheDocument();
@@ -214,7 +214,7 @@ describe("EventTimeline — formulário", () => {
     const title = screen.getByRole("textbox", { name: /Título/ });
     fireEvent.change(title, { target: { value: "Ligação de retorno" } });
     fireEvent.change(screen.getByLabelText("Detalhes"), {
-      target: { value: "Cliente pediu proposta revisada." },
+      target: { value: "Empresa pediu proposta revisada." },
     });
     fireEvent.change(screen.getByLabelText(/Data/), {
       target: { value: "2026-10-05" },
@@ -233,10 +233,10 @@ describe("EventTimeline — formulário", () => {
 
     await waitFor(() => expect(posted).not.toBeNull());
     expect(posted).toEqual({
-      client_id: "client-1",
+      company_id: "client-1",
       event_type: "ligacao",
       title: "Ligação de retorno",
-      details: "Cliente pediu proposta revisada.",
+      details: "Empresa pediu proposta revisada.",
       occurred_at: "2026-10-05",
       opportunity_id: "opp-1",
       contact_id: "contact-1",
@@ -245,7 +245,7 @@ describe("EventTimeline — formulário", () => {
     await waitFor(() => expect(title).toHaveValue(""));
     expect(
       fetchMock.mock.calls.filter(
-        ([url, init]) => String(url).startsWith("/api/events?client_id=") && !init,
+        ([url, init]) => String(url).startsWith("/api/events?company_id=") && !init,
       ).length,
     ).toBeGreaterThan(1);
   });
@@ -286,7 +286,7 @@ describe("EventTimeline — formulário", () => {
     ).toBe(false);
   });
 
-  it("valida a data do evento no cliente", async () => {
+  it("valida a data do evento na empresa", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
       String(input).startsWith("/api/opportunities")
         ? jsonResponse([])
@@ -385,7 +385,7 @@ describe("EventTimeline — formulário", () => {
 
     await waitFor(() => expect(posted).not.toBeNull());
     expect(posted).toMatchObject({
-      client_id: "client-1",
+      company_id: "client-1",
       opportunity_id: "opp-1",
     });
   });
@@ -420,7 +420,7 @@ describe("EventTimeline — formulário", () => {
 
     await waitFor(() => expect(patched).not.toBeNull());
     expect(patched).toMatchObject({
-      client_id: "client-1",
+      company_id: "client-1",
       title: "Reunião revisada",
       event_type: "reuniao",
     });

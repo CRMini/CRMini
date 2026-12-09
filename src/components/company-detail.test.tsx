@@ -19,13 +19,13 @@ vi.mock("next/image", () => ({
   ),
 }));
 
-import ClientDetail from "./client-detail";
+import CompanyDetail from "./company-detail";
 
 function jsonResponse(body: unknown, ok = true) {
   return { ok, status: ok ? 200 : 500, json: async () => body } as Response;
 }
 
-function savedClient(overrides: Record<string, unknown> = {}) {
+function savedCompany(overrides: Record<string, unknown> = {}) {
   return {
     id: "client-1",
     company_name: "Aurora Tecnologia",
@@ -42,7 +42,7 @@ function savedClient(overrides: Record<string, unknown> = {}) {
     city: "São Paulo",
     state: "SP",
     country: "Brasil",
-    notes: "Cliente estratégico.",
+    notes: "Empresa estratégica.",
     logo_path: null,
     is_active: true,
     contacts: [
@@ -77,14 +77,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ClientDetail", () => {
+describe("CompanyDetail", () => {
   it("mostra carregamento e depois resumo, contatos e histórico", async () => {
-    mockFetch(() => jsonResponse(savedClient()));
+    mockFetch(() => jsonResponse(savedCompany()));
 
-    render(<ClientDetail id="client-1" />);
+    render(<CompanyDetail id="client-1" />);
 
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Carregando cliente...",
+      "Carregando empresa...",
     );
 
     expect(
@@ -98,41 +98,41 @@ describe("ClientDetail", () => {
     expect(screen.getByText("Principal")).toBeInTheDocument();
     expect(screen.getByText("04/08/1987")).toBeInTheDocument();
     expect(screen.getByText("ana@aurora.example.com")).toBeInTheDocument();
-    expect(screen.getByText("Cliente estratégico.")).toBeInTheDocument();
+    expect(screen.getByText("Empresa estratégica.")).toBeInTheDocument();
     expect(screen.getByText("12.345.678/0001-90")).toBeInTheDocument();
 
-    expect(screen.getByRole("link", { name: "Editar cliente" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Editar empresa" })).toHaveAttribute(
       "href",
-      "/clientes/client-1/editar",
+      "/empresas/client-1/editar",
     );
     expect(screen.getByRole("link", { name: "Editar contatos" })).toHaveAttribute(
       "href",
-      "/clientes/client-1/editar",
+      "/empresas/client-1/editar",
     );
   });
 
   it("mostra o erro retornado pela API", async () => {
-    mockFetch(() => jsonResponse({ error: "Cliente não encontrado." }, false));
+    mockFetch(() => jsonResponse({ error: "Empresa não encontrada." }, false));
 
-    render(<ClientDetail id="client-1" />);
+    render(<CompanyDetail id="client-1" />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Cliente não encontrado.",
+      "Empresa não encontrada.",
     );
   });
 
-  it("sinaliza cliente desativado", async () => {
-    mockFetch(() => jsonResponse(savedClient({ is_active: false })));
+  it("sinaliza empresa desativada", async () => {
+    mockFetch(() => jsonResponse(savedCompany({ is_active: false })));
 
-    render(<ClientDetail id="client-1" />);
+    render(<CompanyDetail id="client-1" />);
 
     expect(await screen.findByText("Desativado")).toBeInTheDocument();
   });
 
   it("mostra mensagem quando não há contatos ativos", async () => {
-    mockFetch(() => jsonResponse(savedClient({ contacts: [] })));
+    mockFetch(() => jsonResponse(savedCompany({ contacts: [] })));
 
-    render(<ClientDetail id="client-1" />);
+    render(<CompanyDetail id="client-1" />);
 
     expect(
       await screen.findByText("Nenhum contato ativo cadastrado."),

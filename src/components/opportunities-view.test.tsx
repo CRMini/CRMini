@@ -72,11 +72,11 @@ describe("Lista de oportunidades", () => {
 
   it("exibe as oportunidades retornadas pela API", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/clients") return ok([]);
+      if (String(input) === "/api/companies") return ok([]);
       return ok([
         {
           id: "opportunity-1",
-          client_id: "client-1",
+          company_id: "client-1",
           name: "Projeto Exemplo",
           company_name: "Empresa Alfa",
           contact_name: "Pessoa Exemplo",
@@ -133,7 +133,7 @@ describe("Lista de oportunidades", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init) => {
         const url = String(input);
-        if (url === "/api/clients")
+        if (url === "/api/companies")
           return ok([
             {
               id: "client-1",
@@ -146,7 +146,7 @@ describe("Lista de oportunidades", () => {
           return ok({
             id: "opp-1",
             name: "Projeto Original",
-            client_id: "client-1",
+            company_id: "client-1",
             contact_id: "contact-1",
             company_name: "Empresa Alfa",
             contact_name: "Ana Souza",
@@ -183,18 +183,18 @@ describe("Lista de oportunidades", () => {
     expect(put).toBeDefined();
     expect(JSON.parse(String(put?.[1]?.body))).toMatchObject({
       name: "Projeto Revisado",
-      client_id: "client-1",
+      company_id: "client-1",
       contact_id: "contact-1",
     });
   });
 
   it("busca oportunidades sem exigir acentos", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/clients") return ok([]);
+      if (String(input) === "/api/companies") return ok([]);
       return ok([
         {
           id: "opportunity-1",
-          client_id: "client-1",
+          company_id: "client-1",
           name: "Projeto Alfa",
           company_name: "Empresa José",
           contact_name: "Pessoa Exemplo",
@@ -206,7 +206,7 @@ describe("Lista de oportunidades", () => {
         },
         {
           id: "opportunity-2",
-          client_id: "client-2",
+          company_id: "client-2",
           name: "Projeto Beta",
           company_name: "Empresa Bia",
           contact_name: "Outra Pessoa",
@@ -246,7 +246,7 @@ describe("Lista de oportunidades", () => {
 
   it("exibe a mensagem de erro e não o vazio quando a API falha", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/clients") return ok([]);
+      if (String(input) === "/api/companies") return ok([]);
       return failed({ error: "Falha ao carregar oportunidades." });
     });
 

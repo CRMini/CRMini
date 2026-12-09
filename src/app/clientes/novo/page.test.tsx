@@ -1,22 +1,14 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-const { ClientForm } = vi.hoisted(() => ({
-  ClientForm: vi.fn(() => <div data-testid="client-form" />),
-}));
+const { redirect } = vi.hoisted(() => ({ redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect }));
 
-vi.mock("@/components/client-form", () => ({ default: ClientForm }));
+import NewClientRedirectPage from "./page";
 
-import NewClientPage from "./page";
+describe("Redirecionamento de /clientes/novo", () => {
+  it("redireciona para /empresas/novo", () => {
+    NewClientRedirectPage();
 
-afterEach(() => cleanup());
-
-describe("Página Novo cliente", () => {
-  it("renderiza o formulário de novo cliente sem id", () => {
-    render(<NewClientPage />);
-
-    expect(ClientForm).toHaveBeenCalledTimes(1);
-    expect(ClientForm.mock.calls[0][0]).toEqual({});
-    expect(screen.getByTestId("client-form")).toBeInTheDocument();
+    expect(redirect).toHaveBeenCalledWith("/empresas/novo");
   });
 });
