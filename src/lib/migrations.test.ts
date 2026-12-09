@@ -54,6 +54,10 @@ const migrateScript = require.resolve("../../database/migrate.cjs");
 
 const SOFT_DELETE_APPLIED_IF =
   "SELECT 1 FROM pragma_table_info('contacts') WHERE name = 'is_active'";
+const COMPANIES_MIGRATION_DIR = path.resolve(
+  process.cwd(),
+  "database/migrations",
+);
 
 type SqliteDatabase = import("better-sqlite3").Database;
 
@@ -508,6 +512,71 @@ describe("validação de caminho", () => {
   });
 });
 
+describe("migration 007: adoção do schema companies", () => {
+  function createRenamedSchema(
+    db: SqliteDatabase,
+    {
+      missingCompanyId,
+      legacyClientId,
+    }: { missingCompanyId?: string; legacyClientId?: string } = {},
+  ) {
+    db.exec("CREATE TABLE companies (id TEXT PRIMARY KEY)");
+    for (const table of ["contacts", "opportunities", "tasks", "events"]) {
+      const columns = [];
+      if (table !== missingCompanyId) columns.push("company_id TEXT");
+      if (table === legacyClientId) columns.push("client_id TEXT");
+      db.exec(
+        `CREATE TABLE ${table} (id TEXT PRIMARY KEY${columns.length ? `, ${columns.join(", ")}` : ""})`,
+      );
+    }
+    db.exec(
+      "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, name TEXT NOT NULL)",
+    );
+    const insert = db.prepare(
+      "INSERT INTO schema_migrations (version, name) VALUES (?, ?)",
+    );
+    for (let version = 1; version <= 6; version += 1) {
+      insert.run(String(version).padStart(3, "0"), `migration_${version}`);
+    }
+  }
+
+  it("adota 007 quando a tabela e todas as colunas estão no estado canônico", () => {
+    const db = new Database(":memory:");
+    createRenamedSchema(db);
+
+    const summary = migrateDatabase(db, {
+      databasePath: ":memory:",
+      migrationsDir: COMPANIES_MIGRATION_DIR,
+      schemaFile: writeSchema(),
+    });
+
+    expect(summary.adopted).toContain("007");
+    expect(recordedVersions(db)).toContain("007");
+    db.close();
+  });
+
+  it.each([
+    ["sem a coluna company_id em events", { missingCompanyId: "events" }],
+    ["com uma coluna client_id legada", { legacyClientId: "events" }],
+  ])(
+    "não adota nem registra 007 quando o estado está parcial (%s)",
+    (_description, partialSchema) => {
+      const db = new Database(":memory:");
+      createRenamedSchema(db, partialSchema);
+
+      expect(() =>
+        migrateDatabase(db, {
+          databasePath: ":memory:",
+          migrationsDir: COMPANIES_MIGRATION_DIR,
+          schemaFile: writeSchema(),
+        }),
+      ).toThrow(/no such table: clients/i);
+      expect(recordedVersions(db)).not.toContain("007");
+      db.close();
+    },
+  );
+});
+
 describe("runMigrationsFile", () => {
   it("cria o diretório pai, retorna o resumo e fecha a conexão", () => {
     const databasePath = path.join(root, "aninhado", "profundo", "crm.sqlite");
@@ -566,10 +635,12 @@ describe("CLI de migrations", () => {
       { version: "004" },
       { version: "005" },
       { version: "006" },
+      { version: "007" },
     ]);
     expect(tableExists(db, "app_settings")).toBe(true);
     expect(tableExists(db, "events")).toBe(true);
     expect(tableExists(db, "leads")).toBe(true);
+    expect(tableExists(db, "companies")).toBe(true);
     db.close();
   });
 

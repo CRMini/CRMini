@@ -1,0 +1,402 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+const require = createRequire(import.meta.url);
+const pgMigrations = require("../../database/postgresql/migrate.cjs") as {
+  MIGRATION_PATTERN: RegExp;
+  listMigrations: (dir: string) => Array<{
+    version: string;
+    name: string;
+    filename: string;
+    sql: string;
+    appliedIf: string | null;
+  }>;
+  readAppliedIf: (sql: string) => string | null;
+  migrate: (
+    connectionString: string,
+    ClientClass?: new (options: { connectionString: string }) => {
+      connect: () => Promise<void>;
+      end: () => Promise<void>;
+      query: (
+        sql: string,
+        values?: unknown[],
+      ) => Promise<{ rows: Array<Record<string, unknown>> }>;
+    },
+  ) => Promise<{
+    isNew: boolean;
+    applied: string[];
+    adopted: string[];
+  }>;
+};
+const { listMigrations, readAppliedIf, migrate } = pgMigrations;
+
+let root: string;
+
+beforeEach(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "crm-pg-migrate-test-"));
+});
+
+afterEach(() => {
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+type FakePostgresState = {
+  tables: string[];
+  versions: string[];
+  publicRelations: string[];
+  canonicalSchema: boolean;
+  queries: string[];
+  insertedVersions: string[];
+  createdMigrationTable: boolean;
+  rolledBack: boolean;
+};
+
+function fakePostgresClient(state: FakePostgresState) {
+  return class {
+    constructor(_options: { connectionString: string }) {}
+
+    async connect() {}
+
+    async end() {}
+
+    async query(sql: string, values: unknown[] = []) {
+      state.queries.push(sql);
+      if (sql.startsWith("SELECT 1 WHERE EXISTS")) {
+        return { rows: state.canonicalSchema ? [{}] : [] };
+      }
+      if (
+        sql.startsWith(
+          "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1",
+        )
+      ) {
+        return {
+          rows: state.tables.includes(String(values[0])) ? [{}] : [],
+        };
+      }
+      if (sql.startsWith("SELECT version FROM schema_migrations")) {
+        return { rows: state.versions.map((version) => ({ version })) };
+      }
+      if (sql.startsWith("SELECT c.relname AS relation_name")) {
+        return {
+          rows: state.publicRelations.map((relation_name) => ({
+            relation_name,
+          })),
+        };
+      }
+      if (sql.startsWith("CREATE TABLE IF NOT EXISTS schema_migrations")) {
+        state.createdMigrationTable = true;
+        return { rows: [] };
+      }
+      if (sql.startsWith("INSERT INTO schema_migrations")) {
+        state.insertedVersions.push(String(values[0]));
+        return { rows: [] };
+      }
+      if (sql === "ROLLBACK") {
+        state.rolledBack = true;
+        return { rows: [] };
+      }
+      if (sql.includes("ALTER TABLE clients RENAME TO companies")) {
+        throw new Error('relation "clients" does not exist');
+      }
+      return { rows: [] };
+    }
+  };
+}
+
+function fakeState(
+  overrides: Partial<FakePostgresState> = {},
+): FakePostgresState {
+  return {
+    tables: [],
+    versions: [],
+    publicRelations: [],
+    canonicalSchema: false,
+    queries: [],
+    insertedVersions: [],
+    createdMigrationTable: false,
+    rolledBack: false,
+    ...overrides,
+  };
+}
+
+describe("migrations PostgreSQL: listMigrations e readAppliedIf", () => {
+  it("extrai o @applied-if sem o ponto e vírgula final", () => {
+    expect(
+      readAppliedIf(
+        "-- @applied-if: SELECT 1 FROM information_schema.tables WHERE table_name = 'companies';\nSELECT 1;\n",
+      ),
+    ).toBe(
+      "SELECT 1 FROM information_schema.tables WHERE table_name = 'companies'",
+    );
+  });
+
+  it("retorna null sem marcador e ignora marcador fora da primeira linha", () => {
+    expect(readAppliedIf("SELECT 1;\n")).toBeNull();
+    expect(
+      readAppliedIf("-- comentário\n-- @applied-if: SELECT 1;\n"),
+    ).toBeNull();
+  });
+
+  it("recusa marcador que não é SELECT/WITH", () => {
+    expect(() =>
+      readAppliedIf("-- @applied-if: DELETE FROM x;\nSELECT 1;\n"),
+    ).toThrow(/SELECT ou WITH/);
+  });
+
+  it("lista as migrations versionadas em ordem numérica", () => {
+    const dir = path.join(root, "migrations");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "002_segunda.sql"), "SELECT 1;\n");
+    fs.writeFileSync(
+      path.join(dir, "001_primeira.sql"),
+      "-- @applied-if: SELECT 1 FROM information_schema.tables WHERE table_name = 'x';\nSELECT 1;\n",
+    );
+    fs.writeFileSync(path.join(dir, "README.md"), "# docs\n");
+
+    const result = listMigrations(dir);
+    expect(result.map((migration) => migration.version)).toEqual([
+      "001",
+      "002",
+    ]);
+    expect(result[0]).toMatchObject({
+      name: "primeira",
+      filename: "001_primeira.sql",
+    });
+    expect(result[0].appliedIf).toContain("information_schema.tables");
+  });
+
+  it("lança erro para versão duplicada", () => {
+    const dir = path.join(root, "migrations");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "001_a.sql"), "SELECT 1;\n");
+    fs.writeFileSync(path.join(dir, "001_b.sql"), "SELECT 1;\n");
+
+    expect(() => listMigrations(dir)).toThrow(/duplicada/);
+  });
+});
+
+describe("guardas do migrador PostgreSQL", () => {
+  it("recusa schema public com objetos quando não há clients/companies", async () => {
+    const state = fakeState({ publicRelations: ["foreign_table"] });
+
+    await expect(
+      migrate("postgres://unused", fakePostgresClient(state)),
+    ).rejects.toThrow(/schema public já contém objetos/);
+    expect(state.createdMigrationTable).toBe(false);
+    expect(state.queries).not.toContain(
+      expect.stringContaining("CREATE TABLE"),
+    );
+  });
+
+  it("recusa downgrade antes de criar schema_migrations", async () => {
+    const state = fakeState({
+      tables: ["schema_migrations"],
+      versions: ["999"],
+      publicRelations: ["schema_migrations"],
+    });
+
+    await expect(
+      migrate("postgres://unused", fakePostgresClient(state)),
+    ).rejects.toThrow(/migrations desconhecidas \(999\)/);
+    expect(state.createdMigrationTable).toBe(false);
+    expect(state.queries.some((sql) => sql.startsWith("CREATE TABLE"))).toBe(
+      false,
+    );
+  });
+
+  it("adota somente o schema canônico completo; estado parcial falha sem registrar versão", async () => {
+    const migration = listMigrations(
+      path.resolve(process.cwd(), "database/postgresql/migrations"),
+    )[0];
+    expect(migration.appliedIf).toContain("table_name = 'companies'");
+    for (const table of ["contacts", "opportunities", "tasks", "events"]) {
+      expect(migration.appliedIf).toContain(
+        `table_name = '${table}' AND column_name = 'company_id'`,
+      );
+      expect(migration.appliedIf).toContain(
+        `table_name = '${table}' AND column_name = 'client_id'`,
+      );
+    }
+
+    const canonical = fakeState({
+      tables: ["companies", "contacts", "opportunities", "tasks", "events"],
+      publicRelations: [
+        "companies",
+        "contacts",
+        "opportunities",
+        "tasks",
+        "events",
+      ],
+      canonicalSchema: true,
+    });
+    const adopted = await migrate(
+      "postgres://unused",
+      fakePostgresClient(canonical),
+    );
+    expect(adopted.adopted).toEqual(["001"]);
+    expect(canonical.insertedVersions).toEqual(["001"]);
+
+    const partial = fakeState({
+      tables: ["companies", "contacts", "opportunities", "tasks", "events"],
+      publicRelations: [
+        "companies",
+        "contacts",
+        "opportunities",
+        "tasks",
+        "events",
+      ],
+      canonicalSchema: false,
+    });
+    await expect(
+      migrate("postgres://unused", fakePostgresClient(partial)),
+    ).rejects.toThrow(/migration 001.*clients.*does not exist/i);
+    expect(partial.insertedVersions).toEqual([]);
+    expect(partial.rolledBack).toBe(true);
+  });
+});
+
+// Teste real contra PostgreSQL, executado somente quando a variável aponta para
+// um banco explicitamente descartável. Exemplo:
+//   CRM_TEST_POSTGRES_DISPOSABLE=1 \
+//   CRM_TEST_POSTGRES_URL=postgres://test:test@127.0.0.1:55432/crm_test \
+//     npx vitest run src/lib/postgres-migrate.test.ts
+const testUrl = process.env.CRM_TEST_POSTGRES_URL;
+const disposablePostgres = process.env.CRM_TEST_POSTGRES_DISPOSABLE === "1";
+
+const LEGACY_SCHEMA = `
+  CREATE TABLE clients (
+    id TEXT PRIMARY KEY,
+    company_name TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE INDEX clients_company_name_idx ON clients(company_name);
+  CREATE TABLE contacts (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+    full_name TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE INDEX contacts_client_id_idx ON contacts(client_id);
+  CREATE UNIQUE INDEX contacts_id_client_id_uidx ON contacts(id, client_id);
+  CREATE TABLE opportunities (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+    contact_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    CONSTRAINT opportunity_contact_client_fk FOREIGN KEY (contact_id, client_id)
+      REFERENCES contacts(id, client_id) ON DELETE RESTRICT
+  );
+  CREATE INDEX opportunities_client_id_idx ON opportunities(client_id);
+  CREATE UNIQUE INDEX opportunities_id_client_id_uidx ON opportunities(id, client_id);
+  CREATE TABLE tasks (
+    id TEXT PRIMARY KEY,
+    contact_type TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    scheduled_at TEXT NOT NULL,
+    client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+    contact_id TEXT NOT NULL,
+    CONSTRAINT task_contact_client_fk FOREIGN KEY (contact_id, client_id)
+      REFERENCES contacts(id, client_id) ON DELETE RESTRICT
+  );
+  CREATE INDEX tasks_client_id_idx ON tasks(client_id);
+  CREATE TABLE events (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+    opportunity_id TEXT,
+    contact_id TEXT,
+    event_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    occurred_at TEXT NOT NULL,
+    is_origin INTEGER NOT NULL DEFAULT 0,
+    CONSTRAINT event_contact_client_fk FOREIGN KEY (contact_id, client_id)
+      REFERENCES contacts(id, client_id) ON DELETE RESTRICT,
+    CONSTRAINT event_opportunity_client_fk FOREIGN KEY (opportunity_id, client_id)
+      REFERENCES opportunities(id, client_id) ON DELETE RESTRICT
+  );
+  CREATE INDEX events_client_id_idx ON events(client_id, occurred_at DESC);
+`;
+
+describe.runIf(Boolean(testUrl) && disposablePostgres)(
+  "migrations PostgreSQL reais",
+  () => {
+    const { Client } = require("pg") as typeof import("pg");
+
+    async function dropCrmTables(client: import("pg").Client) {
+      await client.query(
+        `DROP TABLE IF EXISTS schema_migrations, events, tasks, opportunities, contacts, companies, clients CASCADE;`,
+      );
+    }
+
+    it("renomeia clients para companies preservando dados e FKs", async () => {
+      const client = new Client({ connectionString: testUrl });
+      await client.connect();
+      await dropCrmTables(client);
+      await client.query(LEGACY_SCHEMA);
+      await client.query(
+        "INSERT INTO clients (id, company_name) VALUES ('c1', 'Acme')",
+      );
+      await client.query(
+        "INSERT INTO contacts (id, client_id, full_name) VALUES ('p1', 'c1', 'Ana')",
+      );
+      await client.query(
+        "INSERT INTO opportunities (id, name, client_id, contact_id, status) VALUES ('o1', 'Projeto', 'c1', 'p1', 'Em andamento')",
+      );
+      await client.end();
+
+      const summary = await migrate(testUrl as string);
+      expect(summary.applied).toEqual(["001"]);
+
+      const verify = new Client({ connectionString: testUrl });
+      await verify.connect();
+      const tables = await verify.query(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
+      );
+      const names = tables.rows.map((row) => row.table_name);
+      expect(names).toContain("companies");
+      expect(names).not.toContain("clients");
+
+      const columns = await verify.query(
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'contacts'",
+      );
+      const contactColumns = columns.rows.map((row) => row.column_name);
+      expect(contactColumns).toContain("company_id");
+      expect(contactColumns).not.toContain("client_id");
+
+      const company = await verify.query(
+        "SELECT id, company_name FROM companies WHERE id = 'c1'",
+      );
+      expect(company.rows[0].company_name).toBe("Acme");
+
+      // Reaplicação é idempotente (nenhuma migration pendente).
+      const second = await migrate(testUrl as string);
+      expect(second.applied).toEqual([]);
+      await verify.end();
+    });
+
+    it("aplica baseline em banco novo sem executar o DDL histórico", async () => {
+      const client = new Client({ connectionString: testUrl });
+      await client.connect();
+      await dropCrmTables(client);
+      await client.end();
+
+      const summary = await migrate(testUrl as string);
+      expect(summary.isNew).toBe(true);
+      expect(summary.applied).toEqual([]);
+      expect(summary.adopted).toEqual(["001"]);
+
+      const verify = new Client({ connectionString: testUrl });
+      await verify.connect();
+      const tables = await verify.query(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
+      );
+      const names = tables.rows.map((row) => row.table_name);
+      expect(names).toContain("companies");
+      expect(names).not.toContain("clients");
+      await verify.end();
+    });
+  },
+);

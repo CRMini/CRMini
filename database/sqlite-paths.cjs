@@ -2,7 +2,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const Database = require("better-sqlite3");
 
-const CRM_TABLES = ["clients", "contacts", "opportunities", "tasks"];
+// Entidade canônica (pós-migration): `companies`. Bancos legados ainda têm
+// `clients` até a migration 007 ser aplicada; ambos são considerados válidos.
+const CRM_TABLES = ["companies", "contacts", "opportunities", "tasks"];
+const CRM_COMMON_TABLES = ["contacts", "opportunities", "tasks"];
+
+function isCrmTableSet(tables) {
+  if (!CRM_COMMON_TABLES.every((table) => tables.includes(table)))
+    return false;
+  return tables.includes("companies") || tables.includes("clients");
+}
 
 function defaultDatabasePath({
   platform = process.platform,
@@ -42,7 +51,7 @@ function validateDatabase(filename) {
       .prepare("SELECT name FROM sqlite_master WHERE type='table'")
       .all()
       .map((row) => row.name);
-    if (!CRM_TABLES.every((table) => tables.includes(table)))
+    if (!isCrmTableSet(tables))
       throw new Error("O arquivo selecionado não parece ser um banco do CRM.");
     return "crm";
   } finally {

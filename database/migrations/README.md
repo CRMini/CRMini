@@ -89,3 +89,47 @@ vez de gerar um backup possivelmente inconsistente. Bancos em memória
 Se `schema_migrations` tiver uma versão que não existe nesta pasta, o banco foi
 criado por uma versão mais nova do CRM. O runner recusa a operação com uma
 mensagem clara e não altera nada, evitando downgrade acidental.
+
+## Renomeação `clients` → `companies` (migration 007)
+
+A migration `007_rename_clients_to_companies.sql` renomeia a entidade canônica
+`clients` para `companies` e a coluna `client_id` para `company_id` em
+`contacts`, `opportunities`, `tasks` e `events`, preservando IDs, dados, FKs
+compostas e a semântica de exclusão (`CASCADE` dos contatos; `RESTRICT` de
+oportunidades/tarefas/eventos).
+
+- Usa `ALTER TABLE ... RENAME TO` (tabela) e `ALTER TABLE ... RENAME COLUMN`
+  (colunas), que propagam as referências de FK automaticamente; os índices são
+  recriados com nomes canônicos (`companies_company_name_idx`,
+  `contacts_company_id_idx`, etc.).
+- O marcador `-- @applied-if` verifica a existência da tabela `companies` e
+  torna a migration idempotente; em banco novo, o `init.sql` já cria `companies`
+  e a migration 007 entra apenas como baseline.
+- Os nomes das constraints de FK compostas (`opportunity_contact_client_fk`,
+  `task_contact_client_fk`, `event_contact_client_fk`,
+  `event_opportunity_client_fk`) são mantidos: o SQLite não renomeia constraints
+  sem reconstruir a tabela, e esses identificadores são internos (não aparecem
+  em API/UI).
+- A entidade de negócio `Leads` permanece separada e a conversão lead→empresa
+  continua explícita; o rótulo semântico `Indicação de Clientes` (fonte de lead)
+  não foi alterado.
+
+## Migrations PostgreSQL versionadas
+
+O runner `database/postgresql/migrate.cjs` aplica `database/postgresql/init.sql`
+e as migrations versionadas de `database/postgresql/migrations` (mesmo formato
+`NNN_nome_em_snake_case.sql` e marcador `-- @applied-if`, com consulta
+PostgreSQL, por exemplo contra `information_schema.tables`).
+
+- Banco novo (sem `companies` nem `clients`): aplica o `init.sql` completo e
+  registra todas as migrations como baseline, sem executar o DDL histórico.
+- Banco existente: aplica as migrations pendentes em ordem, cada uma dentro de
+  `BEGIN`/`COMMIT`/`ROLLBACK`, registra a versão em `schema_migrations` e, por
+  fim, reaplica o `init.sql` (idempotente) — a ordem migrations → schema atual é
+  a mesma do SQLite.
+- Não há backup automático de arquivo (o banco é remoto); a proteção de dados
+  fica a cargo do operador do PostgreSQL. Assim como no SQLite, bancos com
+  migrations desconhecidas são recusados sem alteração.
+
+A migration PostgreSQL correspondente à renomeação é
+`database/postgresql/migrations/001_rename_clients_to_companies.sql`.

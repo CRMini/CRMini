@@ -1,6 +1,17 @@
 #!/usr/bin/env node
-// Aplica o schema PostgreSQL de database/postgresql/init.sql em um banco
-// existente. É idempotente e não cria nem apaga dados.
+// Aplica o schema PostgreSQL (database/postgresql/init.sql) e as migrations
+// versionadas de database/postgresql/migrations em um banco existente.
+//
+// Comportamento (espelha database/migrate.cjs do SQLite):
+// - Banco novo (sem `companies` nem `clients`): aplica o init.sql completo e
+//   registra todas as migrations como baseline, sem executar o DDL histórico.
+// - Banco existente: aplica as migrations pendentes em ordem, registra cada uma
+//   em schema_migrations e, por fim, reaplica o init.sql (idempotente), que
+//   também serve para bancos novos.
+// - Cada migration roda dentro de BEGIN/COMMIT/ROLLBACK; uma falha interrompe o
+//   processo sem registrar a versão.
+// - O marcador `-- @applied-if: <SELECT>` na primeira linha permite adotar a
+//   migration quando o efeito já existe no banco (idempotência).
 //
 // Uso:
 //   CRM_POSTGRES_URL=postgres://usuario:senha@host:porta/banco \
@@ -12,10 +23,214 @@ const { Client } = require("pg");
 
 const envVar = "CRM_POSTGRES_URL";
 const schemaFile = path.join(__dirname, "init.sql");
+const migrationsDir = path.join(__dirname, "migrations");
+
+// Formato append-only: NNN_nome_em_snake_case.sql.
+const MIGRATION_PATTERN = /^(\d{3})_([a-z0-9_]+)\.sql$/;
+
+const SCHEMA_MIGRATIONS_SQL = `CREATE TABLE IF NOT EXISTS schema_migrations (
+  version TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  applied_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+)`;
 
 function fail(message) {
   console.error(message);
   process.exit(1);
+}
+
+function readAppliedIf(sql) {
+  const firstLine = sql.replace(/^\uFEFF/, "").split(/\r?\n/, 1)[0];
+  const match = /^-- @applied-if:[ \t]*(.*)$/.exec(firstLine);
+  if (!match) return null;
+  const appliedIf = match[1].trim().replace(/;\s*$/, "").trim();
+  if (!appliedIf) return null;
+  if (!/^(select|with)\b/i.test(appliedIf)) {
+    throw new Error(
+      "@applied-if deve começar com SELECT ou WITH (consulta somente leitura).",
+    );
+  }
+  return appliedIf;
+}
+
+function listMigrations(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const migrations = [];
+  const seen = new Map();
+  for (const file of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (!file.isFile()) continue;
+    const match = MIGRATION_PATTERN.exec(file.name);
+    if (!match) continue;
+    const [, version, name] = match;
+    if (seen.has(version)) {
+      throw new Error(
+        `Versão de migration duplicada: ${version} (${seen.get(version)} e ${file.name}).`,
+      );
+    }
+    seen.set(version, file.name);
+    const sql = fs.readFileSync(path.join(dir, file.name), "utf8");
+    migrations.push({
+      version,
+      name,
+      filename: file.name,
+      sql,
+      appliedIf: readAppliedIf(sql),
+    });
+  }
+  return migrations.sort((a, b) => a.version.localeCompare(b.version));
+}
+
+async function tableExists(client, name) {
+  const result = await client.query(
+    "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1",
+    [name],
+  );
+  return result.rows.length > 0;
+}
+
+async function readRecordedVersions(client) {
+  const hasTable = await tableExists(client, "schema_migrations");
+  if (!hasTable) return [];
+  const result = await client.query(
+    "SELECT version FROM schema_migrations ORDER BY version",
+  );
+  return result.rows.map((row) => row.version);
+}
+
+async function readPublicRelations(client) {
+  const result = await client.query(
+    "SELECT c.relname AS relation_name " +
+      "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+      "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') " +
+      "ORDER BY c.relname",
+  );
+  return result.rows.map((row) => row.relation_name);
+}
+
+async function appliedIfHolds(client, appliedIf) {
+  const result = await client.query(appliedIf);
+  return result.rows.length > 0;
+}
+
+async function migrate(connectionString, ClientClass = Client) {
+  const client = new ClientClass({ connectionString });
+  const schema = fs.readFileSync(schemaFile, "utf8");
+  const migrations = listMigrations(migrationsDir);
+  const migrationsByVersion = new Map(
+    migrations.map((migration) => [migration.version, migration]),
+  );
+
+  await client.connect();
+  try {
+    const recordedVersions = await readRecordedVersions(client);
+    const unknownVersions = recordedVersions.filter(
+      (version) => !migrationsByVersion.has(version),
+    );
+    if (unknownVersions.length > 0) {
+      throw new Error(
+        `O banco foi criado por uma versão mais nova do CRM e possui migrations ` +
+          `desconhecidas (${unknownVersions.join(", ")}). Atualize o CRM; este banco não foi alterado.`,
+      );
+    }
+
+    const hasCompanies = await tableExists(client, "companies");
+    const hasClients = await tableExists(client, "clients");
+    const isNew = !hasCompanies && !hasClients;
+    if (isNew) {
+      const publicRelations = await readPublicRelations(client);
+      if (publicRelations.length > 0) {
+        throw new Error(
+          `O schema public já contém objetos (${publicRelations.join(", ")}) sem as tabelas ` +
+            "`companies` ou `clients`; recusando inicializar o CRM nesse banco.",
+        );
+      }
+    }
+
+    await client.query(SCHEMA_MIGRATIONS_SQL);
+
+    const appliedSet = new Set(recordedVersions);
+    const pending = migrations.filter(
+      (migration) => !appliedSet.has(migration.version),
+    );
+
+    if (isNew) {
+      // Banco novo: init.sql já representa o schema mais recente. As migrations
+      // históricas apenas entram no registro (baseline), sem reexecutar DDL.
+      await client.query("BEGIN");
+      try {
+        await client.query(schema);
+        for (const migration of migrations) {
+          if (
+            migration.appliedIf &&
+            !(await appliedIfHolds(client, migration.appliedIf))
+          ) {
+            throw new Error(
+              `database/postgresql/init.sql está desatualizado em relação à migration ${migration.version} ` +
+                `(${migration.filename}).`,
+            );
+          }
+        }
+        for (const migration of migrations) {
+          await client.query(
+            "INSERT INTO schema_migrations (version, name) VALUES ($1, $2)",
+            [migration.version, migration.name],
+          );
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw error;
+      }
+      return {
+        isNew: true,
+        applied: [],
+        adopted: migrations.map((m) => m.version),
+      };
+    }
+
+    const applied = [];
+    const adopted = [];
+    for (const migration of pending) {
+      await client.query("BEGIN");
+      try {
+        if (
+          migration.appliedIf &&
+          (await appliedIfHolds(client, migration.appliedIf))
+        ) {
+          await client.query(
+            "INSERT INTO schema_migrations (version, name) VALUES ($1, $2)",
+            [migration.version, migration.name],
+          );
+          adopted.push(migration.version);
+        } else {
+          await client.query(migration.sql);
+          await client.query(
+            "INSERT INTO schema_migrations (version, name) VALUES ($1, $2)",
+            [migration.version, migration.name],
+          );
+          applied.push(migration.version);
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new Error(
+          `migration ${migration.version} (${migration.filename}): ${detail}`,
+          {
+            cause: error,
+          },
+        );
+      }
+    }
+
+    // Migrations primeiro, schema atual depois (idempotente): init.sql pode
+    // declarar índices/constraints sobre colunas que as migrations acabaram de criar.
+    await client.query(schema);
+
+    return { isNew: false, applied, adopted };
+  } finally {
+    await client.end().catch(() => {});
+  }
 }
 
 async function main() {
@@ -27,20 +242,33 @@ async function main() {
     );
   }
 
-  const schema = fs.readFileSync(schemaFile, "utf8");
-  const client = new Client({ connectionString });
-
   try {
-    await client.connect();
-    await client.query(schema);
-    console.log("Schema PostgreSQL aplicado com sucesso.");
+    const summary = await migrate(connectionString);
+    if (summary.isNew) {
+      console.log(
+        `Banco novo: schema de init.sql aplicado; ${summary.adopted.length} migration(s) registrada(s) como baseline.`,
+      );
+    } else if (summary.applied.length === 0 && summary.adopted.length === 0) {
+      console.log("Nenhuma migration pendente.");
+    } else {
+      if (summary.applied.length > 0) {
+        console.log(`Migrations aplicadas: ${summary.applied.join(", ")}`);
+      }
+      if (summary.adopted.length > 0) {
+        console.log(
+          `Migrations adotadas (já refletidas no banco): ${summary.adopted.join(", ")}`,
+        );
+      }
+    }
   } catch (error) {
     // Não imprime a string de conexão para não expor credenciais.
     const detail = error instanceof Error ? error.message : String(error);
     fail(`Falha ao aplicar o schema PostgreSQL: ${detail}`);
-  } finally {
-    await client.end().catch(() => {});
   }
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = { MIGRATION_PATTERN, listMigrations, readAppliedIf, migrate };

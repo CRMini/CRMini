@@ -180,7 +180,7 @@ function migrateDatabase(
   }
 
   const isNew = listUserTables(db).length === 0;
-  if (!isNew && !hasTable(db, "clients")) {
+  if (!isNew && !hasTable(db, "clients") && !hasTable(db, "companies")) {
     throw new Error(NOT_CRM_ERROR);
   }
 
