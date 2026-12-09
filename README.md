@@ -245,43 +245,5 @@ LAYOUT_BASE_URL=http://localhost:3001 npm run layout:check
 
 O comando imprime uma linha por problema com rota, largura e medida, termina com `X verificações, Y problemas` e sai com código 1 se algo falhar. Listagens vazias impedem a medição de conteúdo cortado; rode `npm run db:seed` para usar os dados de demonstração.
 
-## Estrutura
-
-- `src/app/page.tsx`: visão geral do CRM, com métricas, oportunidades recentes e saudação.
-- `src/app/clientes`: lista, cadastro e edição de clientes; o cadastro do cliente também gerencia os contatos vinculados.
-- `src/app/contatos`: lista, cadastro e edição de contatos, com ativação/desativação e filtros.
-- `src/app/contatos/importar`: revisão e importação das conexões exportadas do LinkedIn.
-- `src/app/oportunidades`: lista, cadastro e acompanhamento de oportunidades.
-- `src/app/tarefas`: lista, cadastro e alteração de status das tarefas.
-- `src/app/configuracoes`: nome do usuário e, no desktop, caminho do banco e pasta de imagens.
-- `src/app/api/clients`: endpoints de cadastro, consulta, edição e desativação de clientes.
-- `src/app/api/contacts`: endpoints de contatos, incluindo consulta, edição e `PATCH` de ativação/desativação.
-- `src/app/api/contacts/import`: importação transacional em lote das conexões selecionadas.
-- `src/app/api/opportunities`: endpoints de oportunidades, incluindo alteração de status e motivo de perda.
-- `src/app/api/tasks`: endpoints de tarefas, incluindo criação e alteração de status.
-- `src/app/api/events`: histórico de eventos do cliente ou da oportunidade e registro de novos eventos.
-- `src/app/api/settings`: leitura e gravação do nome do usuário em `app_settings`.
-- `src/app/api/logo`: upload e leitura dos logos dos clientes.
-- `src/app/api/logo/from-site`: busca o logo a partir do site informado.
-- `src/app/api/company/from-site`: busca dados cadastrais a partir do site informado.
-- `src/app/api/cep`: consulta de CEP no ViaCEP para autocompletar o endereço do cliente.
-- `src/components`: componentes compartilhados (barra lateral, breadcrumbs, listagens, formulários e chip de atualização).
-- `src/lib/db.ts`: conexão SQLite única, com schema inicial, migrations e foreign keys habilitadas.
-- `src/lib/repositories`: fachadas públicas de acesso ao banco para clientes, contatos, oportunidades, tarefas, eventos, configurações e painel. `contracts.ts` define os contratos, `provider.ts` seleciona o provedor e `registry.ts` monta o conjunto usado pela aplicação; as implementações concretas ficam em `src/lib/repositories/sqlite`.
-- `src/lib`: regras e utilitários de domínio (máscaras, CEP, telefone, datas, horas de projeto, métricas do painel, preferência da sidebar, caminhos de logos e parser do export do LinkedIn).
-- `electron/`: processo principal, preload, splash, seleção de banco, migrations, servidor Next e atualização automática. Veja `electron/README.md`.
-- `scripts/`: preparação do standalone, verificação do ABI do `better-sqlite3` e checagem de responsividade.
-- `database/init.sql`: schema SQLite para bancos novos.
-- `database/migrate.cjs`: runner que aplica o schema, registra/aplica migrations e gera backup antes de alterar bancos existentes.
-- `database/migrations`: migrations SQL append-only para bancos existentes.
-- `database/seed.sql` e `database/seed.mjs`: clientes, contatos e oportunidades de demonstração.
-- `database/sqlite-paths.cjs`: resolução do banco padrão, validação de arquivos do CRM e migração do banco legado.
-- `docs/padrao-visual.md`: padrão visual obrigatório para criação e ajuste de telas.
-- `docs/empacotamento-windows.md`: plano técnico do empacotamento Windows.
-- `docs/plano-assets-do-banco.md`: decisões sobre a pasta de imagens acompanhar o banco.
-- `public/brand`: logos e favicon usados pela aplicação; `public/company-logos`: logos de demonstração.
-- `assets/brand`: ícones por plataforma organizados a partir do Brand Kit (não integrados ao empacotamento atual; o instalador usa `public/brand/crmini-favicon.ico`).
-- `src/app/globals.css`: estilos responsivos da aplicação.
-- `src/app/layout.tsx`: layout raiz, metadados e montagem da barra lateral e do chip de atualização.
 
 Clientes não são excluídos pela aplicação: a ação disponível os desativa e preserva o histórico. Contatos também são desativados em vez de removidos, podendo ser reativados. A duração de projeto é persistida em horas (8 por dia, 40 por semana e 160 por mês). Datas e horários seguem o padrão brasileiro na interface e o fuso `America/Sao_Paulo`; instantes são armazenados em UTC, enquanto campos de data civil permanecem sem conversão de fuso. Logos aceitam PNG, JPG ou WebP até 2 MB; no desktop eles são gravados em `assets/` junto do banco escolhido e, sem o app desktop, em `CRM_ASSETS_DIR` ou `tmp/assets`. A busca pelo site só ocorre por ação do usuário, substitui o logo atual após confirmação, exige site público acessível (endereços privados ou internos são bloqueados) e conexão com a internet. A busca de dados cadastrais é pontual (uma única requisição à home), exige site público, não persiste nada no servidor e nunca substitui um campo preenchido sem confirmação do usuário.
