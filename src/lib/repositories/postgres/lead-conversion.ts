@@ -7,7 +7,7 @@ const nowUtc = `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"
 function opportunityValues(
   lead: Record<string, any>,
   body: Record<string, unknown>,
-  clientId: string,
+  companyId: string,
   contactId: string,
 ) {
   const pick = (key: string, fallback: unknown = null): unknown => {
@@ -22,7 +22,7 @@ function opportunityValues(
 
   return {
     name: String(body.name).trim(),
-    client_id: clientId,
+    company_id: companyId,
     contact_id: contactId,
     technology: pick("technology"),
     value: decimal(pick("value")),
@@ -91,15 +91,15 @@ export async function convertLead(
       ? await nameOf("countries", lead.country_id)
       : await nameOf("countries", lead.contact_country_id);
 
-    const clientId = randomUUID();
+    const companyId = randomUUID();
     await client.query(
-      `INSERT INTO clients (id, company_name, trade_name, tax_id, industry,
+      `INSERT INTO companies (id, company_name, trade_name, tax_id, industry,
          segment, revenue_band, employee_band, website, postal_code, street,
          street_number, complement, neighborhood, lead_source, city, state,
          country, notes)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
       [
-        clientId,
+        companyId,
         lead.company_name,
         lead.trade_name,
         lead.tax_id,
@@ -127,13 +127,13 @@ export async function convertLead(
       .join(" ")
       .trim();
     await client.query(
-      `INSERT INTO contacts (id, client_id, full_name, job_title, email, phone,
+      `INSERT INTO contacts (id, company_id, full_name, job_title, email, phone,
          mobile, street, street_number, complement, neighborhood, city, state,
          postal_code, country, is_primary)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,1)`,
       [
         contactId,
-        clientId,
+        companyId,
         fullName,
         await nameOf("job_titles", lead.contact_job_title_id),
         lead.contact_email,
@@ -150,7 +150,7 @@ export async function convertLead(
       ],
     );
 
-    const values = opportunityValues(lead, opportunity, clientId, contactId);
+    const values = opportunityValues(lead, opportunity, companyId, contactId);
     const columns = Object.keys(values);
     const opportunityId = randomUUID();
     await client.query(
@@ -170,7 +170,7 @@ export async function convertLead(
 
     await client.query("COMMIT");
     return {
-      client_id: clientId,
+      company_id: companyId,
       contact_id: contactId,
       opportunity_id: opportunityId,
     };

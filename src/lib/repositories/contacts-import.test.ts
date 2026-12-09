@@ -5,12 +5,12 @@ vi.hoisted(() => {
 });
 
 import { getDb } from "@/lib/db";
-import { createClient, deactivateClient } from "./clients";
+import { createCompany, deactivateCompany } from "./companies";
 import { createContactsBatch, planContactImport } from "./contacts";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -30,13 +30,13 @@ describe("planContactImport", () => {
   });
 
   it("aceita múltiplos clientes preservando ordem e rowId", async () => {
-    const a = await createClient({ company_name: "Empresa A", contacts: [] });
-    const b = await createClient({ company_name: "Empresa B", contacts: [] });
+    const a = await createCompany({ company_name: "Empresa A", contacts: [] });
+    const b = await createCompany({ company_name: "Empresa B", contacts: [] });
 
     const outcomes = await planContactImport([
-      { rowId: 10, clientId: a.id, fullName: "Primeiro" },
-      { rowId: 20, clientId: b.id, fullName: "Segundo" },
-      { rowId: 30, clientId: a.id, fullName: "Terceiro" },
+      { rowId: 10, companyId: a.id, fullName: "Primeiro" },
+      { rowId: 20, companyId: b.id, fullName: "Segundo" },
+      { rowId: 30, companyId: a.id, fullName: "Terceiro" },
     ]);
 
     expect(outcomes).toEqual([
@@ -46,29 +46,29 @@ describe("planContactImport", () => {
     ]);
   });
 
-  it("marca invalid_client para cliente inexistente ou inativo", async () => {
-    const inactive = await createClient({ company_name: "Inativa", contacts: [] });
-    await deactivateClient(inactive.id);
+  it("marca invalid_company para cliente inexistente ou inativo", async () => {
+    const inactive = await createCompany({ company_name: "Inativa", contacts: [] });
+    await deactivateCompany(inactive.id);
 
     const outcomes = await planContactImport([
-      { rowId: 1, clientId: "missing-client", fullName: "Fantasma" },
-      { rowId: 2, clientId: inactive.id, fullName: "Inativa" },
+      { rowId: 1, companyId: "missing-client", fullName: "Fantasma" },
+      { rowId: 2, companyId: inactive.id, fullName: "Inativa" },
     ]);
 
     expect(outcomes).toEqual([
-      { rowId: 1, status: "invalid_client" },
-      { rowId: 2, status: "invalid_client" },
+      { rowId: 1, status: "invalid_company" },
+      { rowId: 2, status: "invalid_company" },
     ]);
   });
 
   it("marca invalid_name para nome vazio, só espaços ou acima de 200", async () => {
-    const a = await createClient({ company_name: "Ativa", contacts: [] });
+    const a = await createCompany({ company_name: "Ativa", contacts: [] });
     const longName = "x".repeat(201);
 
     const outcomes = await planContactImport([
-      { rowId: 1, clientId: a.id, fullName: "" },
-      { rowId: 2, clientId: a.id, fullName: "   " },
-      { rowId: 3, clientId: a.id, fullName: longName },
+      { rowId: 1, companyId: a.id, fullName: "" },
+      { rowId: 2, companyId: a.id, fullName: "   " },
+      { rowId: 3, companyId: a.id, fullName: longName },
     ]);
 
     expect(outcomes).toEqual([
@@ -79,19 +79,19 @@ describe("planContactImport", () => {
   });
 
   it("detecta duplicata por URL global normalizada", async () => {
-    await createClient({
+    await createCompany({
       company_name: "Com Contato",
       contacts: [
         { full_name: "Ana Souza", linkedin_url: "https://www.linkedin.com/in/ana" },
       ],
     });
-    const target = await createClient({ company_name: "Destino", contacts: [] });
+    const target = await createCompany({ company_name: "Destino", contacts: [] });
     const existing = contactId("Ana Souza");
 
     const outcomes = await planContactImport([
       {
         rowId: 1,
-        clientId: target.id,
+        companyId: target.id,
         fullName: "Ana Souza",
         linkedinUrl: "https://www.linkedin.com/in/ana/",
       },
@@ -103,7 +103,7 @@ describe("planContactImport", () => {
   });
 
   it("detecta duplicata por e-mail no mesmo cliente", async () => {
-    const origin = await createClient({
+    const origin = await createCompany({
       company_name: "Origem",
       contacts: [{ full_name: "Maria", email: "maria@example.com" }],
     });
@@ -111,7 +111,7 @@ describe("planContactImport", () => {
     const outcomes = await planContactImport([
       {
         rowId: 1,
-        clientId: origin.id,
+        companyId: origin.id,
         fullName: "Maria Silva",
         email: "MARIA@example.com",
       },
@@ -127,25 +127,25 @@ describe("planContactImport", () => {
   });
 
   it("não considera duplicata o mesmo e-mail em cliente diferente", async () => {
-    await createClient({
+    await createCompany({
       company_name: "Origem",
       contacts: [{ full_name: "Maria", email: "maria@example.com" }],
     });
-    const other = await createClient({ company_name: "Destino", contacts: [] });
+    const other = await createCompany({ company_name: "Destino", contacts: [] });
 
     const outcomes = await planContactImport([
-      { rowId: 1, clientId: other.id, fullName: "Maria Souza", email: "maria@example.com" },
+      { rowId: 1, companyId: other.id, fullName: "Maria Souza", email: "maria@example.com" },
     ]);
 
     expect(outcomes).toEqual([{ rowId: 1, status: "would_import" }]);
   });
 
   it("marca duplicate_in_batch para URL repetida no próprio lote", async () => {
-    const a = await createClient({ company_name: "Ativa", contacts: [] });
+    const a = await createCompany({ company_name: "Ativa", contacts: [] });
 
     const outcomes = await planContactImport([
-      { rowId: 1, clientId: a.id, fullName: "Primeiro", linkedinUrl: "https://www.linkedin.com/in/dup" },
-      { rowId: 2, clientId: a.id, fullName: "Segundo", linkedinUrl: "https://www.linkedin.com/in/dup" },
+      { rowId: 1, companyId: a.id, fullName: "Primeiro", linkedinUrl: "https://www.linkedin.com/in/dup" },
+      { rowId: 2, companyId: a.id, fullName: "Segundo", linkedinUrl: "https://www.linkedin.com/in/dup" },
     ]);
 
     expect(outcomes).toEqual([
@@ -155,11 +155,11 @@ describe("planContactImport", () => {
   });
 
   it("marca duplicate_in_batch para e-mail repetido no mesmo cliente do lote", async () => {
-    const a = await createClient({ company_name: "Ativa", contacts: [] });
+    const a = await createCompany({ company_name: "Ativa", contacts: [] });
 
     const outcomes = await planContactImport([
-      { rowId: 1, clientId: a.id, fullName: "Primeiro", email: "dup@example.com" },
-      { rowId: 2, clientId: a.id, fullName: "Segundo", email: "dup@example.com" },
+      { rowId: 1, companyId: a.id, fullName: "Primeiro", email: "dup@example.com" },
+      { rowId: 2, companyId: a.id, fullName: "Segundo", email: "dup@example.com" },
     ]);
 
     expect(outcomes).toEqual([
@@ -169,13 +169,13 @@ describe("planContactImport", () => {
   });
 
   it("não escreve no banco", async () => {
-    const a = await createClient({ company_name: "Somente Leitura", contacts: [] });
+    const a = await createCompany({ company_name: "Somente Leitura", contacts: [] });
     const before = (
       getDb().prepare("SELECT COUNT(*) AS n FROM contacts").get() as { n: number }
     ).n;
 
     const outcomes = await planContactImport([
-      { rowId: 1, clientId: a.id, fullName: "Não Persistido" },
+      { rowId: 1, companyId: a.id, fullName: "Não Persistido" },
     ]);
 
     expect(outcomes).toEqual([{ rowId: 1, status: "would_import" }]);
@@ -188,12 +188,12 @@ describe("planContactImport", () => {
 
 describe("createContactsBatch", () => {
   it("grava somente would_import e retorna imported com contactId", async () => {
-    const a = await createClient({ company_name: "A", contacts: [] });
-    const b = await createClient({ company_name: "B", contacts: [] });
+    const a = await createCompany({ company_name: "A", contacts: [] });
+    const b = await createCompany({ company_name: "B", contacts: [] });
 
     const outcomes = await createContactsBatch([
-      { rowId: 10, clientId: a.id, fullName: "Ana", email: "ana@example.com" },
-      { rowId: 20, clientId: b.id, fullName: "Bia" },
+      { rowId: 10, companyId: a.id, fullName: "Ana", email: "ana@example.com" },
+      { rowId: 20, companyId: b.id, fullName: "Bia" },
     ]);
 
     expect(outcomes.map((o) => ({ rowId: o.rowId, status: o.status }))).toEqual([
@@ -205,12 +205,12 @@ describe("createContactsBatch", () => {
 
     const stored = getDb()
       .prepare(
-        "SELECT client_id, full_name, email, is_primary FROM contacts ORDER BY full_name",
+        "SELECT company_id, full_name, email, is_primary FROM contacts ORDER BY full_name",
       )
-      .all() as Array<{ client_id: string; full_name: string; email: string | null; is_primary: number }>;
+      .all() as Array<{ company_id: string; full_name: string; email: string | null; is_primary: number }>;
     expect(stored).toHaveLength(2);
     expect(stored[0]).toMatchObject({
-      client_id: a.id,
+      company_id: a.id,
       full_name: "Ana",
       email: "ana@example.com",
       is_primary: 0,
@@ -218,10 +218,10 @@ describe("createContactsBatch", () => {
   });
 
   it("grava opcionais vazios como NULL, is_primary 0 e notes NULL", async () => {
-    const a = await createClient({ company_name: "A", contacts: [] });
+    const a = await createCompany({ company_name: "A", contacts: [] });
 
     await createContactsBatch([
-      { rowId: 1, clientId: a.id, fullName: "Sem Extras" },
+      { rowId: 1, companyId: a.id, fullName: "Sem Extras" },
     ]);
 
     const row = getDb()
@@ -245,17 +245,17 @@ describe("createContactsBatch", () => {
   });
 
   it("não insere itens já classificados como ignorados", async () => {
-    const a = await createClient({ company_name: "A", contacts: [] });
+    const a = await createCompany({ company_name: "A", contacts: [] });
 
     const outcomes = await createContactsBatch([
-      { rowId: 1, clientId: a.id, fullName: "  " },
-      { rowId: 2, clientId: "missing", fullName: "Fantasma" },
-      { rowId: 3, clientId: a.id, fullName: "Válido" },
+      { rowId: 1, companyId: a.id, fullName: "  " },
+      { rowId: 2, companyId: "missing", fullName: "Fantasma" },
+      { rowId: 3, companyId: a.id, fullName: "Válido" },
     ]);
 
     expect(outcomes.map((o) => ({ rowId: o.rowId, status: o.status }))).toEqual([
       { rowId: 1, status: "invalid_name" },
-      { rowId: 2, status: "invalid_client" },
+      { rowId: 2, status: "invalid_company" },
       { rowId: 3, status: "imported" },
     ]);
     expect(
@@ -268,8 +268,8 @@ describe("createContactsBatch", () => {
     await expect(createContactsBatch([])).resolves.toEqual([]);
   });
 
-  it("marca invalid_client quando o INSERT não retorna linha", async () => {
-    const a = await createClient({ company_name: "A", contacts: [] });
+  it("marca invalid_company quando o INSERT não retorna linha", async () => {
+    const a = await createCompany({ company_name: "A", contacts: [] });
     const db = getDb();
     const realPrepare = db.prepare.bind(db);
     const spy = vi.spyOn(db, "prepare").mockImplementation(((sql: string) => {
@@ -280,22 +280,22 @@ describe("createContactsBatch", () => {
     }) as unknown as typeof db.prepare);
 
     const outcomes = await createContactsBatch([
-      { rowId: 1, clientId: a.id, fullName: "Não Inserido" },
+      { rowId: 1, companyId: a.id, fullName: "Não Inserido" },
     ]);
 
     spy.mockRestore();
-    expect(outcomes).toEqual([{ rowId: 1, status: "invalid_client" }]);
+    expect(outcomes).toEqual([{ rowId: 1, status: "invalid_company" }]);
   });
 
   it("propaga erro do banco e faz rollback total", async () => {
-    const a = await createClient({ company_name: "Alpha S.A.", contacts: [] });
-    const b = await createClient({ company_name: "Beta S.A.", contacts: [] });
+    const a = await createCompany({ company_name: "Alpha S.A.", contacts: [] });
+    const b = await createCompany({ company_name: "Beta S.A.", contacts: [] });
 
     await expect(
       createContactsBatch([
-        { rowId: 1, clientId: a.id, fullName: "Primeiro" },
+        { rowId: 1, companyId: a.id, fullName: "Primeiro" },
         // Provoca falha de binding no segundo INSERT, forçando rollback.
-        { rowId: 2, clientId: b.id, fullName: "Segundo", jobTitle: { ruim: true } as unknown as string },
+        { rowId: 2, companyId: b.id, fullName: "Segundo", jobTitle: { ruim: true } as unknown as string },
       ]),
     ).rejects.toThrow();
 

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { getBrazilDateString } from "@/lib/brazil-date";
 import type {
-  ClientsRepository,
+  CompaniesRepository,
   EventsRepository,
   OpportunitiesRepository,
 } from "../contracts";
@@ -25,7 +25,7 @@ const schemaFile = path.join(
 describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
   let client: Client;
   let repo: EventsRepository;
-  let clientsRepo: ClientsRepository;
+  let companiesRepo: CompaniesRepository;
   let opportunitiesRepo: OpportunitiesRepository;
 
   beforeAll(async () => {
@@ -34,14 +34,14 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
     await client.connect();
     await client.query(fs.readFileSync(schemaFile, "utf8"));
     repo = (await import("./events")).postgresEventsRepository;
-    clientsRepo = (await import("./clients")).postgresClientsRepository;
+    companiesRepo = (await import("./companies")).postgresCompaniesRepository;
     opportunitiesRepo = (await import("./opportunities"))
       .postgresOpportunitiesRepository;
   });
 
   beforeEach(async () => {
     await client.query(
-      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
     );
   });
 
@@ -55,15 +55,15 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
     delete process.env.CRM_POSTGRES_URL;
   });
 
-  async function contactIdOf(clientId: string): Promise<string> {
+  async function contactIdOf(companyId: string): Promise<string> {
     const { rows } = await client.query<{ id: string }>(
-      "SELECT id FROM contacts WHERE client_id = $1",
-      [clientId],
+      "SELECT id FROM contacts WHERE company_id = $1",
+      [companyId],
     );
     return rows[0].id;
   }
 
-  let clientId: string;
+  let companyId: string;
   let contactId: string;
   let otherClientId: string;
   let otherContactId: string;
@@ -71,14 +71,14 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
   let otherOpportunityId: string;
 
   beforeEach(async () => {
-    const created = await clientsRepo.createClient({
+    const created = await companiesRepo.createCompany({
       company_name: "Empresa Histórico Ltda.",
       contacts: [{ full_name: "Contato Histórico", is_primary: true }],
     });
-    clientId = created.id;
-    contactId = await contactIdOf(clientId);
+    companyId = created.id;
+    contactId = await contactIdOf(companyId);
 
-    const other = await clientsRepo.createClient({
+    const other = await companiesRepo.createCompany({
       company_name: "Outra Empresa S.A.",
       contacts: [{ full_name: "Outro Contato" }],
     });
@@ -87,21 +87,21 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
 
     const opportunity = (await opportunitiesRepo.createOpportunity({
       name: "Oportunidade do Histórico",
-      client_id: clientId,
+      company_id: companyId,
       contact_id: contactId,
     })) as Record<string, any>;
     opportunityId = opportunity.id;
 
     const otherOpportunity = (await opportunitiesRepo.createOpportunity({
       name: "Oportunidade Alheia",
-      client_id: otherClientId,
+      company_id: otherClientId,
       contact_id: otherContactId,
     })) as Record<string, any>;
     otherOpportunityId = otherOpportunity.id;
   });
 
   const baseEvent = () => ({
-    client_id: clientId,
+    company_id: companyId,
     contact_id: contactId,
     opportunity_id: opportunityId,
     event_type: "reuniao",
@@ -145,21 +145,21 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
     });
 
     it("aceita cliente inativo porque o histórico é retrospectivo", async () => {
-      await clientsRepo.deactivateClient(clientId);
+      await companiesRepo.deactivateCompany(companyId);
 
       const created = (await repo.createEvent(baseEvent())) as Record<
         string,
         any
       >;
       expect(created).not.toBeNull();
-      expect(created.client_id).toBe(clientId);
+      expect(created.company_id).toBe(companyId);
     });
 
     it("retorna null para cliente, contato ou oportunidade inválidos", async () => {
       expect(
         await repo.createEvent({
           ...baseEvent(),
-          client_id: "00000000-0000-4000-8000-000000000000",
+          company_id: "00000000-0000-4000-8000-000000000000",
         }),
       ).toBeNull();
       expect(
@@ -188,7 +188,7 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
       await repo.createEvent(baseEvent());
 
       await expect(
-        client.query("DELETE FROM clients WHERE id = $1", [clientId]),
+        client.query("DELETE FROM companies WHERE id = $1", [companyId]),
       ).rejects.toThrow(/foreign key|violates/i);
     });
   });
@@ -224,7 +224,7 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
         older.id,
       ]);
 
-      const events = (await repo.listEvents({ clientId })) as Record<
+      const events = (await repo.listEvents({ companyId })) as Record<
         string,
         any
       >[];
@@ -263,7 +263,7 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
       });
 
       const meetings = (await repo.listEvents({
-        clientId,
+        companyId,
         type: "reuniao",
       })) as Record<string, any>[];
       expect(meetings).toHaveLength(1);
@@ -276,7 +276,7 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
       expect(byOpportunity[0].opportunity_id).toBe(opportunityId);
 
       const limited = (await repo.listEvents({
-        clientId,
+        companyId,
         limit: 2,
       })) as Record<string, any>[];
       expect(limited).toHaveLength(2);
@@ -293,7 +293,7 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
       }
 
       const defaulted = (await repo.listEvents({
-        clientId,
+        companyId,
         limit: 0,
       })) as Record<string, any>[];
       expect(defaulted).toHaveLength(3);
@@ -303,17 +303,17 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
       await repo.createEvent(baseEvent());
       await repo.createEvent({
         ...baseEvent(),
-        client_id: otherClientId,
+        company_id: otherClientId,
         contact_id: otherContactId,
         opportunity_id: otherOpportunityId,
       });
 
-      const events = (await repo.listEvents({ clientId })) as Record<
+      const events = (await repo.listEvents({ companyId })) as Record<
         string,
         any
       >[];
       expect(events).toHaveLength(1);
-      expect(events[0].client_id).toBe(clientId);
+      expect(events[0].company_id).toBe(companyId);
     });
   });
 
@@ -433,7 +433,7 @@ describe.runIf(Boolean(testUrl))("events no PostgreSQL real", () => {
       expect(await repo.deactivateEvent(created.id)).not.toBeNull();
 
       expect(
-        (await repo.listEvents({ clientId })).some(
+        (await repo.listEvents({ companyId })).some(
           (event) => event.id === created.id,
         ),
       ).toBe(false);

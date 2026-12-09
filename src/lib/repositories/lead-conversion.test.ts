@@ -12,7 +12,7 @@ const segmentId = "segment-conversao";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -74,7 +74,7 @@ describe("conversão do lead", () => {
     const result = await convertLead(id, { name: "Oportunidade ERP" });
 
     expect(result).not.toBeNull();
-    expect(result?.client_id).toBeTruthy();
+    expect(result?.company_id).toBeTruthy();
     expect(result?.contact_id).toBeTruthy();
     expect(result?.opportunity_id).toBeTruthy();
 
@@ -85,9 +85,9 @@ describe("conversão do lead", () => {
 
     const client = getDb()
       .prepare(
-        "SELECT company_name, trade_name, tax_id, industry, segment, revenue_band, employee_band, neighborhood, lead_source, city, state FROM clients WHERE id = ?",
+        "SELECT company_name, trade_name, tax_id, industry, segment, revenue_band, employee_band, neighborhood, lead_source, city, state FROM companies WHERE id = ?",
       )
-      .get(result!.client_id);
+      .get(result!.company_id);
     expect(client).toEqual({
       company_name: "Empresa Converte Ltda.",
       trade_name: "Converte",
@@ -119,7 +119,7 @@ describe("conversão do lead", () => {
 
     const opportunity = getDb()
       .prepare(
-        "SELECT name, status, customer_need, offered_solution, budget, client_id, contact_id FROM opportunities WHERE id = ?",
+        "SELECT name, status, customer_need, offered_solution, budget, company_id, contact_id FROM opportunities WHERE id = ?",
       )
       .get(result!.opportunity_id);
     expect(opportunity).toEqual({
@@ -128,7 +128,7 @@ describe("conversão do lead", () => {
       customer_need: "Sistemas legados",
       offered_solution: "Migração de ERP",
       budget: "250000.00",
-      client_id: result!.client_id,
+      company_id: result!.company_id,
       contact_id: result!.contact_id,
     });
   });
@@ -166,7 +166,7 @@ describe("conversão do lead", () => {
   it("devolve null e não cria nada quando o status não permite converter", async () => {
     const id = await leadIn("Novo");
     const before = {
-      clients: getDb().prepare("SELECT count(*) c FROM clients").get().c,
+      companies: getDb().prepare("SELECT count(*) c FROM companies").get().c,
       opportunities: getDb()
         .prepare("SELECT count(*) c FROM opportunities")
         .get().c,
@@ -176,8 +176,8 @@ describe("conversão do lead", () => {
 
     expect(result).toBeNull();
     expect(
-      getDb().prepare("SELECT count(*) c FROM clients").get().c,
-    ).toBe(before.clients);
+      getDb().prepare("SELECT count(*) c FROM companies").get().c,
+    ).toBe(before.companies);
     expect(
       getDb().prepare("SELECT count(*) c FROM opportunities").get().c,
     ).toBe(before.opportunities);

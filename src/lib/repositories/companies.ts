@@ -1,12 +1,12 @@
 import { getRepositories } from "./registry";
 
-export function listClients(
+export function listCompanies(
   search: string | null,
 ): Promise<Record<string, any>[]> {
-  return getRepositories().clients.listClients(search);
+  return getRepositories().companies.listCompanies(search);
 }
 
-export function listClientOptions(includeInactive = false): Promise<
+export function listCompanyOptions(includeInactive = false): Promise<
   Array<{
     id: string;
     company_name: string;
@@ -14,30 +14,30 @@ export function listClientOptions(includeInactive = false): Promise<
     is_active: boolean;
   }>
 > {
-  return getRepositories().clients.listClientOptions(includeInactive);
+  return getRepositories().companies.listCompanyOptions(includeInactive);
 }
 
-export function createClient(
+export function createCompany(
   body: Record<string, any>,
 ): Promise<Record<string, any>> {
-  return getRepositories().clients.createClient(body);
+  return getRepositories().companies.createCompany(body);
 }
 
-export function getClient(
+export function getCompany(
   id: string,
-): Promise<{ client: Record<string, any> | undefined; found: boolean }> {
-  return getRepositories().clients.getClient(id);
+): Promise<{ company: Record<string, any> | undefined; found: boolean }> {
+  return getRepositories().companies.getCompany(id);
 }
 
-export function updateClient(
+export function updateCompany(
   id: string,
   body: Record<string, any>,
 ): Promise<Record<string, any> | null> {
-  return getRepositories().clients.updateClient(id, body);
+  return getRepositories().companies.updateCompany(id, body);
 }
 
-export function deactivateClient(
+export function deactivateCompany(
   id: string,
 ): Promise<{ found: boolean; row: unknown }> {
-  return getRepositories().clients.deactivateClient(id);
+  return getRepositories().companies.deactivateCompany(id);
 }

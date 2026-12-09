@@ -43,10 +43,10 @@ export function validateTask(body: TaskValidationInput): string | null {
   }
 
   if (
-    typeof body.client_id !== "string" ||
+    typeof body.company_id !== "string" ||
     typeof body.contact_id !== "string"
   ) {
-    return "Informe cliente e contato.";
+    return "Informe empresa e contato.";
   }
 
   if (!isValidTimestamp(body.scheduled_at)) {

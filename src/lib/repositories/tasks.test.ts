@@ -6,29 +6,29 @@ vi.hoisted(() => {
 
 import { getDb } from "@/lib/db";
 import { saoPauloDayRange } from "@/lib/task-date";
-import { createClient, deactivateClient } from "./clients";
+import { createCompany, deactivateCompany } from "./companies";
 import { createTask, listTasks, updateTaskStatus } from "./tasks";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
-let clientId: string;
+let companyId: string;
 let contactId: string;
 
 beforeEach(async () => {
   cleanTables();
-  const client = await createClient({
+  const client = await createCompany({
     company_name: "Empresa de Tarefas Ltda.",
     contacts: [{ full_name: "Contato de Tarefas", is_primary: true }],
   });
-  clientId = client.id;
+  companyId = client.id;
   contactId = (
     getDb()
-      .prepare("SELECT id FROM contacts WHERE client_id = ?")
-      .get(clientId) as { id: string }
+      .prepare("SELECT id FROM contacts WHERE company_id = ?")
+      .get(companyId) as { id: string }
   ).id;
 });
 
@@ -37,7 +37,7 @@ const baseTask = () => ({
   subject: "  Retornar proposta  ",
   description: null,
   scheduled_at: "2026-10-12T09:00:00-03:00",
-  client_id: clientId,
+  company_id: companyId,
   contact_id: contactId,
 });
 
@@ -52,18 +52,18 @@ describe("createTask", () => {
   });
 
   it("retorna null para cliente desativado", async () => {
-    await deactivateClient(clientId);
+    await deactivateCompany(companyId);
     expect(await createTask(baseTask())).toBeNull();
   });
 
   it("retorna null para contato de outro cliente", async () => {
-    const other = await createClient({
+    const other = await createCompany({
       company_name: "Outra Empresa Ltda.",
       contacts: [{ full_name: "Contato Alheio" }],
     });
     const otherContactId = (
       getDb()
-        .prepare("SELECT id FROM contacts WHERE client_id = ?")
+        .prepare("SELECT id FROM contacts WHERE company_id = ?")
         .get(other.id) as { id: string }
     ).id;
 

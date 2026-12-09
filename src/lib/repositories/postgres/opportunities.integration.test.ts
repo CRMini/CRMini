@@ -3,7 +3,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { ClientsRepository, OpportunitiesRepository } from "../contracts";
+import type { CompaniesRepository, OpportunitiesRepository } from "../contracts";
 
 // Teste real contra PostgreSQL, executado somente quando a variável aponta para
 // um banco descartável. Exemplo:
@@ -20,7 +20,7 @@ const schemaFile = path.join(
 describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
   let client: Client;
   let repo: OpportunitiesRepository;
-  let clientsRepo: ClientsRepository;
+  let companiesRepo: CompaniesRepository;
 
   beforeAll(async () => {
     process.env.CRM_POSTGRES_URL = testUrl;
@@ -28,12 +28,12 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
     await client.connect();
     await client.query(fs.readFileSync(schemaFile, "utf8"));
     repo = (await import("./opportunities")).postgresOpportunitiesRepository;
-    clientsRepo = (await import("./clients")).postgresClientsRepository;
+    companiesRepo = (await import("./companies")).postgresCompaniesRepository;
   });
 
   beforeEach(async () => {
     await client.query(
-      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
     );
   });
 
@@ -50,21 +50,21 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
   async function createCompany(
     companyName: string,
     contactName = "Contato Base",
-  ): Promise<{ clientId: string; contactId: string }> {
-    const created = await clientsRepo.createClient({
+  ): Promise<{ companyId: string; contactId: string }> {
+    const created = await companiesRepo.createCompany({
       company_name: companyName,
       contacts: [{ full_name: contactName, is_primary: true }],
     });
     const { rows } = await client.query<{ id: string }>(
-      "SELECT id FROM contacts WHERE client_id = $1",
+      "SELECT id FROM contacts WHERE company_id = $1",
       [created.id],
     );
-    return { clientId: created.id, contactId: rows[0].id };
+    return { companyId: created.id, contactId: rows[0].id };
   }
 
-  const baseOpportunity = (clientId: string, contactId: string) => ({
+  const baseOpportunity = (companyId: string, contactId: string) => ({
     name: "Projeto de Integração",
-    client_id: clientId,
+    company_id: companyId,
     contact_id: contactId,
     value: "48000.50",
     budget: 55000,
@@ -75,9 +75,9 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
 
   describe("createOpportunity", () => {
     it("cria com valores padrão e preserva decimais como texto exato", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       const created = await repo.createOpportunity(
-        baseOpportunity(clientId, contactId),
+        baseOpportunity(companyId, contactId),
       );
 
       expect(created!.id).toMatch(/^[0-9a-f-]{36}$/);
@@ -93,9 +93,9 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
     });
 
     it("usa a data civil atual como abertura padrão", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       const { opened_at, ...withoutOpenedAt } = baseOpportunity(
-        clientId,
+        companyId,
         contactId,
       );
       const created = await repo.createOpportunity(withoutOpenedAt);
@@ -103,45 +103,45 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
     });
 
     it("retorna null quando o cliente está desativado", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
-      await clientsRepo.deactivateClient(clientId);
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
+      await companiesRepo.deactivateCompany(companyId);
       expect(
-        await repo.createOpportunity(baseOpportunity(clientId, contactId)),
+        await repo.createOpportunity(baseOpportunity(companyId, contactId)),
       ).toBeNull();
     });
 
     it("retorna null quando o contato pertence a outro cliente", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       const other = await createCompany("Outra Empresa S.A.", "Outro Contato");
       expect(
         await repo.createOpportunity({
-          ...baseOpportunity(clientId, contactId),
+          ...baseOpportunity(companyId, contactId),
           contact_id: other.contactId,
         }),
       ).toBeNull();
     });
 
     it("rejeita status Perdida sem motivo pela constraint do schema", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       await expect(
         repo.createOpportunity({
-          ...baseOpportunity(clientId, contactId),
+          ...baseOpportunity(companyId, contactId),
           status: "Perdida",
         }),
       ).rejects.toThrow(/loss_reason/);
     });
 
     it("rejeita valores negativos e moeda inválida pelo schema", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       await expect(
         repo.createOpportunity({
-          ...baseOpportunity(clientId, contactId),
+          ...baseOpportunity(companyId, contactId),
           value: "-1",
         }),
       ).rejects.toThrow(/nonnegative/);
       await expect(
         repo.createOpportunity({
-          ...baseOpportunity(clientId, contactId),
+          ...baseOpportunity(companyId, contactId),
           currency: "GBP",
         }),
       ).rejects.toThrow(/currency/);
@@ -150,9 +150,9 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
 
   describe("changeOpportunityStatus", () => {
     it("altera status e motivo de perda, e retorna null para inexistente", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       const created = await repo.createOpportunity(
-        baseOpportunity(clientId, contactId),
+        baseOpportunity(companyId, contactId),
       );
 
       const updated = await repo.changeOpportunityStatus(
@@ -182,14 +182,14 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
 
   describe("updateOpportunity", () => {
     it("atualiza campos informados e preserva os demais", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       const created = await repo.createOpportunity(
-        baseOpportunity(clientId, contactId),
+        baseOpportunity(companyId, contactId),
       );
 
       const updated = await repo.updateOpportunity(created!.id, {
         name: "Projeto Renomeado",
-        client_id: clientId,
+        company_id: companyId,
         contact_id: contactId,
         status: "Proposta",
         expected_close_at: "",
@@ -202,15 +202,15 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
     });
 
     it("retorna null quando a associação cliente/contato é inválida", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       const other = await createCompany("Outra Empresa S.A.", "Outro Contato");
       const created = await repo.createOpportunity(
-        baseOpportunity(clientId, contactId),
+        baseOpportunity(companyId, contactId),
       );
 
       const updated = await repo.updateOpportunity(created!.id, {
         name: "Tentativa",
-        client_id: other.clientId,
+        company_id: other.companyId,
         contact_id: contactId,
       });
       expect(updated).toBeNull();
@@ -219,9 +219,9 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
 
   describe("getOpportunity", () => {
     it("retorna a oportunidade com cliente e contato resolvidos", async () => {
-      const { clientId, contactId } = await createCompany("Empresa Base Ltda.");
+      const { companyId, contactId } = await createCompany("Empresa Base Ltda.");
       const created = await repo.createOpportunity(
-        baseOpportunity(clientId, contactId),
+        baseOpportunity(companyId, contactId),
       );
 
       const found = await repo.getOpportunity(created!.id);
@@ -247,7 +247,7 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
     it("busca texto ignorando acentos e caixa", async () => {
       const sp = await createCompany("São Paulo Ltda.", "José Silva");
       await repo.createOpportunity({
-        ...baseOpportunity(sp.clientId, sp.contactId),
+        ...baseOpportunity(sp.companyId, sp.contactId),
         name: "Projeto São Paulo",
       });
 
@@ -260,9 +260,9 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
     it("filtra por texto, cliente e status", async () => {
       const a = await createCompany("Empresa Base Ltda.");
       const b = await createCompany("Outra Empresa S.A.", "Outro Contato");
-      await repo.createOpportunity(baseOpportunity(a.clientId, a.contactId));
+      await repo.createOpportunity(baseOpportunity(a.companyId, a.contactId));
       await repo.createOpportunity({
-        ...baseOpportunity(b.clientId, b.contactId),
+        ...baseOpportunity(b.companyId, b.contactId),
         name: "E-commerce Novo",
         status: "Proposta",
       });
@@ -274,7 +274,7 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
       expect(byQuery[0].company_name).toBe("Outra Empresa S.A.");
       expect(byQuery[0].contact_name).toBe("Outro Contato");
 
-      expect(await repo.listOpportunities(null, a.clientId, null)).toHaveLength(
+      expect(await repo.listOpportunities(null, a.companyId, null)).toHaveLength(
         1,
       );
       expect(await repo.listOpportunities(null, null, "Proposta")).toHaveLength(

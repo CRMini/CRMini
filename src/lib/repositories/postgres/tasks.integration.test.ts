@@ -4,7 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { saoPauloDayRange } from "@/lib/task-date";
-import type { ClientsRepository, TasksRepository } from "../contracts";
+import type { CompaniesRepository, TasksRepository } from "../contracts";
 
 // Teste real contra PostgreSQL, executado somente quando a variável aponta para
 // um banco descartável. Exemplo:
@@ -21,7 +21,7 @@ const schemaFile = path.join(
 describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
   let client: Client;
   let repo: TasksRepository;
-  let clientsRepo: ClientsRepository;
+  let companiesRepo: CompaniesRepository;
 
   beforeAll(async () => {
     process.env.CRM_POSTGRES_URL = testUrl;
@@ -29,12 +29,12 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
     await client.connect();
     await client.query(fs.readFileSync(schemaFile, "utf8"));
     repo = (await import("./tasks")).postgresTasksRepository;
-    clientsRepo = (await import("./clients")).postgresClientsRepository;
+    companiesRepo = (await import("./companies")).postgresCompaniesRepository;
   });
 
   beforeEach(async () => {
     await client.query(
-      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
     );
   });
 
@@ -51,33 +51,33 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
   async function createCompany(
     companyName: string,
     contactName = "Contato de Tarefas",
-  ): Promise<{ clientId: string; contactId: string }> {
-    const created = await clientsRepo.createClient({
+  ): Promise<{ companyId: string; contactId: string }> {
+    const created = await companiesRepo.createCompany({
       company_name: companyName,
       contacts: [{ full_name: contactName, is_primary: true }],
     });
     const { rows } = await client.query<{ id: string }>(
-      "SELECT id FROM contacts WHERE client_id = $1",
+      "SELECT id FROM contacts WHERE company_id = $1",
       [created.id],
     );
-    return { clientId: created.id, contactId: rows[0].id };
+    return { companyId: created.id, contactId: rows[0].id };
   }
 
-  const baseTask = (clientId: string, contactId: string) => ({
+  const baseTask = (companyId: string, contactId: string) => ({
     contact_type: "email",
     subject: "  Retornar proposta  ",
     description: null,
     scheduled_at: "2026-10-12T09:00:00-03:00",
-    client_id: clientId,
+    company_id: companyId,
     contact_id: contactId,
   });
 
   describe("createTask", () => {
     it("cria tarefa com assunto limpo e instante normalizado em UTC", async () => {
-      const { clientId, contactId } = await createCompany(
+      const { companyId, contactId } = await createCompany(
         "Empresa de Tarefas Ltda.",
       );
-      const created = await repo.createTask(baseTask(clientId, contactId));
+      const created = await repo.createTask(baseTask(companyId, contactId));
 
       expect(created!.id).toMatch(/^[0-9a-f-]{36}$/);
       expect(created!.subject).toBe("Retornar proposta");
@@ -86,15 +86,15 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
     });
 
     it("retorna null para cliente desativado", async () => {
-      const { clientId, contactId } = await createCompany(
+      const { companyId, contactId } = await createCompany(
         "Empresa de Tarefas Ltda.",
       );
-      await clientsRepo.deactivateClient(clientId);
-      expect(await repo.createTask(baseTask(clientId, contactId))).toBeNull();
+      await companiesRepo.deactivateCompany(companyId);
+      expect(await repo.createTask(baseTask(companyId, contactId))).toBeNull();
     });
 
     it("retorna null para contato de outro cliente", async () => {
-      const { clientId, contactId } = await createCompany(
+      const { companyId, contactId } = await createCompany(
         "Empresa de Tarefas Ltda.",
       );
       const other = await createCompany(
@@ -103,18 +103,18 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
       );
       expect(
         await repo.createTask({
-          ...baseTask(clientId, contactId),
+          ...baseTask(companyId, contactId),
           contact_id: other.contactId,
         }),
       ).toBeNull();
     });
 
     it("rejeita assunto vazio pela constraint do schema", async () => {
-      const { clientId, contactId } = await createCompany(
+      const { companyId, contactId } = await createCompany(
         "Empresa de Tarefas Ltda.",
       );
       await expect(
-        repo.createTask({ ...baseTask(clientId, contactId), subject: "   " }),
+        repo.createTask({ ...baseTask(companyId, contactId), subject: "   " }),
       ).rejects.toThrow(/subject/);
     });
   });
@@ -122,26 +122,26 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
   describe("listTasks", () => {
     beforeEach(async () => {
       // Limites do dia civil 2026-10-12 em São Paulo: 03:00Z até 03:00Z do dia seguinte.
-      const { clientId, contactId } = await createCompany(
+      const { companyId, contactId } = await createCompany(
         "Empresa de Tarefas Ltda.",
       );
       await repo.createTask({
-        ...baseTask(clientId, contactId),
+        ...baseTask(companyId, contactId),
         subject: "Antes do dia",
         scheduled_at: "2026-10-12T02:59:59.000Z",
       });
       await repo.createTask({
-        ...baseTask(clientId, contactId),
+        ...baseTask(companyId, contactId),
         subject: "No início do dia",
         scheduled_at: "2026-10-12T03:00:00.000Z",
       });
       await repo.createTask({
-        ...baseTask(clientId, contactId),
+        ...baseTask(companyId, contactId),
         subject: "No fim do dia",
         scheduled_at: "2026-10-13T02:59:59.000Z",
       });
       await repo.createTask({
-        ...baseTask(clientId, contactId),
+        ...baseTask(companyId, contactId),
         subject: "No dia seguinte",
         scheduled_at: "2026-10-13T03:00:00.000Z",
       });
@@ -177,10 +177,10 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
 
   describe("updateTaskStatus", () => {
     it("alterna o status e retorna null para inexistente", async () => {
-      const { clientId, contactId } = await createCompany(
+      const { companyId, contactId } = await createCompany(
         "Empresa de Tarefas Ltda.",
       );
-      const created = await repo.createTask(baseTask(clientId, contactId));
+      const created = await repo.createTask(baseTask(companyId, contactId));
 
       const updated = await repo.updateTaskStatus(created!.id, "Concluído");
       expect(updated).toEqual({ id: created!.id, status: "Concluído" });

@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 import { getDb } from "@/lib/db";
-import { createClient, deactivateClient } from "./clients";
+import { createCompany, deactivateCompany } from "./companies";
 import {
   createContact,
   deactivateContact,
@@ -17,13 +17,13 @@ import {
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
 beforeEach(async () => {
   cleanTables();
-  await createClient({
+  await createCompany({
     company_name: "Aurora Tecnologia Ltda.",
     trade_name: "Aurora",
     industry: "Tecnologia da Informação",
@@ -37,7 +37,7 @@ beforeEach(async () => {
       { full_name: "Rafael Mendes", job_title: "Gerente" },
     ],
   });
-  await createClient({
+  await createCompany({
     company_name: "Verde Vivo S.A.",
     industry: "Varejo e produtos naturais",
     contacts: [{ full_name: "Camila Oliveira", is_primary: true }],
@@ -46,13 +46,13 @@ beforeEach(async () => {
 
 describe("listContacts", () => {
   it("cria contato com cliente vinculado e campos opcionais nulos", async () => {
-    const company = getDb().prepare("SELECT id FROM clients LIMIT 1").get() as { id: string };
-    const contact = await createContact({ client_id: company.id, full_name: "  Novo Nome  " });
-    expect(contact).toMatchObject({ client_id: company.id, full_name: "Novo Nome", birthday: null });
+    const company = getDb().prepare("SELECT id FROM companies LIMIT 1").get() as { id: string };
+    const contact = await createContact({ company_id: company.id, full_name: "  Novo Nome  " });
+    expect(contact).toMatchObject({ company_id: company.id, full_name: "Novo Nome", birthday: null });
   });
 
   it("não cria contato sem cliente existente", async () => {
-    await expect(createContact({ client_id: "missing", full_name: "Nome" })).resolves.toBeUndefined();
+    await expect(createContact({ company_id: "missing", full_name: "Nome" })).resolves.toBeUndefined();
   });
 
   it("lista contatos com dados da empresa e is_primary booleano", async () => {
@@ -97,7 +97,7 @@ describe("listContacts", () => {
   });
 
   it("busca ignorando acentos e caixa em nomes e empresas", async () => {
-    await createClient({
+    await createCompany({
       company_name: "São Paulo Serviços",
       contacts: [{ full_name: "José Silva" }],
     });
@@ -111,10 +111,10 @@ describe("listContacts", () => {
 
   it("busca contatos pelos dígitos do telefone formatado", async () => {
     const company = getDb()
-      .prepare("SELECT id FROM clients WHERE company_name = ?")
+      .prepare("SELECT id FROM companies WHERE company_name = ?")
       .get("Aurora Tecnologia Ltda.") as { id: string };
     await createContact({
-      client_id: company.id,
+      company_id: company.id,
       full_name: "Contato Telefone",
       phone: "(11) 91234-5678",
     });
@@ -141,7 +141,7 @@ describe("createContact", () => {
   function companyId(companyName: string) {
     return (
       getDb()
-        .prepare("SELECT id FROM clients WHERE company_name = ?")
+        .prepare("SELECT id FROM companies WHERE company_name = ?")
         .get(companyName) as { id: string }
     ).id;
   }
@@ -155,9 +155,9 @@ describe("createContact", () => {
   }
 
   it("persiste todos os campos opcionais e o contato principal", async () => {
-    const clientId = companyId("Verde Vivo S.A.");
+    const companyIdValue = companyId("Verde Vivo S.A.");
     const contact = await createContact({
-      client_id: clientId,
+      company_id: companyIdValue,
       full_name: "  Beatriz Lima  ",
       job_title: "CTO",
       email: "beatriz@example.com",
@@ -170,7 +170,7 @@ describe("createContact", () => {
     });
 
     expect(contact).toMatchObject({
-      client_id: clientId,
+      company_id: companyIdValue,
       full_name: "Beatriz Lima",
       job_title: "CTO",
       email: "beatriz@example.com",
@@ -191,9 +191,9 @@ describe("createContact", () => {
   });
 
   it("grava campos opcionais vazios como nulos e mantém is_primary falso", async () => {
-    const clientId = companyId("Aurora Tecnologia Ltda.");
+    const companyIdValue = companyId("Aurora Tecnologia Ltda.");
     const contact = await createContact({
-      client_id: clientId,
+      company_id: companyIdValue,
       full_name: "Sem Extras",
       job_title: "",
       email: "",
@@ -218,12 +218,12 @@ describe("createContact", () => {
   });
 
   it("não cria contato para cliente inativo", async () => {
-    const clientId = companyId("Verde Vivo S.A.");
-    await deactivateClient(clientId);
+    const companyIdValue = companyId("Verde Vivo S.A.");
+    await deactivateCompany(companyIdValue);
     const totalBefore = contactCount();
 
     await expect(
-      createContact({ client_id: clientId, full_name: "Cliente Inativo" }),
+      createContact({ company_id: companyIdValue, full_name: "Cliente Inativo" }),
     ).resolves.toBeUndefined();
     expect(contactCount()).toBe(totalBefore);
   });
@@ -232,7 +232,7 @@ describe("createContact", () => {
     const totalBefore = contactCount();
 
     await expect(
-      createContact({ client_id: "missing", full_name: "Fantasma" }),
+      createContact({ company_id: "missing", full_name: "Fantasma" }),
     ).resolves.toBeUndefined();
     expect(contactCount()).toBe(totalBefore);
   });
@@ -291,7 +291,7 @@ describe("updateContact", () => {
   function companyId(companyName: string) {
     return (
       getDb()
-        .prepare("SELECT id FROM clients WHERE company_name = ?")
+        .prepare("SELECT id FROM companies WHERE company_name = ?")
         .get(companyName) as { id: string }
     ).id;
   }
@@ -307,7 +307,7 @@ describe("updateContact", () => {
       .run("2020-01-01T00:00:00.000Z", "2020-01-01T00:00:00.000Z", id);
 
     const updated = await updateContact(id, {
-      client_id: otherClientId,
+      company_id: otherClientId,
       full_name: "  Rafael Mendes Silva  ",
       job_title: "Head de Engenharia",
       email: "rafael.silva@example.com",
@@ -321,7 +321,7 @@ describe("updateContact", () => {
 
     expect(updated).toMatchObject({
       id,
-      client_id: originalClientId,
+      company_id: originalClientId,
       full_name: "Rafael Mendes Silva",
       job_title: "Head de Engenharia",
       email: "rafael.silva@example.com",
@@ -341,7 +341,7 @@ describe("updateContact", () => {
 
     const reloaded = await getContact(id);
     expect(reloaded).toMatchObject({
-      client_id: originalClientId,
+      company_id: originalClientId,
       company_name: "Aurora Tecnologia Ltda.",
       full_name: "Rafael Mendes Silva",
       is_primary: true,
@@ -411,7 +411,7 @@ describe("soft delete de contatos", () => {
   function companyId(companyName: string) {
     return (
       getDb()
-        .prepare("SELECT id FROM clients WHERE company_name = ?")
+        .prepare("SELECT id FROM companies WHERE company_name = ?")
         .get(companyName) as { id: string }
     ).id;
   }
@@ -426,7 +426,7 @@ describe("soft delete de contatos", () => {
 
   it("cria contato ativo e o expõe com is_active booleano", async () => {
     const contact = await createContact({
-      client_id: companyId("Aurora Tecnologia Ltda."),
+      company_id: companyId("Aurora Tecnologia Ltda."),
       full_name: "Contato Ativo",
     });
 

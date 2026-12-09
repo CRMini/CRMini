@@ -3,7 +3,7 @@ import { getBrazilDateString } from "@/lib/brazil-date";
 import { validateEvent } from "./event-validation";
 
 const validEvent = () => ({
-  client_id: "client-1",
+  company_id: "client-1",
   event_type: "reuniao",
   title: "Conversa inicial",
   details: "Detalhes da conversa",
@@ -34,8 +34,8 @@ describe("validateEvent", () => {
       { details: "a".repeat(5001) },
       "Detalhes muito longos.",
     ],
-    ["cliente ausente", { client_id: undefined }, "Informe o cliente."],
-    ["cliente vazio", { client_id: "   " }, "Informe o cliente."],
+    ["cliente ausente", { company_id: undefined }, "Informe a empresa."],
+    ["cliente vazio", { company_id: "   " }, "Informe a empresa."],
     ["data ausente", { occurred_at: undefined }, "Informe uma data válida."],
     ["data impossível", { occurred_at: "2026-02-30" }, "Informe uma data válida."],
     ["data em outro formato", { occurred_at: "01/10/2026" }, "Informe uma data válida."],

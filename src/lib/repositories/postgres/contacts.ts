@@ -19,12 +19,12 @@ const nowUtcSql = `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS
 export async function createContact(
   input: Record<string, any>,
 ): Promise<Record<string, any> | undefined> {
-  // Só insere quando o cliente existe e está ativo; quando o INSERT ... SELECT
+  // Só insere quando a empresa existe e está ativa; quando o INSERT ... SELECT
   // não produz linha, nenhum contato é gravado (como no SQLite).
   const result = await getPostgresPool().query<Record<string, any>>(
-    `INSERT INTO contacts (id, client_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary)
+    `INSERT INTO contacts (id, company_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary)
      SELECT $1, c.id, $2, $3, $4, $5, $6, $7, $8, $9, $10
-     FROM clients c WHERE c.id = $11 AND c.is_active = 1
+     FROM companies c WHERE c.id = $11 AND c.is_active = 1
      RETURNING *`,
     [
       randomUUID(),
@@ -37,7 +37,7 @@ export async function createContact(
       input.linkedin_url || null,
       input.notes || null,
       input.is_primary ? 1 : 0,
-      input.client_id,
+      input.company_id,
     ],
   );
   return result.rows[0];
@@ -48,7 +48,7 @@ export async function getContact(
 ): Promise<Record<string, any> | undefined> {
   const result = await getPostgresPool().query<Record<string, any>>(
     `SELECT p.*, c.company_name, c.trade_name, c.industry
-     FROM contacts p JOIN clients c ON c.id = p.client_id WHERE p.id = $1`,
+     FROM contacts p JOIN companies c ON c.id = p.company_id WHERE p.id = $1`,
     [id],
   );
   const row = result.rows[0];
@@ -107,9 +107,9 @@ export async function listContacts(
 ): Promise<Record<string, any>[]> {
   const result = await getPostgresPool().query<Record<string, any>>(
     `SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
-       p.birthday, p.linkedin_url, p.notes, p.is_primary, p.is_active, p.client_id,
+       p.birthday, p.linkedin_url, p.notes, p.is_primary, p.is_active, p.company_id,
        c.company_name, c.trade_name, c.industry, c.logo_path
-     FROM contacts p JOIN clients c ON c.id = p.client_id
+     FROM contacts p JOIN companies c ON c.id = p.company_id
      WHERE ($1::int = 1 OR p.is_active = 1)
        AND ($2::text IS NULL
          OR crm_normalize(p.full_name) LIKE '%' || crm_normalize($2::text) || '%'
@@ -133,12 +133,12 @@ export async function listContacts(
   }));
 }
 
-const CLIENT_QUERY_BLOCK = 400;
+const COMPANY_QUERY_BLOCK = 400;
 
 /**
  * Planeja uma importação sem gravar nada. Valida, na ordem: nome vazio/só
- * espaços ou >200; cliente inexistente/inativo; duplicata forte (URL global ou
- * e-mail no mesmo cliente); duplicata dentro do próprio lote; senão would_import.
+ * espaços ou >200; empresa inexistente/inativa; duplicata forte (URL global ou
+ * e-mail na mesma empresa); duplicata dentro do próprio lote; senão would_import.
  */
 export async function planContactImport(
   items: ContactImportInput[],
@@ -149,49 +149,49 @@ export async function planContactImport(
 
   const activeContactsResult = await pool.query<{
     id: string;
-    client_id: string;
+    company_id: string;
     linkedin_url: string | null;
     email: string | null;
   }>(
-    `SELECT id, client_id, linkedin_url, email FROM contacts
+    `SELECT id, company_id, linkedin_url, email FROM contacts
      WHERE is_active = 1 AND (linkedin_url IS NOT NULL OR email IS NOT NULL)`,
   );
   const activeContacts = activeContactsResult.rows;
 
   const urlToContactId = new Map<string, string>();
-  const clientEmailToContactId = new Map<string, string>();
+  const companyEmailToContactId = new Map<string, string>();
   for (const contact of activeContacts) {
     const urlKey = normalizeLinkedInProfileUrl(contact.linkedin_url);
     if (urlKey) urlToContactId.set(urlKey, contact.id);
     const emailKey = normalizeEmailKey(contact.email);
     if (emailKey) {
-      clientEmailToContactId.set(
-        `${contact.client_id}|${emailKey}`,
+      companyEmailToContactId.set(
+        `${contact.company_id}|${emailKey}`,
         contact.id,
       );
     }
   }
 
-  const clientIds = [
-    ...new Set(items.map((item) => item.clientId).filter(Boolean)),
+  const companyIds = [
+    ...new Set(items.map((item) => item.companyId).filter(Boolean)),
   ];
-  const activeClientIds = new Set<string>();
+  const activeCompanyIds = new Set<string>();
   for (
     let offset = 0;
-    offset < clientIds.length;
-    offset += CLIENT_QUERY_BLOCK
+    offset < companyIds.length;
+    offset += COMPANY_QUERY_BLOCK
   ) {
-    const block = clientIds.slice(offset, offset + CLIENT_QUERY_BLOCK);
+    const block = companyIds.slice(offset, offset + COMPANY_QUERY_BLOCK);
     const placeholders = block.map((_, index) => `$${index + 1}`).join(",");
     const result = await pool.query<{ id: string }>(
-      `SELECT id FROM clients WHERE is_active = 1 AND id IN (${placeholders})`,
+      `SELECT id FROM companies WHERE is_active = 1 AND id IN (${placeholders})`,
       block,
     );
-    for (const row of result.rows) activeClientIds.add(row.id);
+    for (const row of result.rows) activeCompanyIds.add(row.id);
   }
 
   const batchUrls = new Set<string>();
-  const batchClientEmails = new Set<string>();
+  const batchCompanyEmails = new Set<string>();
 
   const outcomes: ContactImportOutcome[] = [];
   for (const item of items) {
@@ -200,8 +200,8 @@ export async function planContactImport(
       outcomes.push({ rowId: item.rowId, status: "invalid_name" });
       continue;
     }
-    if (!activeClientIds.has(item.clientId)) {
-      outcomes.push({ rowId: item.rowId, status: "invalid_client" });
+    if (!activeCompanyIds.has(item.companyId)) {
+      outcomes.push({ rowId: item.rowId, status: "invalid_company" });
       continue;
     }
 
@@ -217,8 +217,8 @@ export async function planContactImport(
 
     const emailKey = normalizeEmailKey(item.email);
     if (emailKey) {
-      const existing = clientEmailToContactId.get(
-        `${item.clientId}|${emailKey}`,
+      const existing = companyEmailToContactId.get(
+        `${item.companyId}|${emailKey}`,
       );
       if (existing) {
         outcomes.push({
@@ -238,12 +238,12 @@ export async function planContactImport(
       batchUrls.add(urlKey);
     }
     if (emailKey) {
-      const key = `${item.clientId}|${emailKey}`;
-      if (batchClientEmails.has(key)) {
+      const key = `${item.companyId}|${emailKey}`;
+      if (batchCompanyEmails.has(key)) {
         outcomes.push({ rowId: item.rowId, status: "duplicate_in_batch" });
         continue;
       }
-      batchClientEmails.add(key);
+      batchCompanyEmails.add(key);
     }
 
     outcomes.push({ rowId: item.rowId, status: "would_import" });
@@ -266,9 +266,9 @@ export async function createContactsBatch(
       }
       const item = items[index];
       const inserted = await client.query<{ id: string }>(
-        `INSERT INTO contacts (id, client_id, full_name, job_title, email, linkedin_url, notes, is_primary)
+        `INSERT INTO contacts (id, company_id, full_name, job_title, email, linkedin_url, notes, is_primary)
          SELECT $1, c.id, $2, $3, $4, $5, NULL, 0
-         FROM clients c WHERE c.id = $6 AND c.is_active = 1
+         FROM companies c WHERE c.id = $6 AND c.is_active = 1
          RETURNING id`,
         [
           randomUUID(),
@@ -276,12 +276,12 @@ export async function createContactsBatch(
           item.jobTitle || null,
           item.email || null,
           item.linkedinUrl || null,
-          item.clientId,
+          item.companyId,
         ],
       );
       const row = inserted.rows[0];
       if (!row) {
-        outcomes.push({ rowId: item.rowId, status: "invalid_client" });
+        outcomes.push({ rowId: item.rowId, status: "invalid_company" });
       } else {
         outcomes.push({
           rowId: item.rowId,

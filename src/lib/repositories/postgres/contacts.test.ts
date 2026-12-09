@@ -8,7 +8,7 @@ const { poolQuery, txQuery } = vi.hoisted(() => ({
 vi.mock("./connection", () => ({
   getPostgresPool: () => ({ query: poolQuery }),
   withPostgresTransaction: (
-    callback: (client: { query: typeof txQuery }) => Promise<unknown>,
+    callback: (company: { query: typeof txQuery }) => Promise<unknown>,
   ) => callback({ query: txQuery }),
 }));
 
@@ -36,7 +36,7 @@ describe("contacts (PostgreSQL) sem banco real", () => {
       });
 
       const result = await createContact({
-        client_id: "c1",
+        company_id: "c1",
         full_name: "  Ana  ",
         job_title: "CEO",
         email: "ana@example.com",
@@ -61,7 +61,7 @@ describe("contacts (PostgreSQL) sem banco real", () => {
       poolQuery.mockResolvedValue({ rows: [{ id: "p2" }] });
 
       await createContact({
-        client_id: "c1",
+        company_id: "c1",
         full_name: "Sem Extras",
         job_title: "",
         email: "",
@@ -88,7 +88,7 @@ describe("contacts (PostgreSQL) sem banco real", () => {
       poolQuery.mockResolvedValue({ rows: [] });
 
       const result = await createContact({
-        client_id: "c1",
+        company_id: "c1",
         full_name: "Fantasma",
       });
 
@@ -246,20 +246,20 @@ describe("contacts (PostgreSQL) sem banco real", () => {
             rows: [
               {
                 id: "c-ana",
-                client_id: "cli1",
+                company_id: "cli1",
                 linkedin_url: "https://www.linkedin.com/in/ana",
                 email: null,
               },
               {
                 id: "c-maria",
-                client_id: "cli2",
+                company_id: "cli2",
                 linkedin_url: null,
                 email: "maria@example.com",
               },
             ],
           };
         }
-        if (sql.includes("FROM clients")) {
+        if (sql.includes("FROM companies")) {
           return { rows: [{ id: "cli1" }, { id: "cli2" }] };
         }
         return { rows: [] };
@@ -268,60 +268,60 @@ describe("contacts (PostgreSQL) sem banco real", () => {
       const longName = "X".repeat(201);
 
       const outcomes = await planContactImport([
-        { rowId: 1, clientId: "cli1", fullName: "" },
+        { rowId: 1, companyId: "cli1", fullName: "" },
         {
           rowId: 2,
-          clientId: "cli1",
+          companyId: "cli1",
           fullName: undefined as unknown as string,
         },
-        { rowId: 3, clientId: "cli1", fullName: longName },
-        { rowId: 4, clientId: "", fullName: "Sem Cliente" },
-        { rowId: 5, clientId: "missing", fullName: "Fantasma" },
+        { rowId: 3, companyId: "cli1", fullName: longName },
+        { rowId: 4, companyId: "", fullName: "Sem Cliente" },
+        { rowId: 5, companyId: "missing", fullName: "Fantasma" },
         {
           rowId: 6,
-          clientId: "cli1",
+          companyId: "cli1",
           fullName: "Ana Duplicada",
           linkedinUrl: "https://www.linkedin.com/in/ana",
         },
         {
           rowId: 7,
-          clientId: "cli2",
+          companyId: "cli2",
           fullName: "Maria Duplicada",
           email: "MARIA@example.com",
         },
         {
           rowId: 8,
-          clientId: "cli1",
+          companyId: "cli1",
           fullName: "Dup A",
           linkedinUrl: "https://www.linkedin.com/in/dup",
         },
         {
           rowId: 9,
-          clientId: "cli1",
+          companyId: "cli1",
           fullName: "Dup B",
           linkedinUrl: "https://www.linkedin.com/in/dup",
         },
         {
           rowId: 10,
-          clientId: "cli1",
+          companyId: "cli1",
           fullName: "Dup C",
           email: "novo@example.com",
         },
         {
           rowId: 11,
-          clientId: "cli1",
+          companyId: "cli1",
           fullName: "Dup D",
           email: "NOVO@example.com",
         },
-        { rowId: 12, clientId: "cli1", fullName: "Válido" },
+        { rowId: 12, companyId: "cli1", fullName: "Válido" },
       ]);
 
       expect(outcomes).toEqual([
         { rowId: 1, status: "invalid_name" },
         { rowId: 2, status: "invalid_name" },
         { rowId: 3, status: "invalid_name" },
-        { rowId: 4, status: "invalid_client" },
-        { rowId: 5, status: "invalid_client" },
+        { rowId: 4, status: "invalid_company" },
+        { rowId: 5, status: "invalid_company" },
         { rowId: 6, status: "duplicate", existingContactId: "c-ana" },
         { rowId: 7, status: "duplicate", existingContactId: "c-maria" },
         { rowId: 8, status: "would_import" },
@@ -337,39 +337,39 @@ describe("contacts (PostgreSQL) sem banco real", () => {
     it("grava somente would_import e repassa os demais status", async () => {
       poolQuery.mockImplementation(async (sql: string) => {
         if (sql.includes("FROM contacts")) return { rows: [] };
-        if (sql.includes("FROM clients")) return { rows: [{ id: "cli1" }] };
+        if (sql.includes("FROM companies")) return { rows: [{ id: "cli1" }] };
         return { rows: [] };
       });
       txQuery.mockResolvedValue({ rows: [{ id: "new-id" }] });
 
       const outcomes = await createContactsBatch([
-        { rowId: 1, clientId: "cli1", fullName: "   " },
-        { rowId: 2, clientId: "missing", fullName: "Fantasma" },
-        { rowId: 3, clientId: "cli1", fullName: "Válido" },
+        { rowId: 1, companyId: "cli1", fullName: "   " },
+        { rowId: 2, companyId: "missing", fullName: "Fantasma" },
+        { rowId: 3, companyId: "cli1", fullName: "Válido" },
       ]);
 
       expect(outcomes).toEqual([
         { rowId: 1, status: "invalid_name" },
-        { rowId: 2, status: "invalid_client" },
+        { rowId: 2, status: "invalid_company" },
         { rowId: 3, status: "imported", contactId: "new-id" },
       ]);
       expect(txQuery).toHaveBeenCalledTimes(1);
       expect(txQuery.mock.calls[0][0]).toContain("INSERT INTO contacts");
     });
 
-    it("classifica como invalid_client quando o INSERT não produz linha", async () => {
+    it("classifica como invalid_company quando o INSERT não produz linha", async () => {
       poolQuery.mockImplementation(async (sql: string) => {
         if (sql.includes("FROM contacts")) return { rows: [] };
-        if (sql.includes("FROM clients")) return { rows: [{ id: "cli1" }] };
+        if (sql.includes("FROM companies")) return { rows: [{ id: "cli1" }] };
         return { rows: [] };
       });
       txQuery.mockResolvedValue({ rows: [] });
 
       const outcomes = await createContactsBatch([
-        { rowId: 1, clientId: "cli1", fullName: "Válido" },
+        { rowId: 1, companyId: "cli1", fullName: "Válido" },
       ]);
 
-      expect(outcomes).toEqual([{ rowId: 1, status: "invalid_client" }]);
+      expect(outcomes).toEqual([{ rowId: 1, status: "invalid_company" }]);
     });
   });
 });

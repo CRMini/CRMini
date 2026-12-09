@@ -4,7 +4,7 @@ import type { OpportunitiesRepository } from "../contracts";
 
 const fields = [
   "name",
-  "client_id",
+  "company_id",
   "contact_id",
   "technology",
   "value",
@@ -35,21 +35,21 @@ function normalizeField(field: string, value: unknown) {
 
 export async function listOpportunities(
   query: string | null,
-  clientId: string | null,
+  companyId: string | null,
   status: string | null,
 ): Promise<Record<string, any>[]> {
   return getDb()
     .prepare(
       `SELECT o.*, c.company_name, p.full_name AS contact_name FROM opportunities o
-      JOIN clients c ON c.id = o.client_id
-      JOIN contacts p ON p.id = o.contact_id AND p.client_id = o.client_id
+      JOIN companies c ON c.id = o.company_id
+      JOIN contacts p ON p.id = o.contact_id AND p.company_id = o.company_id
       WHERE (@query IS NULL OR normalize(o.name) LIKE '%' || normalize(@query) || '%'
         OR normalize(c.company_name) LIKE '%' || normalize(@query) || '%' OR normalize(p.full_name) LIKE '%' || normalize(@query) || '%')
-        AND (@clientId IS NULL OR o.client_id = @clientId)
+        AND (@companyId IS NULL OR o.company_id = @companyId)
         AND (@status IS NULL OR o.status = @status)
       ORDER BY o.created_at DESC`,
     )
-    .all({ query, clientId, status }) as Record<string, any>[];
+    .all({ query, companyId, status }) as Record<string, any>[];
 }
 
 export async function createOpportunity(
@@ -63,8 +63,8 @@ export async function createOpportunity(
     .prepare(
       `INSERT INTO opportunities (id, ${columns.join(",")})
        SELECT @id, ${columns.map((column) => `@${column}`).join(",")}
-       WHERE EXISTS (SELECT 1 FROM clients c WHERE c.id = @client_id AND c.is_active)
-       AND EXISTS (SELECT 1 FROM contacts p WHERE p.id = @contact_id AND p.client_id = @client_id)
+       WHERE EXISTS (SELECT 1 FROM companies c WHERE c.id = @company_id AND c.is_active)
+       AND EXISTS (SELECT 1 FROM contacts p WHERE p.id = @contact_id AND p.company_id = @company_id)
        RETURNING *`,
     )
     .get(params) as Record<string, any> | undefined;
@@ -99,8 +99,8 @@ export async function updateOpportunity(
       `UPDATE opportunities SET ${assignments},
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE id = @id
-       AND EXISTS (SELECT 1 FROM clients c WHERE c.id = @client_id AND c.is_active)
-       AND EXISTS (SELECT 1 FROM contacts p WHERE p.id = @contact_id AND p.client_id = @client_id)
+       AND EXISTS (SELECT 1 FROM companies c WHERE c.id = @company_id AND c.is_active)
+       AND EXISTS (SELECT 1 FROM contacts p WHERE p.id = @contact_id AND p.company_id = @company_id)
        RETURNING *`,
     )
     .get(params) as Record<string, any> | undefined;
@@ -115,8 +115,8 @@ export async function getOpportunity(
       `SELECT o.*, c.company_name, p.full_name AS contact_name,
         p.email AS contact_email, p.phone AS contact_phone
        FROM opportunities o
-       JOIN clients c ON c.id = o.client_id
-       JOIN contacts p ON p.id = o.contact_id AND p.client_id = o.client_id
+       JOIN companies c ON c.id = o.company_id
+       JOIN contacts p ON p.id = o.contact_id AND p.company_id = o.company_id
        WHERE o.id = @id`,
     )
     .get({ id }) as Record<string, any> | undefined;

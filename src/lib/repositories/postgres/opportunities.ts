@@ -14,7 +14,7 @@ const nowUtcSql = `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS
 // lista chegam ao SQL, garantindo que dados do usuário nunca virem colunas.
 const fields = [
   "name",
-  "client_id",
+  "company_id",
   "contact_id",
   "technology",
   "value",
@@ -45,22 +45,22 @@ function normalizeField(field: string, value: unknown) {
 
 export async function listOpportunities(
   query: string | null,
-  clientId: string | null,
+  companyId: string | null,
   status: string | null,
 ): Promise<Record<string, any>[]> {
   const result = await getPostgresPool().query<Record<string, any>>(
     `SELECT o.*, c.company_name, p.full_name AS contact_name
      FROM opportunities o
-     JOIN clients c ON c.id = o.client_id
-     JOIN contacts p ON p.id = o.contact_id AND p.client_id = o.client_id
+      JOIN companies c ON c.id = o.company_id
+      JOIN contacts p ON p.id = o.contact_id AND p.company_id = o.company_id
      WHERE ($1::text IS NULL
        OR crm_normalize(o.name) LIKE '%' || crm_normalize($1::text) || '%'
        OR crm_normalize(c.company_name) LIKE '%' || crm_normalize($1::text) || '%'
        OR crm_normalize(p.full_name) LIKE '%' || crm_normalize($1::text) || '%')
-       AND ($2::text IS NULL OR o.client_id = $2::text)
+        AND ($2::text IS NULL OR o.company_id = $2::text)
        AND ($3::text IS NULL OR o.status = $3::text)
      ORDER BY o.created_at DESC`,
-    [query, clientId, status],
+    [query, companyId, status],
   );
   return result.rows;
 }
@@ -81,8 +81,8 @@ export async function createOpportunity(
   const result = await getPostgresPool().query<Record<string, any>>(
     `INSERT INTO opportunities (id, ${columns.join(", ")})
      SELECT $1, ${columns.map((column) => `$${positions[column]}`).join(", ")}
-     WHERE EXISTS (SELECT 1 FROM clients c WHERE c.id = $${positions.client_id} AND c.is_active = 1)
-     AND EXISTS (SELECT 1 FROM contacts p WHERE p.id = $${positions.contact_id} AND p.client_id = $${positions.client_id})
+      WHERE EXISTS (SELECT 1 FROM companies c WHERE c.id = $${positions.company_id} AND c.is_active = 1)
+      AND EXISTS (SELECT 1 FROM contacts p WHERE p.id = $${positions.contact_id} AND p.company_id = $${positions.company_id})
      RETURNING *`,
     values,
   );
@@ -125,8 +125,8 @@ export async function updateOpportunity(
     `UPDATE opportunities SET ${assignments},
      updated_at = ${nowUtcSql}
      WHERE id = $1
-     AND EXISTS (SELECT 1 FROM clients c WHERE c.id = $${positions.client_id} AND c.is_active = 1)
-     AND EXISTS (SELECT 1 FROM contacts p WHERE p.id = $${positions.contact_id} AND p.client_id = $${positions.client_id})
+      AND EXISTS (SELECT 1 FROM companies c WHERE c.id = $${positions.company_id} AND c.is_active = 1)
+      AND EXISTS (SELECT 1 FROM contacts p WHERE p.id = $${positions.contact_id} AND p.company_id = $${positions.company_id})
      RETURNING *`,
     values,
   );
@@ -140,8 +140,8 @@ export async function getOpportunity(
     `SELECT o.*, c.company_name, p.full_name AS contact_name,
        p.email AS contact_email, p.phone AS contact_phone
      FROM opportunities o
-     JOIN clients c ON c.id = o.client_id
-     JOIN contacts p ON p.id = o.contact_id AND p.client_id = o.client_id
+      JOIN companies c ON c.id = o.company_id
+      JOIN contacts p ON p.id = o.contact_id AND p.company_id = o.company_id
      WHERE o.id = $1`,
     [id],
   );

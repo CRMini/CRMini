@@ -3,12 +3,12 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { ClientsRepository } from "../contracts";
+import type { CompaniesRepository } from "../contracts";
 
 // Teste real contra PostgreSQL, executado somente quando a variável aponta para
 // um banco descartável. Exemplo:
 //   CRM_TEST_POSTGRES_URL=postgres://test:test@127.0.0.1:55432/crm_test \
-//     npx vitest run src/lib/repositories/postgres/clients.integration.test.ts
+//     npx vitest run src/lib/repositories/postgres/companies.integration.test.ts
 const testUrl = process.env.CRM_TEST_POSTGRES_URL;
 const schemaFile = path.join(
   process.cwd(),
@@ -32,21 +32,21 @@ const baseClient = {
   ],
 };
 
-describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
+describe.runIf(Boolean(testUrl))("companies no PostgreSQL real", () => {
   let client: Client;
-  let repo: ClientsRepository;
+  let repo: CompaniesRepository;
 
   beforeAll(async () => {
     process.env.CRM_POSTGRES_URL = testUrl;
     client = new Client({ connectionString: testUrl });
     await client.connect();
     await client.query(fs.readFileSync(schemaFile, "utf8"));
-    repo = (await import("./clients")).postgresClientsRepository;
+    repo = (await import("./companies")).postgresCompaniesRepository;
   });
 
   beforeEach(async () => {
     await client.query(
-      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
     );
   });
 
@@ -60,14 +60,14 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
     delete process.env.CRM_POSTGRES_URL;
   });
 
-  describe("createClient", () => {
+  describe("createCompany", () => {
     it("cria cliente com contatos e sem contatos", async () => {
-      const withContacts = await repo.createClient(baseClient);
+      const withContacts = await repo.createCompany(baseClient);
       expect(withContacts.id).toMatch(/^[0-9a-f-]{36}$/);
       expect(withContacts.is_active).toBe(true);
       expect(withContacts.country).toBe("Brasil");
 
-      const { client: stored, found } = await repo.getClient(withContacts.id);
+      const { company: stored, found } = await repo.getCompany(withContacts.id);
       expect(found).toBe(true);
       expect(stored!.company_name).toBe("Empresa Exemplo Ltda.");
       expect(stored!.contacts).toHaveLength(2);
@@ -86,21 +86,21 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
         ]),
       );
 
-      const withoutContacts = await repo.createClient({
+      const withoutContacts = await repo.createCompany({
         company_name: "Outra Companhia",
         contacts: [],
       });
-      const { client: empty } = await repo.getClient(withoutContacts.id);
+      const { company: empty } = await repo.getCompany(withoutContacts.id);
       expect(empty!.contacts).toEqual([]);
     });
 
     it("ignora cartões de contato sem nome, como no SQLite", async () => {
-      const created = await repo.createClient({
+      const created = await repo.createCompany({
         company_name: "Sem Contato S.A.",
         contacts: [{ full_name: "   " }, { full_name: "Contato Válido" }],
       });
 
-      const { client: stored } = await repo.getClient(created.id);
+      const { company: stored } = await repo.getCompany(created.id);
       expect(stored!.contacts).toHaveLength(1);
       expect(stored!.contacts[0]).toMatchObject({
         full_name: "Contato Válido",
@@ -114,13 +114,13 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
       circular.email = circular;
 
       await expect(
-        repo.createClient({
+        repo.createCompany({
           company_name: "Rollback S.A.",
           contacts: [circular],
         }),
       ).rejects.toThrow();
 
-      await expect(repo.listClients("Rollback")).resolves.toHaveLength(0);
+      await expect(repo.listCompanies("Rollback")).resolves.toHaveLength(0);
       const { rows } = await client.query<{ n: number }>(
         "SELECT COUNT(*)::int AS n FROM contacts",
       );
@@ -128,18 +128,18 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
     });
   });
 
-  describe("listClients", () => {
+  describe("listCompanies", () => {
     it("lista com contatos agregados e booleanos convertidos", async () => {
-      await repo.createClient(baseClient);
-      await repo.createClient({
+      await repo.createCompany(baseClient);
+      await repo.createCompany({
         company_name: "Outra Companhia",
         contacts: [],
       });
 
-      const clients = await repo.listClients(null);
-      expect(clients).toHaveLength(2);
+      const companies = await repo.listCompanies(null);
+      expect(companies).toHaveLength(2);
 
-      const exemplo = clients.find(
+      const exemplo = companies.find(
         (row) => row.company_name === "Empresa Exemplo Ltda.",
       )!;
       expect(exemplo.is_active).toBe(true);
@@ -148,41 +148,41 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
         exemplo.contacts.find((contact: any) => contact.is_primary)?.full_name,
       ).toBe("Ana Souza");
 
-      const outra = clients.find(
+      const outra = companies.find(
         (row) => row.company_name === "Outra Companhia",
       )!;
       expect(outra.contacts).toEqual([]);
     });
 
     it("busca sem distinção de acentos ou caixa", async () => {
-      await repo.createClient({
+      await repo.createCompany({
         company_name: "São Paulo Comércio",
         contacts: [{ full_name: "José Silva" }],
       });
-      await repo.createClient({ company_name: "Acme Indústria" });
+      await repo.createCompany({ company_name: "Acme Indústria" });
 
-      await expect(repo.listClients("JOSÉ")).resolves.toHaveLength(1);
-      await expect(repo.listClients("sao paulo")).resolves.toHaveLength(1);
-      await expect(repo.listClients("josé")).resolves.toHaveLength(1);
-      await expect(repo.listClients("acme")).resolves.toHaveLength(1);
-      await expect(repo.listClients("inexistente")).resolves.toHaveLength(0);
+      await expect(repo.listCompanies("JOSÉ")).resolves.toHaveLength(1);
+      await expect(repo.listCompanies("sao paulo")).resolves.toHaveLength(1);
+      await expect(repo.listCompanies("josé")).resolves.toHaveLength(1);
+      await expect(repo.listCompanies("acme")).resolves.toHaveLength(1);
+      await expect(repo.listCompanies("inexistente")).resolves.toHaveLength(0);
     });
   });
 
-  describe("getClient", () => {
+  describe("getCompany", () => {
     it("retorna found=false para cliente inexistente", async () => {
-      const result = await repo.getClient(
+      const result = await repo.getCompany(
         "00000000-0000-4000-8000-000000000000",
       );
       expect(result.found).toBe(false);
-      expect(result.client).toBeUndefined();
+      expect(result.company).toBeUndefined();
     });
   });
 
-  describe("updateClient", () => {
+  describe("updateCompany", () => {
     it("atualiza dados da empresa preservando contatos existentes", async () => {
-      const created = await repo.createClient(baseClient);
-      const { client: stored } = await repo.getClient(created.id);
+      const created = await repo.createCompany(baseClient);
+      const { company: stored } = await repo.getCompany(created.id);
       const ana = stored!.contacts.find(
         (contact: any) => contact.full_name === "Ana Souza",
       );
@@ -190,7 +190,7 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
         (contact: any) => contact.full_name === "Bruno Lima",
       );
 
-      const updated = await repo.updateClient(created.id, {
+      const updated = await repo.updateCompany(created.id, {
         company_name: "Empresa Atualizada Ltda.",
         contacts: [
           { ...ana, full_name: "Ana Souza Editada", is_primary: true },
@@ -200,7 +200,7 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
 
       expect(updated!.company_name).toBe("Empresa Atualizada Ltda.");
 
-      const { client: after } = await repo.getClient(created.id);
+      const { company: after } = await repo.getCompany(created.id);
       expect(after!.contacts).toHaveLength(2);
 
       const anaAfter = after!.contacts.find(
@@ -229,7 +229,7 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
     });
 
     it("retorna null para cliente inexistente sem criar contatos", async () => {
-      const result = await repo.updateClient(
+      const result = await repo.updateCompany(
         "00000000-0000-4000-8000-000000000000",
         { company_name: "Qualquer", contacts: [{ full_name: "Contato" }] },
       );
@@ -241,32 +241,32 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
     });
   });
 
-  describe("deactivateClient", () => {
+  describe("deactivateCompany", () => {
     it("desativa preservando o registro e sinaliza inexistentes", async () => {
-      const created = await repo.createClient(baseClient);
+      const created = await repo.createCompany(baseClient);
 
-      const result = await repo.deactivateClient(created.id);
+      const result = await repo.deactivateCompany(created.id);
       expect(result.found).toBe(true);
 
-      const { client: stored } = await repo.getClient(created.id);
+      const { company: stored } = await repo.getCompany(created.id);
       expect(stored!.is_active).toBe(false);
 
-      const missing = await repo.deactivateClient(
+      const missing = await repo.deactivateCompany(
         "00000000-0000-4000-8000-000000000000",
       );
       expect(missing.found).toBe(false);
     });
   });
 
-  describe("listClientOptions", () => {
+  describe("listCompanyOptions", () => {
     it("lista apenas ativos por padrão e inclui inativos quando solicitado", async () => {
-      const active = await repo.createClient({ company_name: "Ativa Ltda." });
-      const inactive = await repo.createClient({
+      const active = await repo.createCompany({ company_name: "Ativa Ltda." });
+      const inactive = await repo.createCompany({
         company_name: "Inativa Ltda.",
       });
-      await repo.deactivateClient(inactive.id);
+      await repo.deactivateCompany(inactive.id);
 
-      const onlyActive = await repo.listClientOptions();
+      const onlyActive = await repo.listCompanyOptions();
       expect(onlyActive).toEqual([
         {
           id: active.id,
@@ -276,7 +276,7 @@ describe.runIf(Boolean(testUrl))("clients no PostgreSQL real", () => {
         },
       ]);
 
-      const all = await repo.listClientOptions(true);
+      const all = await repo.listCompanyOptions(true);
       expect(all).toEqual([
         {
           id: active.id,

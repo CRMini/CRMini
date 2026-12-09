@@ -25,7 +25,7 @@ describe("getDb", () => {
     expect(tables).toEqual([
       "app_settings",
       "cities",
-      "clients",
+      "companies",
       "contacts",
       "countries",
       "events",
@@ -40,7 +40,7 @@ describe("getDb", () => {
     ]);
   });
 
-  it("registra as versões 001 a 006 em schema_migrations no banco novo", () => {
+  it("registra as versões 001 a 007 em schema_migrations no banco novo", () => {
     const rows = getDb()
       .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
       .all();
@@ -51,6 +51,7 @@ describe("getDb", () => {
       { version: "004", name: "leads" },
       { version: "005", name: "contacts_address" },
       { version: "006", name: "clients_lead_fields" },
+      { version: "007", name: "rename_clients_to_companies" },
     ]);
   });
 });

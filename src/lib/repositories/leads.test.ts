@@ -22,7 +22,7 @@ const segmentId = "segment-enterprise";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM leads; DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM leads; DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -83,22 +83,22 @@ function insertLead(
 }
 
 function insertOpportunity(): string {
-  const clientId = randomUUID();
+  const companyId = randomUUID();
   const contactId = randomUUID();
   getDb()
-    .prepare("INSERT INTO clients (id, company_name) VALUES (?, ?)")
-    .run(clientId, "Cliente do Lead Teste");
+    .prepare("INSERT INTO companies (id, company_name) VALUES (?, ?)")
+    .run(companyId, "Cliente do Lead Teste");
   getDb()
     .prepare(
-      "INSERT INTO contacts (id, client_id, full_name) VALUES (?, ?, ?)",
+      "INSERT INTO contacts (id, company_id, full_name) VALUES (?, ?, ?)",
     )
-    .run(contactId, clientId, "Contato do Lead Teste");
+    .run(contactId, companyId, "Contato do Lead Teste");
   const opportunityId = randomUUID();
   getDb()
     .prepare(
-      "INSERT INTO opportunities (id, name, client_id, contact_id) VALUES (?, ?, ?, ?)",
+      "INSERT INTO opportunities (id, name, company_id, contact_id) VALUES (?, ?, ?, ?)",
     )
-    .run(opportunityId, "Oportunidade do Lead Teste", clientId, contactId);
+    .run(opportunityId, "Oportunidade do Lead Teste", companyId, contactId);
   return opportunityId;
 }
 

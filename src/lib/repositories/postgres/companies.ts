@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ClientsRepository } from "../contracts";
+import type { CompaniesRepository } from "../contracts";
 import { getPostgresPool, withPostgresTransaction } from "./connection";
 
 /**
@@ -8,12 +8,12 @@ import { getPostgresPool, withPostgresTransaction } from "./connection";
  */
 const nowUtcSql = `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
-interface ClientRow extends Record<string, any> {
+interface CompanyRow extends Record<string, any> {
   is_active: number;
   contacts: Record<string, any>[];
 }
 
-function mapClientRow(row: ClientRow): Record<string, any> {
+function mapCompanyRow(row: CompanyRow): Record<string, any> {
   const contacts = Array.isArray(row.contacts) ? row.contacts : [];
   return {
     ...row,
@@ -26,17 +26,17 @@ function mapClientRow(row: ClientRow): Record<string, any> {
   };
 }
 
-export async function listClients(
+export async function listCompanies(
   search: string | null,
 ): Promise<Record<string, any>[]> {
-  const result = await getPostgresPool().query<ClientRow>(
+  const result = await getPostgresPool().query<CompanyRow>(
     `SELECT c.*,
        COALESCE(
          jsonb_agg(to_jsonb(p)) FILTER (WHERE p.id IS NOT NULL),
          '[]'::jsonb
        ) AS contacts
-     FROM clients c
-     LEFT JOIN contacts p ON p.client_id = c.id AND p.is_active = 1
+     FROM companies c
+     LEFT JOIN contacts p ON p.company_id = c.id AND p.is_active = 1
      WHERE ($1::text IS NULL
        OR crm_normalize(c.company_name) LIKE '%' || crm_normalize($1) || '%'
        OR crm_normalize(p.full_name) LIKE '%' || crm_normalize($1) || '%')
@@ -44,10 +44,10 @@ export async function listClients(
      ORDER BY c.created_at DESC`,
     [search],
   );
-  return result.rows.map(mapClientRow);
+  return result.rows.map(mapCompanyRow);
 }
 
-export async function listClientOptions(includeInactive = false): Promise<
+export async function listCompanyOptions(includeInactive = false): Promise<
   Array<{
     id: string;
     company_name: string;
@@ -61,7 +61,7 @@ export async function listClientOptions(includeInactive = false): Promise<
     trade_name: string | null;
     is_active: number;
   }>(
-    `SELECT id, company_name, trade_name, is_active FROM clients
+    `SELECT id, company_name, trade_name, is_active FROM companies
      ${includeInactive ? "" : "WHERE is_active = 1"}
      ORDER BY company_name`,
   );
@@ -71,13 +71,13 @@ export async function listClientOptions(includeInactive = false): Promise<
   }));
 }
 
-export async function createClient(
+export async function createCompany(
   body: Record<string, any>,
 ): Promise<Record<string, any>> {
   // A validação de empresa obrigatória fica na rota, como no adaptador SQLite.
   return withPostgresTransaction(async (client) => {
     const inserted = await client.query<Record<string, any>>(
-      `INSERT INTO clients (id, company_name, trade_name, tax_id, industry, website, phone, email,
+      `INSERT INTO companies (id, company_name, trade_name, tax_id, industry, website, phone, email,
          postal_code, street, street_number, complement, city, state, country, notes, logo_path)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
        RETURNING *`,
@@ -106,7 +106,7 @@ export async function createClient(
     for (const contact of body.contacts || []) {
       if (!contact.full_name?.trim()) continue;
       await client.query(
-        `INSERT INTO contacts (id, client_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary)
+        `INSERT INTO contacts (id, company_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           randomUUID(),
@@ -128,26 +128,26 @@ export async function createClient(
   });
 }
 
-export async function getClient(
+export async function getCompany(
   id: string,
-): Promise<{ client: Record<string, any> | undefined; found: boolean }> {
-  const result = await getPostgresPool().query<ClientRow>(
+): Promise<{ company: Record<string, any> | undefined; found: boolean }> {
+  const result = await getPostgresPool().query<CompanyRow>(
     `SELECT c.*,
        COALESCE(
          jsonb_agg(to_jsonb(p)) FILTER (WHERE p.id IS NOT NULL),
          '[]'::jsonb
        ) AS contacts
-     FROM clients c
-     LEFT JOIN contacts p ON p.client_id = c.id AND p.is_active = 1
+     FROM companies c
+     LEFT JOIN contacts p ON p.company_id = c.id AND p.is_active = 1
      WHERE c.id = $1
      GROUP BY c.id`,
     [id],
   );
   const row = result.rows[0];
-  return { client: row ? mapClientRow(row) : undefined, found: Boolean(row) };
+  return { company: row ? mapCompanyRow(row) : undefined, found: Boolean(row) };
 }
 
-export async function updateClient(
+export async function updateCompany(
   id: string,
   body: Record<string, any>,
 ): Promise<Record<string, any> | null> {
@@ -157,7 +157,7 @@ export async function updateClient(
       id: string;
       full_name: string;
       is_active: number;
-    }>("SELECT id, full_name, is_active FROM contacts WHERE client_id = $1", [
+    }>("SELECT id, full_name, is_active FROM contacts WHERE company_id = $1", [
       id,
     ]);
     const existing = existingResult.rows;
@@ -167,7 +167,7 @@ export async function updateClient(
     );
     for (const contact of contacts) {
       if (contact.id && !existingIds.has(contact.id))
-        throw new Error("Contato não pertence ao cliente informado.");
+        throw new Error("Contato não pertence à empresa informada.");
     }
     const keptIds = new Set(
       contacts
@@ -181,7 +181,7 @@ export async function updateClient(
     );
 
     const updatedResult = await client.query<Record<string, any>>(
-      `UPDATE clients SET company_name=$1, trade_name=$2, tax_id=$3, industry=$4, website=$5,
+      `UPDATE companies SET company_name=$1, trade_name=$2, tax_id=$3, industry=$4, website=$5,
          phone=$6, email=$7, postal_code=$8, street=$9, street_number=$10, complement=$11,
          city=$12, state=$13, country=$14, notes=$15, logo_path=$16,
          updated_at=${nowUtcSql}
@@ -225,12 +225,12 @@ export async function updateClient(
         await client.query(
           `UPDATE contacts SET full_name=$1, job_title=$2, email=$3, phone=$4, mobile=$5,
              birthday=$6, linkedin_url=$7, notes=$8, is_primary=$9, updated_at=${nowUtcSql}
-           WHERE id=$10 AND client_id=$11`,
+           WHERE id=$10 AND company_id=$11`,
           [...values, contact.id, id],
         );
       } else {
         await client.query(
-          `INSERT INTO contacts (id, client_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary)
+          `INSERT INTO contacts (id, company_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
           [randomUUID(), id, ...values],
         );
@@ -239,7 +239,7 @@ export async function updateClient(
 
     for (const contact of removed) {
       await client.query(
-        `UPDATE contacts SET is_active = 0, updated_at=${nowUtcSql} WHERE id=$1 AND client_id=$2`,
+        `UPDATE contacts SET is_active = 0, updated_at=${nowUtcSql} WHERE id=$1 AND company_id=$2`,
         [contact.id, id],
       );
     }
@@ -248,22 +248,22 @@ export async function updateClient(
   });
 }
 
-export async function deactivateClient(
+export async function deactivateCompany(
   id: string,
 ): Promise<{ found: boolean; row: unknown }> {
   const result = await getPostgresPool().query<{ id: string }>(
-    `UPDATE clients SET is_active = 0, updated_at = ${nowUtcSql} WHERE id = $1 RETURNING id`,
+    `UPDATE companies SET is_active = 0, updated_at = ${nowUtcSql} WHERE id = $1 RETURNING id`,
     [id],
   );
   const row = result.rows[0];
   return { found: Boolean(row), row };
 }
 
-export const postgresClientsRepository: ClientsRepository = {
-  listClients,
-  listClientOptions,
-  createClient,
-  getClient,
-  updateClient,
-  deactivateClient,
+export const postgresCompaniesRepository: CompaniesRepository = {
+  listCompanies,
+  listCompanyOptions,
+  createCompany,
+  getCompany,
+  updateCompany,
+  deactivateCompany,
 };

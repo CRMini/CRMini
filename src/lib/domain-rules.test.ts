@@ -16,7 +16,7 @@ describe("regras de tarefas", () => {
     contact_type: "email",
     subject: "Retornar proposta",
     scheduled_at: "2026-10-09T14:00:00-03:00",
-    client_id: "client-id",
+    company_id: "client-id",
     contact_id: "contact-id",
   };
 
@@ -30,7 +30,7 @@ describe("regras de tarefas", () => {
     ["tipo", { contact_type: "fax" }],
     ["assunto em branco", { subject: "  " }],
     ["data inválida", { scheduled_at: "amanhã" }],
-    ["cliente ausente", { client_id: null }],
+    ["cliente ausente", { company_id: null }],
     ["contato ausente", { contact_id: undefined }],
     ["descrição acima do limite", { description: "x".repeat(5001) }],
   ])("rejeita %s", (_reason, change) => {

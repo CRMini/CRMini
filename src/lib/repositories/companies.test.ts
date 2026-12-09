@@ -6,18 +6,18 @@ vi.hoisted(() => {
 
 import { getDb } from "@/lib/db";
 import {
-  createClient,
-  deactivateClient,
-  getClient,
-  listClientOptions,
-  listClients,
-  updateClient,
-} from "./clients";
+  createCompany,
+  deactivateCompany,
+  getCompany,
+  listCompanyOptions,
+  listCompanies,
+  updateCompany,
+} from "./companies";
 import { deactivateContact } from "./contacts";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -38,15 +38,15 @@ const baseClient = {
   ],
 };
 
-describe("createClient", () => {
+describe("createCompany", () => {
   it("cria cliente e contatos em uma única transação", async () => {
-    const client = await createClient(baseClient);
+    const client = await createCompany(baseClient);
 
     expect(client.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(client.is_active).toBe(true);
     expect(client.country).toBe("Brasil");
 
-    const { client: stored, found } = await getClient(client.id);
+    const { company: stored, found } = await getCompany(client.id);
     expect(found).toBe(true);
     expect(stored!.company_name).toBe("Empresa Exemplo Ltda.");
     expect(stored!.contacts).toHaveLength(2);
@@ -68,7 +68,7 @@ describe("createClient", () => {
 
   it("ignora contatos sem nome e faz rollback completo em caso de falha", async () => {
     await expect(
-      createClient({
+      createCompany({
         company_name: "Rollback S.A.",
         contacts: [
           { full_name: "   " },
@@ -78,22 +78,22 @@ describe("createClient", () => {
       }),
     ).rejects.toThrow();
 
-    expect(await listClients("Rollback")).toHaveLength(0);
+    expect(await listCompanies("Rollback")).toHaveLength(0);
     expect(getDb().prepare("SELECT COUNT(*) AS n FROM contacts").get()).toEqual(
       { n: 0 },
     );
   });
 });
 
-describe("listClients", () => {
+describe("listCompanies", () => {
   it("lista todos com contatos agregados e booleanos", async () => {
-    await createClient(baseClient);
-    await createClient({ company_name: "Outra Companhia", contacts: [] });
+    await createCompany(baseClient);
+    await createCompany({ company_name: "Outra Companhia", contacts: [] });
 
-    const clients = await listClients(null);
+    const companies = await listCompanies(null);
 
-    expect(clients).toHaveLength(2);
-    const exemplo = clients.find(
+    expect(companies).toHaveLength(2);
+    const exemplo = companies.find(
       (client) => client.company_name === "Empresa Exemplo Ltda.",
     )!;
     expect(exemplo.is_active).toBe(true);
@@ -101,7 +101,7 @@ describe("listClients", () => {
     expect(
       exemplo.contacts.find((contact: any) => contact.is_primary)?.full_name,
     ).toBe("Maria Silva");
-    const outra = clients.find(
+    const outra = companies.find(
       (client) => client.company_name === "Outra Companhia",
     )!;
     expect(outra.contacts).toEqual([]);
@@ -112,32 +112,32 @@ describe("listClients", () => {
     ["nome do contato", "maria", 1],
     ["termo sem correspondência", "inexistente", 0],
   ])("filtra por %s", async (_label, search, expected) => {
-    await createClient(baseClient);
-    expect(await listClients(search)).toHaveLength(expected);
+    await createCompany(baseClient);
+    expect(await listCompanies(search)).toHaveLength(expected);
   });
 
   it("busca nomes sem distinção de acentos ou caixa", async () => {
-    await createClient({
+    await createCompany({
       company_name: "São Paulo Comércio",
       contacts: [{ full_name: "José Silva" }],
     });
-    expect(await listClients("JOSÉ")).toHaveLength(1);
-    expect(await listClients("sao paulo")).toHaveLength(1);
+    expect(await listCompanies("JOSÉ")).toHaveLength(1);
+    expect(await listCompanies("sao paulo")).toHaveLength(1);
   });
 });
 
-describe("getClient", () => {
+describe("getCompany", () => {
   it("retorna found=false para cliente inexistente", async () => {
-    const result = await getClient("00000000-0000-4000-8000-000000000000");
+    const result = await getCompany("00000000-0000-4000-8000-000000000000");
     expect(result.found).toBe(false);
-    expect(result.client).toBeUndefined();
+    expect(result.company).toBeUndefined();
   });
 });
 
-describe("updateClient", () => {
+describe("updateCompany", () => {
   it("atualiza contatos com id existente preservando o id", async () => {
-    const client = await createClient(baseClient);
-    const { client: stored } = await getClient(client.id);
+    const client = await createCompany(baseClient);
+    const { company: stored } = await getCompany(client.id);
     const maria = stored!.contacts.find(
       (contact: any) => contact.full_name === "Maria Silva",
     );
@@ -145,7 +145,7 @@ describe("updateClient", () => {
       (contact: any) => contact.full_name === "João Souza",
     );
 
-    await updateClient(client.id, {
+    await updateCompany(client.id, {
       company_name: "Empresa Exemplo Ltda.",
       contacts: [
         { ...maria, full_name: "Maria Silva Atualizada", is_primary: true },
@@ -154,7 +154,7 @@ describe("updateClient", () => {
       ],
     });
 
-    const { client: after } = await getClient(client.id);
+    const { company: after } = await getCompany(client.id);
     expect(after!.contacts).toHaveLength(3);
     const byId = Object.fromEntries(
       after!.contacts.map((contact: any) => [contact.id, contact]),
@@ -173,18 +173,18 @@ describe("updateClient", () => {
   });
 
   it("desativa contatos ausentes do payload sem apagar a linha", async () => {
-    const client = await createClient(baseClient);
-    const { client: stored } = await getClient(client.id);
+    const client = await createCompany(baseClient);
+    const { company: stored } = await getCompany(client.id);
     const maria = stored!.contacts.find(
       (contact: any) => contact.full_name === "Maria Silva",
     );
 
-    await updateClient(client.id, {
+    await updateCompany(client.id, {
       company_name: "Empresa Exemplo Ltda.",
       contacts: [{ ...maria }],
     });
 
-    const { client: after } = await getClient(client.id);
+    const { company: after } = await getCompany(client.id);
     expect(after!.contacts).toHaveLength(1);
     expect(after!.contacts[0].id).toBe(maria.id);
 
@@ -199,12 +199,12 @@ describe("updateClient", () => {
   });
 
   it("aceita contato desativado após abrir formulário sem reativá-lo", async () => {
-    const client = await createClient(baseClient);
-    const { client: stored } = await getClient(client.id);
+    const client = await createCompany(baseClient);
+    const { company: stored } = await getCompany(client.id);
     const maria = stored!.contacts.find((contact: any) => contact.full_name === "Maria Silva");
     await deactivateContact(maria.id);
 
-    const updated = await updateClient(client.id, {
+    const updated = await updateCompany(client.id, {
       company_name: "Empresa Atualizada",
       contacts: [{ ...maria, full_name: "Maria Silva Editada" }],
     });
@@ -216,44 +216,44 @@ describe("updateClient", () => {
   it.each([
     [
       "tarefa",
-      (clientId: string, contactId: string) =>
+      (companyId: string, contactId: string) =>
         getDb()
           .prepare(
-            `INSERT INTO tasks (id, contact_type, subject, scheduled_at, client_id, contact_id)
+            `INSERT INTO tasks (id, contact_type, subject, scheduled_at, company_id, contact_id)
              VALUES ('task-1', 'email', 'Retorno', '2026-10-25T12:00:00.000Z', ?, ?)`,
           )
-          .run(clientId, contactId),
+          .run(companyId, contactId),
       "SELECT contact_id FROM tasks WHERE id = 'task-1'",
     ],
     [
       "oportunidade",
-      (clientId: string, contactId: string) =>
+      (companyId: string, contactId: string) =>
         getDb()
           .prepare(
-            `INSERT INTO opportunities (id, name, client_id, contact_id)
+            `INSERT INTO opportunities (id, name, company_id, contact_id)
              VALUES ('opp-1', 'Projeto', ?, ?)`,
           )
-          .run(clientId, contactId),
+          .run(companyId, contactId),
       "SELECT contact_id FROM opportunities WHERE id = 'opp-1'",
     ],
   ])(
     "desativa contato com %s vinculada preservando linha e vínculo",
     async (_label, insertDependency, dependencyQuery) => {
-      const client = await createClient(baseClient);
-      const { client: stored } = await getClient(client.id);
+      const client = await createCompany(baseClient);
+      const { company: stored } = await getCompany(client.id);
       const maria = stored!.contacts.find(
         (contact: any) => contact.full_name === "Maria Silva",
       );
       insertDependency(client.id, maria.id);
 
-      const updated = await updateClient(client.id, {
+      const updated = await updateCompany(client.id, {
         company_name: "Nome Aplicado",
         contacts: [{ full_name: "Contato Substituto" }],
       });
 
       expect(updated!.company_name).toBe("Nome Aplicado");
 
-      const { client: after } = await getClient(client.id);
+      const { company: after } = await getCompany(client.id);
       expect(after!.company_name).toBe("Nome Aplicado");
       expect(after!.contacts).toHaveLength(1);
       expect(after!.contacts[0].full_name).toBe("Contato Substituto");
@@ -273,7 +273,7 @@ describe("updateClient", () => {
 
       const activeRows = getDb()
         .prepare(
-          "SELECT COUNT(*) AS n FROM contacts WHERE client_id = ? AND is_active = 1",
+          "SELECT COUNT(*) AS n FROM contacts WHERE company_id = ? AND is_active = 1",
         )
         .get(client.id) as { n: number };
       expect(activeRows.n).toBe(1);
@@ -281,33 +281,33 @@ describe("updateClient", () => {
   );
 
   it("ignora contatos desativados na busca e na listagem do cliente", async () => {
-    const client = await createClient(baseClient);
-    const { client: stored } = await getClient(client.id);
+    const client = await createCompany(baseClient);
+    const { company: stored } = await getCompany(client.id);
     const maria = stored!.contacts.find(
       (contact: any) => contact.full_name === "Maria Silva",
     );
 
     await deactivateContact(maria.id);
 
-    const { client: after } = await getClient(client.id);
+    const { company: after } = await getCompany(client.id);
     expect(after!.contacts).toHaveLength(1);
     expect(after!.contacts[0].full_name).toBe("João Souza");
     expect(after!.contacts.map((contact: any) => contact.id)).not.toContain(
       maria.id,
     );
 
-    const all = await listClients(null);
+    const all = await listCompanies(null);
     expect(all[0].contacts).toHaveLength(1);
     expect(all[0].contacts[0].full_name).toBe("João Souza");
 
-    expect(await listClients("maria")).toHaveLength(0);
-    expect(await listClients("Empresa Exemplo")).toHaveLength(1);
+    expect(await listCompanies("maria")).toHaveLength(0);
+    expect(await listCompanies("Empresa Exemplo")).toHaveLength(1);
   });
 
   it("atualiza dados da empresa e substitui os contatos", async () => {
-    const client = await createClient(baseClient);
+    const client = await createCompany(baseClient);
 
-    const updated = await updateClient(client.id, {
+    const updated = await updateCompany(client.id, {
       company_name: "Empresa Renomeada",
       country: "",
       contacts: [{ full_name: "Novo Contato", is_primary: true }],
@@ -316,7 +316,7 @@ describe("updateClient", () => {
     expect(updated!.company_name).toBe("Empresa Renomeada");
     expect(updated!.country).toBe("Brasil");
 
-    const { client: stored } = await getClient(client.id);
+    const { company: stored } = await getCompany(client.id);
     expect(stored!.contacts).toHaveLength(1);
     expect(stored!.contacts[0]).toMatchObject({
       full_name: "Novo Contato",
@@ -325,7 +325,7 @@ describe("updateClient", () => {
   });
 
   it("retorna null para cliente inexistente sem criar contatos", async () => {
-    const result = await updateClient("00000000-0000-4000-8000-000000000000", {
+    const result = await updateCompany("00000000-0000-4000-8000-000000000000", {
       company_name: "Qualquer",
       contacts: [{ full_name: "Contato" }],
     });
@@ -336,33 +336,33 @@ describe("updateClient", () => {
   });
 
   it("faz rollback mantendo dados anteriores quando um contato falha", async () => {
-    const client = await createClient(baseClient);
+    const client = await createCompany(baseClient);
 
     await expect(
-      updateClient(client.id, {
+      updateCompany(client.id, {
         company_name: "Nome Alterado",
         contacts: [{ full_name: "Inválido", email: { formato: "ruim" } }],
       }),
     ).rejects.toThrow();
 
-    const { client: stored } = await getClient(client.id);
+    const { company: stored } = await getCompany(client.id);
     expect(stored!.company_name).toBe("Empresa Exemplo Ltda.");
     expect(stored!.contacts).toHaveLength(2);
   });
 });
 
-describe("listClientOptions", () => {
+describe("listCompanyOptions", () => {
   it("lista apenas ativos por padrão e inclui inativos quando solicitado", async () => {
-    const active = await createClient({ company_name: "Ativa Ltda." });
-    const inactive = await createClient({ company_name: "Inativa Ltda." });
-    await deactivateClient(inactive.id);
+    const active = await createCompany({ company_name: "Ativa Ltda." });
+    const inactive = await createCompany({ company_name: "Inativa Ltda." });
+    await deactivateCompany(inactive.id);
 
-    const onlyActive = await listClientOptions();
+    const onlyActive = await listCompanyOptions();
     expect(onlyActive).toEqual([
       { id: active.id, company_name: "Ativa Ltda.", trade_name: null, is_active: true },
     ]);
 
-    const all = await listClientOptions(true);
+    const all = await listCompanyOptions(true);
     expect(all).toEqual([
       { id: active.id, company_name: "Ativa Ltda.", trade_name: null, is_active: true },
       { id: inactive.id, company_name: "Inativa Ltda.", trade_name: null, is_active: false },
@@ -370,17 +370,17 @@ describe("listClientOptions", () => {
   });
 });
 
-describe("deactivateClient", () => {
+describe("deactivateCompany", () => {
   it("desativa preservando o registro e sinaliza inexistentes", async () => {
-    const client = await createClient(baseClient);
+    const client = await createCompany(baseClient);
 
-    const result = await deactivateClient(client.id);
+    const result = await deactivateCompany(client.id);
     expect(result.found).toBe(true);
 
-    const { client: stored } = await getClient(client.id);
+    const { company: stored } = await getCompany(client.id);
     expect(stored!.is_active).toBe(false);
 
-    const missing = await deactivateClient(
+    const missing = await deactivateCompany(
       "00000000-0000-4000-8000-000000000000",
     );
     expect(missing.found).toBe(false);
@@ -389,9 +389,9 @@ describe("deactivateClient", () => {
 
 describe("integridade referencial", () => {
   it("remove contatos em cascata quando o cliente é excluído no banco", async () => {
-    const client = await createClient(baseClient);
+    const client = await createCompany(baseClient);
 
-    getDb().prepare("DELETE FROM clients WHERE id = ?").run(client.id);
+    getDb().prepare("DELETE FROM companies WHERE id = ?").run(client.id);
 
     expect(getDb().prepare("SELECT COUNT(*) AS n FROM contacts").get()).toEqual(
       { n: 0 },

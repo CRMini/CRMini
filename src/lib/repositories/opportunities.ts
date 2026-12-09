@@ -2,14 +2,10 @@ import { getRepositories } from "./registry";
 
 export function listOpportunities(
   query: string | null,
-  clientId: string | null,
+  companyId: string | null,
   status: string | null,
 ): Promise<Record<string, any>[]> {
-  return getRepositories().opportunities.listOpportunities(
-    query,
-    clientId,
-    status,
-  );
+  return getRepositories().opportunities.listOpportunities(query, companyId, status);
 }
 
 export function createOpportunity(

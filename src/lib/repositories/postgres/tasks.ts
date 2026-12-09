@@ -16,10 +16,10 @@ export async function listTasks(
 ): Promise<Record<string, any>[]> {
   const result = await getPostgresPool().query<Record<string, any>>(
     `SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at, t.status,
-       t.client_id, t.contact_id, c.company_name, p.full_name AS contact_name
+       t.company_id, t.contact_id, c.company_name, p.full_name AS contact_name
      FROM tasks t
-     JOIN clients c ON c.id = t.client_id
-     JOIN contacts p ON p.id = t.contact_id AND p.client_id = t.client_id
+      JOIN companies c ON c.id = t.company_id
+      JOIN contacts p ON p.id = t.contact_id AND p.company_id = t.company_id
      WHERE ($1::text IS NULL OR (t.scheduled_at >= $1::text AND t.scheduled_at < $2::text))
        AND ($3::text IS NULL OR t.status = $3::text)
      ORDER BY t.scheduled_at`,
@@ -35,10 +35,10 @@ export async function createTask(
   // comparação lexicográfica equivalente à cronológica, como no SQLite.
   const scheduledAt = new Date(String(body.scheduled_at)).toISOString();
   const result = await getPostgresPool().query<Record<string, any>>(
-    `INSERT INTO tasks (id, contact_type, subject, description, scheduled_at, client_id, contact_id)
+    `INSERT INTO tasks (id, contact_type, subject, description, scheduled_at, company_id, contact_id)
      SELECT $1, $2, $3, $4, $5, $6, $7
-     WHERE EXISTS (SELECT 1 FROM clients WHERE id = $6 AND is_active = 1)
-     AND EXISTS (SELECT 1 FROM contacts WHERE id = $7 AND client_id = $6)
+     WHERE EXISTS (SELECT 1 FROM companies WHERE id = $6 AND is_active = 1)
+     AND EXISTS (SELECT 1 FROM contacts WHERE id = $7 AND company_id = $6)
      RETURNING *`,
     [
       randomUUID(),
@@ -46,7 +46,7 @@ export async function createTask(
       (body.subject as string).trim(),
       body.description || null,
       scheduledAt,
-      body.client_id,
+      body.company_id,
       body.contact_id,
     ],
   );

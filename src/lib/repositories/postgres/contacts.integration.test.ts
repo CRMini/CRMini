@@ -3,7 +3,7 @@ import path from "node:path";
 import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { ClientsRepository, ContactsRepository } from "../contracts";
+import type { CompaniesRepository, ContactsRepository } from "../contracts";
 
 // Teste real contra PostgreSQL, executado somente quando a variável aponta para
 // um banco descartável. Exemplo:
@@ -20,7 +20,7 @@ const schemaFile = path.join(
 describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
   let client: Client;
   let repo: ContactsRepository;
-  let clientsRepo: ClientsRepository;
+  let companiesRepo: CompaniesRepository;
 
   beforeAll(async () => {
     process.env.CRM_POSTGRES_URL = testUrl;
@@ -28,12 +28,12 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
     await client.connect();
     await client.query(fs.readFileSync(schemaFile, "utf8"));
     repo = (await import("./contacts")).postgresContactsRepository;
-    clientsRepo = (await import("./clients")).postgresClientsRepository;
+    companiesRepo = (await import("./companies")).postgresCompaniesRepository;
   });
 
   beforeEach(async () => {
     await client.query(
-      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
     );
   });
 
@@ -55,7 +55,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       contacts?: Record<string, any>[];
     } = {},
   ): Promise<Record<string, any>> {
-    return clientsRepo.createClient({
+    return companiesRepo.createCompany({
       company_name: companyName,
       trade_name: options.trade_name ?? null,
       industry: options.industry ?? null,
@@ -86,7 +86,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       });
 
       const contact = await repo.createContact({
-        client_id: company.id,
+        company_id: company.id,
         full_name: "  Beatriz Lima  ",
         job_title: "CTO",
         email: "beatriz@example.com",
@@ -99,7 +99,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       });
 
       expect(contact).toMatchObject({
-        client_id: company.id,
+        company_id: company.id,
         full_name: "Beatriz Lima",
         job_title: "CTO",
         email: "beatriz@example.com",
@@ -112,7 +112,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       });
 
       const empty = await repo.createContact({
-        client_id: company.id,
+        company_id: company.id,
         full_name: "Sem Extras",
         job_title: "",
         email: "",
@@ -137,12 +137,12 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
 
     it("não cria contato para cliente inativo", async () => {
       const company = await createCompany("Inativa Ltda.");
-      await clientsRepo.deactivateClient(company.id);
+      await companiesRepo.deactivateCompany(company.id);
       const before = await contactCount();
 
       await expect(
         repo.createContact({
-          client_id: company.id,
+          company_id: company.id,
           full_name: "Cliente Inativo",
         }),
       ).resolves.toBeUndefined();
@@ -152,7 +152,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
     it("não cria contato para cliente inexistente", async () => {
       const before = await contactCount();
       await expect(
-        repo.createContact({ client_id: "missing", full_name: "Fantasma" }),
+        repo.createContact({ company_id: "missing", full_name: "Fantasma" }),
       ).resolves.toBeUndefined();
       expect(await contactCount()).toBe(before);
     });
@@ -165,7 +165,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
         industry: "Tecnologia da Informação",
       });
       const created = (await repo.createContact({
-        client_id: company.id,
+        company_id: company.id,
         full_name: "Mariana Costa",
         job_title: "Diretora",
         email: "mariana@example.com",
@@ -197,12 +197,12 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
     it("atualiza campos preservando cliente e retorna booleanos", async () => {
       const company = await createCompany("Aurora Tecnologia Ltda.");
       const created = (await repo.createContact({
-        client_id: company.id,
+        company_id: company.id,
         full_name: "Rafael Mendes",
       })) as Record<string, any>;
 
       const updated = await repo.updateContact(created!.id, {
-        client_id: "outro-cliente",
+        company_id: "outro-cliente",
         full_name: "  Rafael Mendes Silva  ",
         job_title: "Head de Engenharia",
         email: "rafael.silva@example.com",
@@ -211,7 +211,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
 
       expect(updated).toMatchObject({
         id: created!.id,
-        client_id: company.id,
+        company_id: company.id,
         full_name: "Rafael Mendes Silva",
         job_title: "Head de Engenharia",
         email: "rafael.silva@example.com",
@@ -235,7 +235,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
     it("desativa e reativa de forma idempotente; sinaliza inexistente", async () => {
       const company = await createCompany("Aurora Tecnologia Ltda.");
       const created = (await repo.createContact({
-        client_id: company.id,
+        company_id: company.id,
         full_name: "Contato Ativo",
       })) as Record<string, any>;
 
@@ -302,7 +302,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
     it("busca contatos pelos dígitos do telefone formatado", async () => {
       const company = await createCompany("Telefonia Ltda.");
       await repo.createContact({
-        client_id: company.id,
+        company_id: company.id,
         full_name: "Contato Telefone",
         phone: "(11) 91234-5678",
       });
@@ -359,38 +359,38 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       });
       const destino = await createCompany("Destino");
       const inativa = await createCompany("Inativa");
-      await clientsRepo.deactivateClient(inativa.id);
+      await companiesRepo.deactivateCompany(inativa.id);
       const existingId = await contactId("Ana Souza");
 
       const outcomes = await repo.planContactImport([
-        { rowId: 1, clientId: destino.id, fullName: "" },
-        { rowId: 2, clientId: "missing", fullName: "Fantasma" },
-        { rowId: 3, clientId: inativa.id, fullName: "Inativa" },
+        { rowId: 1, companyId: destino.id, fullName: "" },
+        { rowId: 2, companyId: "missing", fullName: "Fantasma" },
+        { rowId: 3, companyId: inativa.id, fullName: "Inativa" },
         {
           rowId: 4,
-          clientId: destino.id,
+          companyId: destino.id,
           fullName: "Ana Souza",
           linkedinUrl: "https://www.linkedin.com/in/ana/",
         },
         {
           rowId: 5,
-          clientId: destino.id,
+          companyId: destino.id,
           fullName: "Dup A",
           linkedinUrl: "https://www.linkedin.com/in/dup",
         },
         {
           rowId: 6,
-          clientId: destino.id,
+          companyId: destino.id,
           fullName: "Dup B",
           linkedinUrl: "https://www.linkedin.com/in/dup",
         },
-        { rowId: 7, clientId: comContato.id, fullName: "Válido" },
+        { rowId: 7, companyId: comContato.id, fullName: "Válido" },
       ]);
 
       expect(outcomes).toEqual([
         { rowId: 1, status: "invalid_name" },
-        { rowId: 2, status: "invalid_client" },
-        { rowId: 3, status: "invalid_client" },
+        { rowId: 2, status: "invalid_company" },
+        { rowId: 3, status: "invalid_company" },
         { rowId: 4, status: "duplicate", existingContactId: existingId },
         { rowId: 5, status: "would_import" },
         { rowId: 6, status: "duplicate_in_batch" },
@@ -406,7 +406,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       const outcomes = await repo.planContactImport([
         {
           rowId: 1,
-          clientId: origem.id,
+          companyId: origem.id,
           fullName: "Maria Silva",
           email: "MARIA@example.com",
         },
@@ -426,7 +426,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       const before = await contactCount();
 
       const outcomes = await repo.planContactImport([
-        { rowId: 1, clientId: empresa.id, fullName: "Não Persistido" },
+        { rowId: 1, companyId: empresa.id, fullName: "Não Persistido" },
       ]);
 
       expect(outcomes).toEqual([{ rowId: 1, status: "would_import" }]);
@@ -442,11 +442,11 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       const outcomes = await repo.createContactsBatch([
         {
           rowId: 10,
-          clientId: a.id,
+          companyId: a.id,
           fullName: "Ana",
           email: "ana@example.com",
         },
-        { rowId: 20, clientId: b.id, fullName: "Bia" },
+        { rowId: 20, companyId: b.id, fullName: "Bia" },
       ]);
 
       expect(
@@ -477,16 +477,16 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
       const a = await createCompany("A");
 
       const outcomes = await repo.createContactsBatch([
-        { rowId: 1, clientId: a.id, fullName: "  " },
-        { rowId: 2, clientId: "missing", fullName: "Fantasma" },
-        { rowId: 3, clientId: a.id, fullName: "Válido" },
+        { rowId: 1, companyId: a.id, fullName: "  " },
+        { rowId: 2, companyId: "missing", fullName: "Fantasma" },
+        { rowId: 3, companyId: a.id, fullName: "Válido" },
       ]);
 
       expect(
         outcomes.map((o) => ({ rowId: o.rowId, status: o.status })),
       ).toEqual([
         { rowId: 1, status: "invalid_name" },
-        { rowId: 2, status: "invalid_client" },
+        { rowId: 2, status: "invalid_company" },
         { rowId: 3, status: "imported" },
       ]);
       expect(await contactCount()).toBe(1);
@@ -503,8 +503,8 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
 
       await expect(
         repo.createContactsBatch([
-          { rowId: 1, clientId: a.id, fullName: "Primeiro" },
-          { rowId: 2, clientId: b.id, fullName: "Segundo", jobTitle: circular },
+          { rowId: 1, companyId: a.id, fullName: "Primeiro" },
+          { rowId: 2, companyId: b.id, fullName: "Segundo", jobTitle: circular },
         ]),
       ).rejects.toThrow();
 
