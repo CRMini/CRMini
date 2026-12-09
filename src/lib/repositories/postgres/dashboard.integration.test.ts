@@ -169,15 +169,23 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
       const a = await createCompany("Recentes Ltda.", ["Contato Recente"]);
       const b = await createCompany("Outra S.A.", ["Outro Contato"]);
 
-      await createOpportunityFor(a.clientId, a.contactId, {
+      const first = await createOpportunityFor(a.clientId, a.contactId, {
         name: "Primeira",
         value: "1200.00",
       });
-      await createOpportunityFor(b.clientId, b.contactId, {
+      const second = await createOpportunityFor(b.clientId, b.contactId, {
         name: "Segunda",
         value: "800.00",
         currency: "USD",
       });
+      await client.query(
+        "UPDATE opportunities SET created_at = $1 WHERE id = $2",
+        ["2026-01-01T00:00:00.000Z", first.id],
+      );
+      await client.query(
+        "UPDATE opportunities SET created_at = $1 WHERE id = $2",
+        ["2026-01-02T00:00:00.000Z", second.id],
+      );
 
       const rows = await repo.getRecentOpportunities();
 
