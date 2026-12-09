@@ -43,6 +43,7 @@ export default function LinkedInCompanyEditor({
   return (
     <section
       className="linkedin-company-editor"
+      role="region"
       ref={cardRef}
       tabIndex={-1}
       aria-label={`Cadastrar empresa para ${contactName}`}
@@ -100,13 +101,13 @@ export default function LinkedInCompanyEditor({
             />
           </label>
         </div>
-        {suggestions.map((client) => (
-          <p key={client.id}>
-            Já existe uma empresa com este nome: {client.company_name} —{" "}
+        {suggestions.map((company) => (
+          <p key={company.id}>
+            Já existe uma empresa com este nome: {company.company_name} —{" "}
             <button
               type="button"
               className="filter-button"
-              onClick={() => onUseExisting(client.id)}
+              onClick={() => onUseExisting(company.id)}
             >
               usar esta
             </button>

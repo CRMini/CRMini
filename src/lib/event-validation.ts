@@ -54,8 +54,8 @@ export function validateEvent(body: Record<string, unknown>): string | null {
     return "Detalhes muito longos.";
   }
 
-  if (typeof body.client_id !== "string" || !body.client_id.trim()) {
-    return "Informe o cliente.";
+  if (typeof body.company_id !== "string" || !body.company_id.trim()) {
+    return "Informe a empresa.";
   }
 
   if (!isValidCivilDate(body.occurred_at)) {

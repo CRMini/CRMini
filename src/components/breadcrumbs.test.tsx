@@ -16,19 +16,19 @@ describe("Breadcrumbs", () => {
       <Breadcrumbs
         items={[
           { label: "Meu espaço", href: "/" },
-          { label: "Clientes", href: "/clientes" },
-          { label: "Novo cliente" },
+          { label: "Empresas", href: "/empresas" },
+          { label: "Nova empresa" },
         ]}
       />,
     );
     expect(
       screen.getByRole("navigation", { name: "Navegação estrutural" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Clientes" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Empresas" })).toHaveAttribute(
       "href",
-      "/clientes",
+      "/empresas",
     );
-    expect(screen.getByText("Novo cliente")).toHaveAttribute(
+    expect(screen.getByText("Nova empresa")).toHaveAttribute(
       "aria-current",
       "page",
     );

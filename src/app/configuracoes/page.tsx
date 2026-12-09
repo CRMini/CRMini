@@ -289,7 +289,7 @@ export default function SettingsPage() {
             <div className="form-section-heading">
               <div>
                 <h2 id="assets-setting">Imagens</h2>
-                <p>Pasta onde os logos dos clientes são armazenados.</p>
+                 <p>Pasta onde os logos das empresas são armazenados.</p>
               </div>
             </div>
             <div className="settings-body">

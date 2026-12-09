@@ -132,7 +132,7 @@ describe("PUT /api/contacts/[id]", () => {
 
   it("retorna 400 quando o nome está em branco", async () => {
     const response = await PUT(
-      putRequest({ full_name: "   ", client_id: "client-1" }),
+      putRequest({ full_name: "   ", company_id: "client-1" }),
       params,
     );
 
@@ -143,7 +143,7 @@ describe("PUT /api/contacts/[id]", () => {
     expect(updateContact).not.toHaveBeenCalled();
   });
 
-  it("atualiza o contato sem exigir client_id", async () => {
+  it("atualiza o contato sem exigir company_id", async () => {
     const payload = { full_name: "Pessoa Atualizada", notes: "Observação" };
     updateContact.mockResolvedValue({
       id: "contact-1",

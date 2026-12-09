@@ -5,7 +5,7 @@ const validTask = {
   contact_type: "email",
   subject: "Retornar proposta",
   scheduled_at: "2026-10-09T14:00:00-03:00",
-  client_id: "client-id",
+  company_id: "client-id",
   contact_id: "contact-id",
 };
 
@@ -30,7 +30,7 @@ describe("validateTask", () => {
     ["assunto não textual", { subject: 7 }],
     ["assunto vazio", { subject: "  " }],
     ["assunto acima do limite", { subject: "x".repeat(201) }],
-    ["cliente ausente", { client_id: null }],
+    ["cliente ausente", { company_id: null }],
     ["contato ausente", { contact_id: undefined }],
     ["data sem fuso", { scheduled_at: "2026-10-09T14:00" }],
     ["data impossível", { scheduled_at: "2026-02-30T14:00:00Z" }],

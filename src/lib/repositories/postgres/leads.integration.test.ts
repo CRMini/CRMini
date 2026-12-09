@@ -69,7 +69,7 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
     // `leads` (RESTRICT em opportunities) precisa sair antes de opportunities;
     // industries/segments ficam por último porque `leads` os referencia.
     await client.query(
-      "DELETE FROM leads; DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients; DELETE FROM industries; DELETE FROM segments;",
+      "DELETE FROM leads; DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies; DELETE FROM industries; DELETE FROM segments;",
     );
     await client.query("INSERT INTO industries (id, name) VALUES ($1, $2)", [
       industryId,
@@ -441,8 +441,8 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
       expect(lead?.opportunity_id).toBe(result!.opportunity_id);
 
       const clientRow = await client.query(
-        "SELECT company_name, industry, city FROM clients WHERE id = $1",
-        [result!.client_id],
+        "SELECT company_name, industry, city FROM companies WHERE id = $1",
+        [result!.company_id],
       );
       expect(clientRow.rows[0]).toMatchObject({
         company_name: "Empresa Conversão Ltda.",
@@ -479,9 +479,9 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
       expect(await repo.convertLead(id, { name: "Oportunidade" })).toBeNull();
 
       const counts = await client.query(
-        "SELECT (SELECT count(*) FROM clients) AS clients, (SELECT count(*) FROM opportunities) AS opportunities",
+        "SELECT (SELECT count(*) FROM companies) AS companies, (SELECT count(*) FROM opportunities) AS opportunities",
       );
-      expect(Number(counts.rows[0].clients)).toBe(0);
+      expect(Number(counts.rows[0].companies)).toBe(0);
       expect(Number(counts.rows[0].opportunities)).toBe(0);
       expect((await repo.getLead(id))?.status).toBe("Novo");
     });

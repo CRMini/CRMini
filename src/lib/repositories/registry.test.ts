@@ -11,14 +11,14 @@ async function importRegistry(): Promise<typeof import("./registry")> {
 
 const domainMethods: Array<[keyof Repositories, string[]]> = [
   [
-    "clients",
+    "companies",
     [
-      "listClients",
-      "listClientOptions",
-      "createClient",
-      "getClient",
-      "updateClient",
-      "deactivateClient",
+      "listCompanies",
+      "listCompanyOptions",
+      "createCompany",
+      "getCompany",
+      "updateCompany",
+      "deactivateCompany",
     ],
   ],
   [
@@ -74,7 +74,7 @@ describe("getRepositories", () => {
 
     expect(Object.keys(repositories).sort()).toEqual(
       [
-        "clients",
+        "companies",
         "contacts",
         "dashboard",
         "events",
@@ -103,7 +103,7 @@ describe("getRepositories", () => {
     const second = getRepositories();
 
     expect(second).toBe(first);
-    expect(second.clients).toBe(first.clients);
+    expect(second.companies).toBe(first.companies);
     expect(second.dashboard).toBe(first.dashboard);
   });
 
@@ -120,13 +120,13 @@ describe("getRepositories", () => {
   it("monta o conjunto PostgreSQL quando o driver é postgres", async () => {
     process.env.CRM_DB_DRIVER = "postgres";
     const { getRepositories } = await importRegistry();
-    const { postgresClientsRepository } = await import("./postgres/clients");
+    const { postgresCompaniesRepository } = await import("./postgres/companies");
     const { postgresDashboardRepository } =
       await import("./postgres/dashboard");
 
     const repositories = getRepositories();
 
-    expect(repositories.clients).toBe(postgresClientsRepository);
+    expect(repositories.companies).toBe(postgresCompaniesRepository);
     expect(repositories.dashboard).toBe(postgresDashboardRepository);
   });
 

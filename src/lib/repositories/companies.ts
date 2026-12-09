@@ -1,0 +1,43 @@
+import { getRepositories } from "./registry";
+
+export function listCompanies(
+  search: string | null,
+): Promise<Record<string, any>[]> {
+  return getRepositories().companies.listCompanies(search);
+}
+
+export function listCompanyOptions(includeInactive = false): Promise<
+  Array<{
+    id: string;
+    company_name: string;
+    trade_name: string | null;
+    is_active: boolean;
+  }>
+> {
+  return getRepositories().companies.listCompanyOptions(includeInactive);
+}
+
+export function createCompany(
+  body: Record<string, any>,
+): Promise<Record<string, any>> {
+  return getRepositories().companies.createCompany(body);
+}
+
+export function getCompany(
+  id: string,
+): Promise<{ company: Record<string, any> | undefined; found: boolean }> {
+  return getRepositories().companies.getCompany(id);
+}
+
+export function updateCompany(
+  id: string,
+  body: Record<string, any>,
+): Promise<Record<string, any> | null> {
+  return getRepositories().companies.updateCompany(id, body);
+}
+
+export function deactivateCompany(
+  id: string,
+): Promise<{ found: boolean; row: unknown }> {
+  return getRepositories().companies.deactivateCompany(id);
+}

@@ -20,7 +20,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-import ClientsView from "./clients-view";
+import CompaniesView from "./companies-view";
 
 function ok(body: unknown) {
   return { ok: true, json: async () => body } as Response;
@@ -43,7 +43,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("Lista de clientes", () => {
+describe("Lista de empresas", () => {
   it("mostra carregamento sem exibir o vazio enquanto a primeira resposta está pendente", async () => {
     let resolve!: (response: Response) => void;
     vi.spyOn(globalThis, "fetch").mockReturnValue(
@@ -52,22 +52,22 @@ describe("Lista de clientes", () => {
       }),
     );
 
-    render(<ClientsView />);
+    render(<CompaniesView />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("Carregando clientes");
+    expect(screen.getByRole("status")).toHaveTextContent("Carregando empresas");
     expect(
-      screen.queryByRole("heading", { name: "Nenhum cliente cadastrado" }),
+      screen.queryByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).not.toBeInTheDocument();
 
     resolve(ok([]));
 
     expect(
-      await screen.findByRole("heading", { name: "Nenhum cliente cadastrado" }),
+      await screen.findByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
-  it("exibe os clientes retornados pela API", async () => {
+  it("exibe as empresas retornadas pela API", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       ok([
         {
@@ -81,19 +81,19 @@ describe("Lista de clientes", () => {
       ]),
     );
 
-    render(<ClientsView />);
+    render(<CompaniesView />);
 
     expect(await screen.findByText("Empresa Alfa")).toBeInTheDocument();
-    expect(screen.getByText("1 cliente(s)")).toBeInTheDocument();
+    expect(screen.getByText("1 empresa")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Ver detalhes de Empresa Alfa" }),
-    ).toHaveAttribute("href", "/clientes/client-1");
+    ).toHaveAttribute("href", "/empresas/client-1");
     expect(
-      screen.getByRole("link", { name: "Editar cliente Empresa Alfa" }),
-    ).toHaveAttribute("href", "/clientes/client-1/editar");
+      screen.getByRole("link", { name: "Editar empresa Empresa Alfa" }),
+    ).toHaveAttribute("href", "/empresas/client-1/editar");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Nenhum cliente cadastrado" }),
+      screen.queryByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).not.toBeInTheDocument();
   });
 
@@ -109,21 +109,21 @@ describe("Lista de clientes", () => {
       ]),
     );
 
-    render(<ClientsView />);
+    render(<CompaniesView />);
 
     const row = (await screen.findByText("Empresa Alfa")).closest(
       ".client-row",
     ) as HTMLElement;
     const editLink = within(row).getByRole("link", {
-      name: "Editar cliente Empresa Alfa",
+      name: "Editar empresa Empresa Alfa",
     });
     const deactivateButton = within(row).getByRole("button", {
-      name: "Desativar cliente Empresa Alfa",
+      name: "Desativar empresa Empresa Alfa",
     });
 
     expect(editLink).toHaveAttribute(
       "data-tooltip",
-      "Editar cliente Empresa Alfa",
+      "Editar empresa Empresa Alfa",
     );
     expect(editLink).toHaveClass("row-action");
     expect(editLink.querySelector('[aria-hidden="true"]')).toHaveTextContent(
@@ -132,7 +132,7 @@ describe("Lista de clientes", () => {
 
     expect(deactivateButton).toHaveAttribute(
       "data-tooltip",
-      "Desativar cliente Empresa Alfa",
+      "Desativar empresa Empresa Alfa",
     );
     expect(deactivateButton).toHaveAttribute(
       "class",
@@ -145,28 +145,28 @@ describe("Lista de clientes", () => {
     expect(deactivateButton.closest(".client-row-actions")).not.toBeNull();
   });
 
-  it("exibe o estado vazio quando a API responde sem clientes", async () => {
+  it("exibe o estado vazio quando a API responde sem empresas", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(ok([]));
 
-    render(<ClientsView />);
+    render(<CompaniesView />);
 
     expect(
-      await screen.findByRole("heading", { name: "Nenhum cliente cadastrado" }),
+      await screen.findByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("0 cliente(s)")).toBeInTheDocument();
+    expect(screen.getByText("0 empresas")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("exibe a mensagem de erro e não o vazio quando a requisição falha", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(
-      new Error("Falha ao carregar clientes."),
+      new Error("Falha ao carregar empresas."),
     );
 
-    render(<ClientsView />);
+    render(<CompaniesView />);
 
-    expect(await screen.findByText("Falha ao carregar clientes.")).toBeInTheDocument();
+    expect(await screen.findByText("Falha ao carregar empresas.")).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Nenhum cliente cadastrado" }),
+      screen.queryByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
@@ -176,11 +176,11 @@ describe("Lista de clientes", () => {
       failed({ error: "Não autorizado." }),
     );
 
-    render(<ClientsView />);
+    render(<CompaniesView />);
 
     expect(await screen.findByText("Não autorizado.")).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Nenhum cliente cadastrado" }),
+      screen.queryByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).not.toBeInTheDocument();
   });
 
@@ -190,10 +190,10 @@ describe("Lista de clientes", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(ok([]));
 
-    render(<ClientsView />);
+    render(<CompaniesView />);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/clients");
+    expect(fetchMock).toHaveBeenCalledWith("/api/companies");
   });
 
   it("aplica debounce nas buscas subsequentes", async () => {
@@ -202,11 +202,11 @@ describe("Lista de clientes", () => {
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(ok([]));
 
-    render(<ClientsView />);
+    render(<CompaniesView />);
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    fireEvent.change(screen.getByLabelText("Buscar clientes"), {
+    fireEvent.change(screen.getByLabelText("Buscar empresas"), {
       target: { value: "alfa" },
     });
 
@@ -220,7 +220,7 @@ describe("Lista de clientes", () => {
       vi.advanceTimersByTime(1);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/clients?q=alfa");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?q=alfa");
   });
 
   it("ignora a resposta de uma busca anterior quando uma nova busca já resolveu", async () => {
@@ -242,8 +242,8 @@ describe("Lista de clientes", () => {
           }),
       );
 
-    render(<ClientsView />);
-    fireEvent.change(screen.getByLabelText("Buscar clientes"), {
+    render(<CompaniesView />);
+    fireEvent.change(screen.getByLabelText("Buscar empresas"), {
       target: { value: "beta" },
     });
 
@@ -251,7 +251,7 @@ describe("Lista de clientes", () => {
       vi.advanceTimersByTime(200);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/clients?q=beta");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?q=beta");
 
     resolveSearch(
       ok([
@@ -282,6 +282,6 @@ describe("Lista de clientes", () => {
 
     expect(screen.getByText("Empresa Beta")).toBeInTheDocument();
     expect(screen.queryByText("Empresa Alfa")).not.toBeInTheDocument();
-    expect(screen.getByText("1 cliente(s)")).toBeInTheDocument();
+    expect(screen.getByText("1 empresa")).toBeInTheDocument();
   });
 });

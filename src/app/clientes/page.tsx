@@ -1,5 +1,5 @@
-import ClientsView from "@/components/clients-view";
+import { redirect } from "next/navigation";
 
-export default function ClientsPage() {
-  return <ClientsView />;
+export default function ClientsRedirectPage() {
+  redirect("/empresas");
 }

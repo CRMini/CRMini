@@ -127,42 +127,42 @@ const initial: FormData = {
 function formString(value: unknown): string {
   if (value == null) return "";
   if (typeof value !== "string")
-    throw new Error("A resposta do cliente contém dados inválidos.");
+    throw new Error("A resposta da empresa contém dados inválidos.");
   return value;
 }
 
-function normalizeClient(result: unknown): FormData {
+function normalizeCompany(result: unknown): FormData {
   if (!result || typeof result !== "object" || Array.isArray(result))
-    throw new Error("A resposta do cliente contém dados inválidos.");
+    throw new Error("A resposta da empresa contém dados inválidos.");
 
-  const client = result as Record<string, unknown>;
+  const company = result as Record<string, unknown>;
   if (
-    typeof client.company_name !== "string" ||
-    !Array.isArray(client.contacts)
+    typeof company.company_name !== "string" ||
+    !Array.isArray(company.contacts)
   )
-    throw new Error("A resposta do cliente contém dados inválidos.");
+    throw new Error("A resposta da empresa contém dados inválidos.");
 
   return {
-    company_name: client.company_name,
-    trade_name: formString(client.trade_name),
-    tax_id: formatCnpjForDisplay(formString(client.tax_id)),
-    industry: formString(client.industry),
-    website: formString(client.website),
-    phone: formatPhoneForDisplay(formString(client.phone)),
-    email: formString(client.email),
-    postal_code: formatCepForDisplay(formString(client.postal_code)),
-    street: formString(client.street),
-    street_number: formString(client.street_number),
-    complement: formString(client.complement),
-    city: formString(client.city),
-    state: formString(client.state),
-    country: formString(client.country),
-    notes: formString(client.notes),
-    logo_path: formString(client.logo_path),
-    contacts: client.contacts.length
-      ? client.contacts.map((value) => {
+    company_name: company.company_name,
+    trade_name: formString(company.trade_name),
+    tax_id: formatCnpjForDisplay(formString(company.tax_id)),
+    industry: formString(company.industry),
+    website: formString(company.website),
+    phone: formatPhoneForDisplay(formString(company.phone)),
+    email: formString(company.email),
+    postal_code: formatCepForDisplay(formString(company.postal_code)),
+    street: formString(company.street),
+    street_number: formString(company.street_number),
+    complement: formString(company.complement),
+    city: formString(company.city),
+    state: formString(company.state),
+    country: formString(company.country),
+    notes: formString(company.notes),
+    logo_path: formString(company.logo_path),
+    contacts: company.contacts.length
+      ? company.contacts.map((value) => {
           if (!value || typeof value !== "object" || Array.isArray(value))
-            throw new Error("A resposta do cliente contém dados inválidos.");
+            throw new Error("A resposta da empresa contém dados inválidos.");
 
           const contact = value as Record<string, unknown>;
           if (
@@ -170,7 +170,7 @@ function normalizeClient(result: unknown): FormData {
             typeof contact.full_name !== "string" ||
             typeof contact.is_primary !== "boolean"
           )
-            throw new Error("A resposta do cliente contém dados inválidos.");
+            throw new Error("A resposta da empresa contém dados inválidos.");
 
           return {
             id: contact.id,
@@ -189,12 +189,12 @@ function normalizeClient(result: unknown): FormData {
   };
 }
 
-export default function ClientForm({ id }: { id?: string }) {
+export default function CompanyForm({ id }: { id?: string }) {
   const router = useRouter();
   const [data, setData] = useState<FormData>(initial);
   const [error, setError] = useState("");
-  const [clientLoaded, setClientLoaded] = useState(!id);
-  const [clientLoadError, setClientLoadError] = useState(false);
+  const [clientLoaded, setCompanyLoaded] = useState(!id);
+  const [clientLoadError, setCompanyLoadError] = useState(false);
   const [postalCodeError, setPostalCodeError] = useState("");
   const [siteError, setSiteError] = useState("");
   const [searchingLogo, setSearchingLogo] = useState(false);
@@ -216,32 +216,32 @@ export default function ClientForm({ id }: { id?: string }) {
   }, [profileStatus]);
   useEffect(() => {
     if (id) {
-      setClientLoaded(false);
-      setClientLoadError(false);
+      setCompanyLoaded(false);
+      setCompanyLoadError(false);
       setError("");
-      fetch(`/api/clients/${id}`)
+      fetch(`/api/companies/${id}`)
         .then(async (response) => {
           const result = await response.json();
           if (!response.ok)
             throw new Error(
               typeof result?.error === "string"
                 ? result.error
-                : "Não foi possível carregar o cliente.",
+                : "Não foi possível carregar a empresa.",
             );
-          setData(normalizeClient(result));
-          setClientLoaded(true);
-          setClientLoadError(false);
+          setData(normalizeCompany(result));
+          setCompanyLoaded(true);
+          setCompanyLoadError(false);
         })
         .catch((reason: unknown) => {
-          setClientLoadError(true);
+          setCompanyLoadError(true);
           setError(
             reason instanceof Error
               ? reason.message
-              : "Não foi possível carregar o cliente.",
+              : "Não foi possível carregar a empresa.",
           );
         });
     } else {
-      setClientLoaded(true);
+      setCompanyLoaded(true);
     }
   }, [id]);
 
@@ -449,7 +449,7 @@ export default function ClientForm({ id }: { id?: string }) {
     setSaving(true);
     setError("");
     try {
-      const response = await fetch(id ? `/api/clients/${id}` : "/api/clients", {
+      const response = await fetch(id ? `/api/companies/${id}` : "/api/companies", {
         method: id ? "PUT" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -460,7 +460,7 @@ export default function ClientForm({ id }: { id?: string }) {
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.error || "Não foi possível salvar.");
-      router.push("/clientes");
+      router.push("/empresas");
       router.refresh();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Erro ao salvar.");
@@ -474,15 +474,15 @@ export default function ClientForm({ id }: { id?: string }) {
       <Breadcrumbs
         items={[
           { label: "Meu espaço", href: "/" },
-          { label: "Clientes", href: "/clientes" },
-          ...(id ? [{ label: "Cliente", href: `/clientes/${id}` }] : []),
-          { label: id ? "Editar cliente" : "Novo cliente" },
+          { label: "Empresas", href: "/empresas" },
+          ...(id ? [{ label: "Empresa", href: `/empresas/${id}` }] : []),
+          { label: id ? "Editar empresa" : "Nova empresa" },
         ]}
       />
       <header className="records-header">
         <div>
           <p className="eyebrow">CADASTRO</p>
-          <h1>{id ? "Editar cliente" : "Novo cliente"}</h1>
+          <h1>{id ? "Editar empresa" : "Nova empresa"}</h1>
           <p className="subheading">
             Cadastre os dados da empresa e, se quiser, seus contatos.
           </p>
@@ -493,7 +493,7 @@ export default function ClientForm({ id }: { id?: string }) {
           <div className="form-section-heading">
             <div>
               <h2>Dados da empresa</h2>
-              <p>Informações principais do cliente.</p>
+              <p>Informações principais da empresa.</p>
             </div>
             <div className="company-profile-trigger">
               <button
@@ -861,7 +861,7 @@ export default function ClientForm({ id }: { id?: string }) {
           <div className="form-section-heading">
             <div>
               <h2>Observações</h2>
-              <p>Notas internas sobre este cliente.</p>
+              <p>Notas internas sobre esta empresa.</p>
             </div>
           </div>
           <textarea
@@ -880,11 +880,11 @@ export default function ClientForm({ id }: { id?: string }) {
           </p>
         )}
         <div className="form-actions">
-          <Link className="filter-button" href="/clientes">
+          <Link className="filter-button" href="/empresas">
             Cancelar
           </Link>
           <button className="primary-button" disabled={saving || !clientLoaded}>
-            {saving ? "Salvando..." : "Salvar cliente"}
+            {saving ? "Salvando..." : "Salvar empresa"}
           </button>
         </div>
       </form>

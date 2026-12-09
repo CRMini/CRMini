@@ -80,7 +80,7 @@ npm run dev:postgres
 
 O schema também pode ser aplicado isoladamente com `npm run db:migrate:postgres`.
 
-`npm run db:migrate:postgres` aplica `database/postgresql/init.sql` de forma idempotente e precisa ser executado antes de subir a aplicação. O banco começa vazio: `npm run db:seed` continua sendo exclusivo do SQLite. No desktop, o Electron força `sqlite` e ignora essas variáveis.
+`npm run db:migrate:postgres` aplica as migrations versionadas de `database/postgresql/migrations` em ordem e, em seguida, reaplica `database/postgresql/init.sql` de forma idempotente. Em banco novo, o `init.sql` cria tudo e as migrations entram apenas no registro (`schema_migrations`); em banco existente, só as migrations pendentes rodam, cada uma em transação com `BEGIN`/`COMMIT`/`ROLLBACK`, antes do schema atual. O comando precisa ser executado antes de subir a aplicação. O banco começa vazio: `npm run db:seed` continua sendo exclusivo do SQLite. No desktop, o Electron força `sqlite` e ignora essas variáveis.
 
 Os testes de integração PostgreSQL usam um banco descartável e só rodam quando a variável está definida:
 

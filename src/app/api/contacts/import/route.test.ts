@@ -25,7 +25,7 @@ function rawPostRequest(body: string) {
   });
 }
 
-const validItem = { rowId: 1, clientId: "client-1", fullName: "Ana Souza" };
+const validItem = { rowId: 1, companyId: "client-1", fullName: "Ana Souza" };
 
 describe("POST /api/contacts/import", () => {
   beforeEach(() => {
@@ -45,8 +45,8 @@ describe("POST /api/contacts/import", () => {
       dryRun: false,
       items: [
         validItem,
-        { rowId: 2, clientId: "client-2", fullName: "Bia Souza" },
-        { rowId: 3, clientId: "client-1", fullName: "Ana Souza" },
+        { rowId: 2, companyId: "client-2", fullName: "Bia Souza" },
+        { rowId: 3, companyId: "client-1", fullName: "Ana Souza" },
       ],
     };
     const response = await POST(postRequest(payload));
@@ -64,7 +64,7 @@ describe("POST /api/contacts/import", () => {
     expect(createContactsBatch).toHaveBeenCalledWith([
       {
         rowId: 1,
-        clientId: "client-1",
+        companyId: "client-1",
         fullName: "Ana Souza",
         jobTitle: null,
         email: null,
@@ -72,7 +72,7 @@ describe("POST /api/contacts/import", () => {
       },
       {
         rowId: 2,
-        clientId: "client-2",
+        companyId: "client-2",
         fullName: "Bia Souza",
         jobTitle: null,
         email: null,
@@ -80,7 +80,7 @@ describe("POST /api/contacts/import", () => {
       },
       {
         rowId: 3,
-        clientId: "client-1",
+        companyId: "client-1",
         fullName: "Ana Souza",
         jobTitle: null,
         email: null,
@@ -100,8 +100,8 @@ describe("POST /api/contacts/import", () => {
       postRequest({
         dryRun: true,
         items: [
-          { rowId: 1, clientId: "client-1", fullName: "Ana", jobTitle: "PM" },
-          { rowId: 2, clientId: "client-1", fullName: "Ana", email: null, linkedinUrl: "https://www.linkedin.com/in/ana" },
+          { rowId: 1, companyId: "client-1", fullName: "Ana", jobTitle: "PM" },
+          { rowId: 2, companyId: "client-1", fullName: "Ana", email: null, linkedinUrl: "https://www.linkedin.com/in/ana" },
         ],
       }),
     );
@@ -128,8 +128,8 @@ describe("POST /api/contacts/import", () => {
     const response = await POST(
       postRequest({
         items: [
-          { rowId: 1, clientId: "client-1", fullName: "" },
-          { rowId: 2, clientId: "client-1", fullName: "Ana" },
+          { rowId: 1, companyId: "client-1", fullName: "" },
+          { rowId: 2, companyId: "client-1", fullName: "Ana" },
         ],
       }),
     );
@@ -174,7 +174,7 @@ describe("POST /api/contacts/import", () => {
   it("rejeita mais de 1000 itens", async () => {
     const items = Array.from({ length: 1001 }, (_, i) => ({
       rowId: i + 1,
-      clientId: "client-1",
+      companyId: "client-1",
       fullName: `Nome ${i}`,
     }));
     const response = await POST(postRequest({ items }));
@@ -185,7 +185,7 @@ describe("POST /api/contacts/import", () => {
 
   it("rejeita rowId inválido", async () => {
     const response = await POST(
-      postRequest({ items: [{ rowId: "1", clientId: "client-1", fullName: "Ana" }] }),
+      postRequest({ items: [{ rowId: "1", companyId: "client-1", fullName: "Ana" }] }),
     );
 
     expect(response.status).toBe(400);
@@ -195,18 +195,40 @@ describe("POST /api/contacts/import", () => {
     expect(createContactsBatch).not.toHaveBeenCalled();
   });
 
-  it("rejeita clientId vazio", async () => {
+  it("rejeita companyId vazio", async () => {
     const response = await POST(
-      postRequest({ items: [{ rowId: 1, clientId: "  ", fullName: "Ana" }] }),
+      postRequest({ items: [{ rowId: 1, companyId: "  ", fullName: "Ana" }] }),
     );
 
     expect(response.status).toBe(400);
     expect(createContactsBatch).not.toHaveBeenCalled();
   });
 
+  it("rejeita companyId e clientId conflitantes no mesmo item", async () => {
+    const response = await POST(
+      postRequest({
+        items: [
+          {
+            rowId: 1,
+            companyId: "client-1",
+            clientId: "company-2",
+            fullName: "Ana",
+          },
+        ],
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "O campo clientId deve ser uma string não vazia.",
+    });
+    expect(createContactsBatch).not.toHaveBeenCalled();
+    expect(planContactImport).not.toHaveBeenCalled();
+  });
+
   it("rejeita fullName que não é string", async () => {
     const response = await POST(
-      postRequest({ items: [{ rowId: 1, clientId: "client-1", fullName: 42 }] }),
+      postRequest({ items: [{ rowId: 1, companyId: "client-1", fullName: 42 }] }),
     );
 
     expect(response.status).toBe(400);
@@ -219,7 +241,7 @@ describe("POST /api/contacts/import", () => {
   it("rejeita campo opcional com tipo inválido", async () => {
     const response = await POST(
       postRequest({
-        items: [{ rowId: 1, clientId: "client-1", fullName: "Ana", email: 123 }],
+        items: [{ rowId: 1, companyId: "client-1", fullName: "Ana", email: 123 }],
       }),
     );
 
@@ -288,7 +310,7 @@ describe("POST /api/contacts/import", () => {
         items: [
           {
             ...validItem,
-            clientId: "  client-1  ",
+            companyId: "  client-1  ",
             jobTitle: "  PM  ",
             email: "  ana@example.com  ",
             linkedinUrl:
@@ -302,7 +324,7 @@ describe("POST /api/contacts/import", () => {
     expect(createContactsBatch).toHaveBeenCalledWith([
       {
         rowId: 1,
-        clientId: "client-1",
+        companyId: "client-1",
         fullName: "Ana Souza",
         jobTitle: "PM",
         email: "ana@example.com",

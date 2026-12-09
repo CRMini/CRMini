@@ -8,26 +8,26 @@ const { poolQuery, txQuery } = vi.hoisted(() => ({
 vi.mock("./connection", () => ({
   getPostgresPool: () => ({ query: poolQuery }),
   withPostgresTransaction: (
-    callback: (client: { query: typeof txQuery }) => Promise<unknown>,
+    callback: (company: { query: typeof txQuery }) => Promise<unknown>,
   ) => callback({ query: txQuery }),
 }));
 
 import {
-  createClient,
-  deactivateClient,
-  getClient,
-  listClientOptions,
-  listClients,
-  updateClient,
-} from "./clients";
+  createCompany,
+  deactivateCompany,
+  getCompany,
+  listCompanyOptions,
+  listCompanies,
+  updateCompany,
+} from "./companies";
 
 beforeEach(() => {
   poolQuery.mockReset();
   txQuery.mockReset();
 });
 
-describe("clients (PostgreSQL) sem banco real", () => {
-  describe("listClients", () => {
+describe("companies (PostgreSQL) sem banco real", () => {
+  describe("listCompanies", () => {
     it("mapeia contatos nulos para [] e converte booleanos", async () => {
       poolQuery.mockResolvedValue({
         rows: [
@@ -43,7 +43,7 @@ describe("clients (PostgreSQL) sem banco real", () => {
         ],
       });
 
-      const result = await listClients(null);
+      const result = await listCompanies(null);
 
       expect(result[0].contacts).toEqual([]);
       expect(result[0].is_active).toBe(true);
@@ -56,13 +56,13 @@ describe("clients (PostgreSQL) sem banco real", () => {
     it("repassa a busca para a consulta", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
 
-      await listClients("acme");
+      await listCompanies("acme");
 
       expect(poolQuery.mock.calls[0][1]).toEqual(["acme"]);
     });
   });
 
-  describe("listClientOptions", () => {
+  describe("listCompanyOptions", () => {
     it("filtra inativos por padrão", async () => {
       poolQuery.mockResolvedValue({
         rows: [
@@ -70,7 +70,7 @@ describe("clients (PostgreSQL) sem banco real", () => {
         ],
       });
 
-      const result = await listClientOptions();
+      const result = await listCompanyOptions();
 
       expect(poolQuery.mock.calls[0][0]).toContain("WHERE is_active = 1");
       expect(result[0].is_active).toBe(true);
@@ -83,24 +83,24 @@ describe("clients (PostgreSQL) sem banco real", () => {
         ],
       });
 
-      const result = await listClientOptions(true);
+      const result = await listCompanyOptions(true);
 
       expect(poolQuery.mock.calls[0][0]).not.toContain("WHERE");
       expect(result[0].is_active).toBe(false);
     });
   });
 
-  describe("createClient", () => {
+  describe("createCompany", () => {
     it("cria cliente sem contatos usando o país padrão", async () => {
       txQuery.mockResolvedValueOnce({
         rows: [{ id: "c1", company_name: "Acme", is_active: 1 }],
       });
 
-      const result = await createClient({ company_name: "  Acme  " });
+      const result = await createCompany({ company_name: "  Acme  " });
 
       expect(result.is_active).toBe(true);
       const [sql, params] = txQuery.mock.calls[0];
-      expect(sql).toContain("INSERT INTO clients");
+      expect(sql).toContain("INSERT INTO companies");
       expect(params[1]).toBe("Acme");
       expect(params[14]).toBe("Brasil");
       expect(txQuery).toHaveBeenCalledTimes(1);
@@ -112,7 +112,7 @@ describe("clients (PostgreSQL) sem banco real", () => {
       });
       txQuery.mockResolvedValue({ rows: [] });
 
-      const result = await createClient({
+      const result = await createCompany({
         company_name: "Acme",
         trade_name: "Acme Inc.",
         tax_id: "00.000.000/0000-00",
@@ -162,37 +162,37 @@ describe("clients (PostgreSQL) sem banco real", () => {
     });
   });
 
-  describe("getClient", () => {
+  describe("getCompany", () => {
     it("retorna cliente encontrado", async () => {
       poolQuery.mockResolvedValue({
         rows: [{ id: "c1", is_active: 1, contacts: [] }],
       });
 
-      const result = await getClient("c1");
+      const result = await getCompany("c1");
 
       expect(result.found).toBe(true);
-      expect(result.client!.is_active).toBe(true);
+      expect(result.company!.is_active).toBe(true);
     });
 
     it("retorna ausente para cliente inexistente", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
 
-      const result = await getClient("missing");
+      const result = await getCompany("missing");
 
       expect(result.found).toBe(false);
-      expect(result.client).toBeUndefined();
+      expect(result.company).toBeUndefined();
     });
   });
 
-  describe("updateClient", () => {
+  describe("updateCompany", () => {
     it("retorna null para cliente inexistente", async () => {
       txQuery.mockResolvedValueOnce({ rows: [] });
       txQuery.mockResolvedValueOnce({ rows: [] });
 
-      const result = await updateClient("missing", { company_name: "Acme" });
+      const result = await updateCompany("missing", { company_name: "Acme" });
 
       expect(result).toBeNull();
-      expect(txQuery.mock.calls[1][0]).toContain("UPDATE clients SET");
+      expect(txQuery.mock.calls[1][0]).toContain("UPDATE companies SET");
     });
 
     it("lança erro para contato de outro cliente", async () => {
@@ -201,11 +201,11 @@ describe("clients (PostgreSQL) sem banco real", () => {
       });
 
       await expect(
-        updateClient("c1", {
+        updateCompany("c1", {
           company_name: "Acme",
           contacts: [{ id: "outro", full_name: "Outro" }],
         }),
-      ).rejects.toThrow("Contato não pertence ao cliente informado.");
+      ).rejects.toThrow("Contato não pertence à empresa informada.");
     });
 
     it("atualiza cliente com contato novo, existente e removido", async () => {
@@ -222,7 +222,7 @@ describe("clients (PostgreSQL) sem banco real", () => {
         })
         .mockResolvedValue({ rows: [] });
 
-      const result = await updateClient("c1", {
+      const result = await updateCompany("c1", {
         company_name: "Atualizada",
         trade_name: "Novo Nome",
         tax_id: "00.000.000/0000-00",
@@ -260,7 +260,7 @@ describe("clients (PostgreSQL) sem banco real", () => {
       expect(calls[0]).toContain(
         "SELECT id, full_name, is_active FROM contacts",
       );
-      expect(calls[1]).toContain("UPDATE clients SET");
+      expect(calls[1]).toContain("UPDATE companies SET");
       expect(calls[2]).toContain("UPDATE contacts SET");
       expect(calls[3]).toContain("INSERT INTO contacts");
       expect(calls[4]).toContain("UPDATE contacts SET is_active = 0");
@@ -276,7 +276,7 @@ describe("clients (PostgreSQL) sem banco real", () => {
         })
         .mockResolvedValue({ rows: [] });
 
-      await updateClient("c1", {
+      await updateCompany("c1", {
         company_name: "Acme",
         contacts: [{ id: "p1", full_name: "Ana", is_primary: true }],
       });
@@ -293,11 +293,11 @@ describe("clients (PostgreSQL) sem banco real", () => {
     });
   });
 
-  describe("deactivateClient", () => {
+  describe("deactivateCompany", () => {
     it("sinaliza cliente encontrado", async () => {
       poolQuery.mockResolvedValue({ rows: [{ id: "c1" }] });
 
-      const result = await deactivateClient("c1");
+      const result = await deactivateCompany("c1");
 
       expect(result.found).toBe(true);
       expect(result.row).toEqual({ id: "c1" });
@@ -306,7 +306,7 @@ describe("clients (PostgreSQL) sem banco real", () => {
     it("sinaliza cliente ausente", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
 
-      const result = await deactivateClient("missing");
+      const result = await deactivateCompany("missing");
 
       expect(result.found).toBe(false);
       expect(result.row).toBeUndefined();

@@ -14,7 +14,7 @@ import type { RecentOpportunity } from "@/lib/recent-opportunities";
  */
 
 export type EventListFilters = {
-  clientId?: string | null;
+  companyId?: string | null;
   opportunityId?: string | null;
   type?: string | null;
   limit?: number | null;
@@ -22,7 +22,7 @@ export type EventListFilters = {
 
 export type ContactImportInput = {
   rowId: number;
-  clientId: string;
+  companyId: string;
   fullName: string;
   jobTitle?: string | null;
   email?: string | null;
@@ -34,7 +34,7 @@ export type ContactImportStatus =
   | "would_import"
   | "duplicate"
   | "duplicate_in_batch"
-  | "invalid_client"
+  | "invalid_company"
   | "invalid_name";
 
 export type ContactImportOutcome = {
@@ -44,9 +44,9 @@ export type ContactImportOutcome = {
   existingContactId?: string;
 };
 
-export interface ClientsRepository {
-  listClients(search: string | null): Promise<Record<string, any>[]>;
-  listClientOptions(includeInactive?: boolean): Promise<
+export interface CompaniesRepository {
+  listCompanies(search: string | null): Promise<Record<string, any>[]>;
+  listCompanyOptions(includeInactive?: boolean): Promise<
     Array<{
       id: string;
       company_name: string;
@@ -54,15 +54,15 @@ export interface ClientsRepository {
       is_active: boolean;
     }>
   >;
-  createClient(body: Record<string, any>): Promise<Record<string, any>>;
-  getClient(
+  createCompany(body: Record<string, any>): Promise<Record<string, any>>;
+  getCompany(
     id: string,
-  ): Promise<{ client: Record<string, any> | undefined; found: boolean }>;
-  updateClient(
+  ): Promise<{ company: Record<string, any> | undefined; found: boolean }>;
+  updateCompany(
     id: string,
     body: Record<string, any>,
   ): Promise<Record<string, any> | null>;
-  deactivateClient(id: string): Promise<{ found: boolean; row: unknown }>;
+  deactivateCompany(id: string): Promise<{ found: boolean; row: unknown }>;
 }
 
 export interface ContactsRepository {
@@ -90,7 +90,7 @@ export interface ContactsRepository {
 export interface OpportunitiesRepository {
   listOpportunities(
     query: string | null,
-    clientId: string | null,
+    companyId: string | null,
     status: string | null,
   ): Promise<Record<string, any>[]>;
   createOpportunity(
@@ -137,7 +137,7 @@ export interface EventsRepository {
 }
 
 export type LeadConversionResult = {
-  client_id: string;
+  company_id: string;
   contact_id: string;
   opportunity_id: string;
 };

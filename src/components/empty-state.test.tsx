@@ -9,7 +9,7 @@ describe("EmptyState", () => {
     render(
       <EmptyState
         icon="◎"
-        title="Nenhum cliente cadastrado"
+        title="Nenhuma empresa cadastrada"
         description="Comece adicionando uma empresa."
         action={<button type="button">Cadastrar</button>}
       />,
@@ -17,7 +17,7 @@ describe("EmptyState", () => {
 
     expect(screen.getByText("◎")).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Nenhum cliente cadastrado" }),
+      screen.getByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText("Comece adicionando uma empresa."),

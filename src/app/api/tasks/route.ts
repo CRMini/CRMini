@@ -3,6 +3,10 @@ import { readJsonObject } from "@/lib/api-json";
 import { createTask, listTasks } from "@/lib/repositories/tasks";
 import { saoPauloDayRange } from "@/lib/task-date";
 import { validateTask } from "@/lib/task-validation";
+import {
+  hasAmbiguousClientFields,
+  toCompanyFields,
+} from "@/lib/repositories/client-compat";
 
 export const runtime = "nodejs";
 
@@ -15,7 +19,9 @@ export async function GET(request: NextRequest) {
     if (status && !["Aberto", "Concluído"].includes(status))
       return NextResponse.json({ error: "Status inválido." }, { status: 400 });
     return NextResponse.json(
-      await listTasks(range?.start ?? null, range?.end ?? null, status),
+      toCompanyFields(
+        await listTasks(range?.start ?? null, range?.end ?? null, status),
+      ),
     );
   } catch {
     return NextResponse.json(
@@ -31,17 +37,22 @@ export async function POST(request: NextRequest) {
     shapeError: "Dados inválidos.",
   });
   if (!parsed.ok) return parsed.response;
-  const body = parsed.body;
+  if (hasAmbiguousClientFields(parsed.body))
+    return NextResponse.json(
+      { error: "Informe empresa e contato." },
+      { status: 400 },
+    );
+  const body = toCompanyFields(parsed.body);
   const error = validateTask(body);
   if (error) return NextResponse.json({ error }, { status: 400 });
   try {
     const created = await createTask(body);
     if (!created)
       return NextResponse.json(
-        { error: "Cliente ativo ou contato válido não encontrado." },
+        { error: "Empresa ativa ou contato válido não encontrado." },
         { status: 400 },
       );
-    return NextResponse.json(created, { status: 201 });
+    return NextResponse.json(toCompanyFields(created), { status: 201 });
   } catch {
     return NextResponse.json(
       { error: "Não foi possível cadastrar a tarefa." },

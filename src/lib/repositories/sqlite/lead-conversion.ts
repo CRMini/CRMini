@@ -10,7 +10,7 @@ import type { LeadConversionResult } from "../contracts";
 function opportunityValues(
   lead: Record<string, any>,
   body: Record<string, unknown>,
-  clientId: string,
+  companyId: string,
   contactId: string,
 ) {
   const pick = (key: string, fallback: unknown = null): unknown => {
@@ -25,7 +25,7 @@ function opportunityValues(
 
   return {
     name: String(body.name).trim(),
-    client_id: clientId,
+    company_id: companyId,
     contact_id: contactId,
     technology: pick("technology"),
     value: decimal(pick("value")),
@@ -90,9 +90,9 @@ export async function convertLead(
       ? nameOf("countries", lead.country_id)
       : nameOf("countries", lead.contact_country_id);
 
-    const clientId = randomUUID();
+    const companyId = randomUUID();
     db.prepare(
-      `INSERT INTO clients (id, company_name, trade_name, tax_id, industry,
+      `INSERT INTO companies (id, company_name, trade_name, tax_id, industry,
          segment, revenue_band, employee_band, website, postal_code, street,
          street_number, complement, neighborhood, lead_source, city, state,
          country, notes)
@@ -101,7 +101,7 @@ export async function convertLead(
          @street_number, @complement, @neighborhood, @lead_source, @city,
          @state, @country, @notes)`,
     ).run({
-      id: clientId,
+      id: companyId,
       company_name: lead.company_name,
       trade_name: lead.trade_name,
       tax_id: lead.tax_id,
@@ -128,15 +128,15 @@ export async function convertLead(
       .join(" ")
       .trim();
     db.prepare(
-      `INSERT INTO contacts (id, client_id, full_name, job_title, email, phone,
+      `INSERT INTO contacts (id, company_id, full_name, job_title, email, phone,
          mobile, street, street_number, complement, neighborhood, city, state,
          postal_code, country, is_primary)
-       VALUES (@id, @client_id, @full_name, @job_title, @email, @phone,
+       VALUES (@id, @company_id, @full_name, @job_title, @email, @phone,
          @mobile, @street, @street_number, @complement, @neighborhood, @city,
          @state, @postal_code, @country, 1)`,
     ).run({
       id: contactId,
-      client_id: clientId,
+      company_id: companyId,
       full_name: fullName,
       job_title: nameOf("job_titles", lead.contact_job_title_id),
       email: lead.contact_email,
@@ -152,14 +152,14 @@ export async function convertLead(
       country: contactCountry,
     });
 
-    const values = opportunityValues(lead, opportunity, clientId, contactId);
+    const values = opportunityValues(lead, opportunity, companyId, contactId);
     const opportunityId = randomUUID();
     db.prepare(
-      `INSERT INTO opportunities (id, name, client_id, contact_id, technology,
+      `INSERT INTO opportunities (id, name, company_id, contact_id, technology,
          value, currency, service_type, resources, budget, budget_currency,
          notes, customer_need, offered_solution, project_hours, opened_at,
          expected_close_at, status, loss_reason)
-       VALUES (@id, @name, @client_id, @contact_id, @technology, @value,
+       VALUES (@id, @name, @company_id, @contact_id, @technology, @value,
          @currency, @service_type, @resources, @budget, @budget_currency,
          @notes, @customer_need, @offered_solution, @project_hours, @opened_at,
          @expected_close_at, @status, @loss_reason)`,
@@ -178,7 +178,7 @@ export async function convertLead(
     if (promoted.changes === 0) throw new Error("LEAD_NOT_CONVERTIBLE");
 
     return {
-      client_id: clientId,
+      company_id: companyId,
       contact_id: contactId,
       opportunity_id: opportunityId,
     };

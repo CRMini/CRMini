@@ -5,7 +5,7 @@ vi.hoisted(() => {
 });
 
 import { getDb } from "@/lib/db";
-import { createClient, deactivateClient } from "./clients";
+import { createCompany, deactivateCompany } from "./companies";
 import {
   changeOpportunityStatus,
   createOpportunity,
@@ -16,42 +16,42 @@ import {
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
-let clientId: string;
+let companyId: string;
 let contactId: string;
 let otherClientId: string;
 let otherContactId: string;
 
 beforeEach(async () => {
   cleanTables();
-  const client = await createClient({
+  const client = await createCompany({
     company_name: "Empresa Base Ltda.",
     contacts: [{ full_name: "Contato Base", is_primary: true }],
   });
-  clientId = client.id;
-  const other = await createClient({
+  companyId = client.id;
+  const other = await createCompany({
     company_name: "Outra Empresa S.A.",
     contacts: [{ full_name: "Outro Contato" }],
   });
   otherClientId = other.id;
   contactId = (
     getDb()
-      .prepare("SELECT id FROM contacts WHERE client_id = ?")
-      .get(clientId) as { id: string }
+      .prepare("SELECT id FROM contacts WHERE company_id = ?")
+      .get(companyId) as { id: string }
   ).id;
   otherContactId = (
     getDb()
-      .prepare("SELECT id FROM contacts WHERE client_id = ?")
+      .prepare("SELECT id FROM contacts WHERE company_id = ?")
       .get(otherClientId) as { id: string }
   ).id;
 });
 
 const baseOpportunity = () => ({
   name: "Projeto de Integração",
-  client_id: clientId,
+  company_id: companyId,
   contact_id: contactId,
   value: "48000.50",
   budget: 55000,
@@ -90,7 +90,7 @@ describe("createOpportunity", () => {
   });
 
   it("retorna null quando o cliente está desativado", async () => {
-    await deactivateClient(clientId);
+    await deactivateCompany(companyId);
     expect(await createOpportunity(baseOpportunity())).toBeNull();
   });
 
@@ -156,7 +156,7 @@ describe("updateOpportunity", () => {
 
     const updated = (await updateOpportunity(created.id as string, {
       name: "Projeto Renomeado",
-      client_id: clientId,
+      company_id: companyId,
       contact_id: contactId,
       status: "Proposta",
       expected_close_at: "",
@@ -176,7 +176,7 @@ describe("updateOpportunity", () => {
 
     const updated = await updateOpportunity(created.id as string, {
       name: "Tentativa",
-      client_id: otherClientId,
+      company_id: otherClientId,
       contact_id: contactId,
     });
     expect(updated).toBeNull();
@@ -209,19 +209,19 @@ describe("getOpportunity", () => {
 
 describe("listOpportunities", () => {
   it("busca texto ignorando acentos e caixa", async () => {
-    await createClient({
+    await createCompany({
       company_name: "São Paulo Ltda.",
       contacts: [{ full_name: "José Silva" }],
     }).then(async (client) => {
       const id = (
         getDb()
-          .prepare("SELECT id FROM contacts WHERE client_id = ?")
+          .prepare("SELECT id FROM contacts WHERE company_id = ?")
           .get(client.id) as { id: string }
       ).id;
       await createOpportunity({
         ...baseOpportunity(),
         name: "Projeto São Paulo",
-        client_id: client.id,
+        company_id: client.id,
         contact_id: id,
       });
     });
@@ -234,7 +234,7 @@ describe("listOpportunities", () => {
     await createOpportunity({
       ...baseOpportunity(),
       name: "E-commerce Novo",
-      client_id: otherClientId,
+      company_id: otherClientId,
       contact_id: otherContactId,
       status: "Proposta",
     });
@@ -253,7 +253,7 @@ describe("listOpportunities", () => {
 
     const byClient = (await listOpportunities(
       null,
-      clientId,
+      companyId,
       null,
     )) as unknown[];
     expect(byClient).toHaveLength(1);
@@ -272,7 +272,7 @@ describe("integridade referencial", () => {
     await createOpportunity(baseOpportunity());
 
     expect(() =>
-      getDb().prepare("DELETE FROM clients WHERE id = ?").run(clientId),
+      getDb().prepare("DELETE FROM companies WHERE id = ?").run(companyId),
     ).toThrow(/FOREIGN KEY/);
   });
 });

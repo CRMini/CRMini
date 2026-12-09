@@ -6,6 +6,10 @@ import {
   getEvent,
   updateEvent,
 } from "@/lib/repositories/events";
+import {
+  hasAmbiguousClientFields,
+  toCompanyFields,
+} from "@/lib/repositories/client-compat";
 
 export const runtime = "nodejs";
 
@@ -36,18 +40,23 @@ export async function PATCH(
   });
   if (!parsed.ok) return parsed.response;
 
-  const body = parsed.body;
+  if (hasAmbiguousClientFields(parsed.body))
+    return NextResponse.json(
+      { error: "A empresa do evento não pode ser alterada." },
+      { status: 400 },
+    );
 
   try {
     const current = await getEvent(id);
     if (!current || !current.is_active) return notFound();
+    const body = toCompanyFields(parsed.body);
 
     if (
-      body.client_id != null &&
-      String(body.client_id) !== String(current.client_id)
+      body.company_id != null &&
+      String(body.company_id) !== String(current.company_id)
     ) {
       return NextResponse.json(
-        { error: "O cliente do evento não pode ser alterado." },
+        { error: "A empresa do evento não pode ser alterada." },
         { status: 400 },
       );
     }
@@ -86,11 +95,11 @@ export async function PATCH(
     const updated = await updateEvent(id, merged);
     if (!updated) {
       return NextResponse.json(
-        { error: "Cliente, oportunidade ou contato válido não encontrado." },
+        { error: "Empresa, oportunidade ou contato válido não encontrado." },
         { status: 400 },
       );
     }
-    return NextResponse.json(updated);
+    return NextResponse.json(toCompanyFields(updated));
   } catch {
     return NextResponse.json(
       { error: "Não foi possível atualizar o evento." },

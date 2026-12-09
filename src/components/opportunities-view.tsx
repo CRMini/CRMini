@@ -9,7 +9,7 @@ import { formatBrazilDate, getBrazilDateString } from "@/lib/brazil-date";
 import { matchesSearch } from "@/lib/search-match";
 import { toProjectHours } from "@/lib/project-time";
 
-type Client = {
+type Company = {
   id: string;
   company_name: string;
   is_active: boolean;
@@ -17,7 +17,7 @@ type Client = {
 };
 type Opportunity = {
   id: string;
-  client_id: string;
+  company_id: string;
   contact_id: string;
   name: string;
   company_name: string;
@@ -56,7 +56,7 @@ export default function OpportunitiesView({
   id?: string;
 }) {
   const router = useRouter();
-  const [clients, setClients] = useState<Client[]>([]),
+  const [companies, setCompanies] = useState<Company[]>([]),
     [items, setItems] = useState<Opportunity[]>([]),
     [record, setRecord] = useState<Opportunity | null>(null),
     [loading, setLoading] = useState(mode === "list"),
@@ -65,11 +65,11 @@ export default function OpportunitiesView({
     [durationUnit, setDurationUnit] = useState<
       "hours" | "days" | "weeks" | "months"
     >("hours"),
-    [clientId, setClientId] = useState(""),
+    [clientId, setCompanyId] = useState(""),
     [contactId, setContactId] = useState(""),
     [status, setStatus] = useState(statuses[0]),
     [search, setSearch] = useState(""),
-    [filterClient, setFilterClient] = useState(""),
+    [filterCompany, setFilterCompany] = useState(""),
     [filterStatus, setFilterStatus] = useState(""),
     [openedAt, setOpenedAt] = useState("");
   async function refresh() {
@@ -84,9 +84,9 @@ export default function OpportunitiesView({
   useEffect(() => {
     setOpenedAt(getBrazilDateString());
     const requests: Promise<unknown>[] = [
-      fetch("/api/clients")
+      fetch("/api/companies")
         .then((r) => r.json())
-        .then(setClients),
+        .then(setCompanies),
     ];
     if (mode === "list") requests.push(refresh());
     Promise.all(requests).catch((e: Error) => setError(e.message));
@@ -108,7 +108,7 @@ export default function OpportunitiesView({
           );
         if (!active) return;
         setRecord(data);
-        setClientId(data.client_id || "");
+        setCompanyId(data.company_id || "");
         setContactId(data.contact_id || "");
         setStatus(data.status || statuses[0]);
         setOpenedAt(String(data.opened_at || "").slice(0, 10));
@@ -124,10 +124,10 @@ export default function OpportunitiesView({
       active = false;
     };
   }, [mode, id]);
-  const client = clients.find((c) => c.id === clientId);
-  const contactOptions = client?.contacts ?? [];
-  const missingClient = Boolean(
-    record && !clients.some((c) => c.id === record.client_id),
+  const company = companies.find((c) => c.id === clientId);
+  const contactOptions = company?.contacts ?? [];
+  const missingCompany = Boolean(
+    record && !companies.some((c) => c.id === record.company_id),
   );
   const missingContact = Boolean(
     record?.contact_id &&
@@ -139,7 +139,7 @@ export default function OpportunitiesView({
         `${item.name} ${item.company_name} ${item.contact_name}`,
         search,
       ) &&
-      (!filterClient || filterClient === item.client_id) &&
+      (!filterCompany || filterCompany === item.company_id) &&
       (!filterStatus || item.status === filterStatus),
   );
   async function changeStatus(item: Opportunity, next: string) {
@@ -180,7 +180,7 @@ export default function OpportunitiesView({
     if (!data.opened_at) data.opened_at = getBrazilDateString();
     if (data.status !== "Perdida") data.loss_reason = "";
     const editing = mode === "edit";
-    if (editing) data.client_id = record?.client_id || clientId;
+    if (editing) data.company_id = record?.company_id || clientId;
     try {
       const response = await fetch(
         editing ? `/api/opportunities/${id}` : "/api/opportunities",
@@ -232,7 +232,7 @@ export default function OpportunitiesView({
           <p className="subheading">
             {mode === "edit"
               ? "Atualize os dados do negócio."
-              : "Acompanhe propostas e negócios vinculados aos clientes."}
+              : "Acompanhe propostas e negócios vinculados às empresas."}
           </p>
         </div>
         {mode === "form" || mode === "edit" ? (
@@ -281,24 +281,24 @@ export default function OpportunitiesView({
                 />
               </label>
               <label className="form-field">
-                Cliente *
+                Empresa *
                 <select
-                  name="client_id"
+                  name="company_id"
                   required
                   value={clientId}
                   disabled={mode === "edit"}
                   onChange={(e) => {
-                    setClientId(e.target.value);
+                    setCompanyId(e.target.value);
                     setContactId("");
                   }}
                 >
                   <option value="">Selecione</option>
-                  {missingClient && record && (
-                    <option value={record.client_id}>
+                  {missingCompany && record && (
+                    <option value={record.company_id}>
                       {record.company_name} (inativo)
                     </option>
                   )}
-                  {clients
+                  {companies
                     .filter((c) => c.is_active !== false)
                     .map((c) => (
                       <option key={c.id} value={c.id}>
@@ -307,7 +307,7 @@ export default function OpportunitiesView({
                     ))}
                 </select>
                 {mode === "edit" && (
-                  <small>O cliente não pode ser alterado.</small>
+                  <small>A empresa não pode ser alterada.</small>
                 )}
               </label>
               <label className="form-field">
@@ -376,7 +376,7 @@ export default function OpportunitiesView({
                 />
               </label>
               <label className="form-field">
-                Budget do cliente
+                Orçamento da empresa
                 <input
                   name="budget"
                   type="number"
@@ -468,7 +468,7 @@ export default function OpportunitiesView({
                 </label>
               )}
               <label className="form-field">
-                Necessidade do cliente
+                Necessidade da empresa
                 <textarea
                   name="customer_need"
                   defaultValue={record?.customer_need ?? ""}
@@ -507,19 +507,19 @@ export default function OpportunitiesView({
           <div className="contact-filters opportunity-filters">
             <input
               aria-label="Buscar oportunidades"
-              placeholder="Buscar por oportunidade, cliente ou contato..."
+              placeholder="Buscar por oportunidade, empresa ou contato..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
             <label>
-              <span>Cliente</span>
+              <span>Empresa</span>
               <select
-                aria-label="Filtrar por cliente"
-                value={filterClient}
-                onChange={(e) => setFilterClient(e.target.value)}
+                aria-label="Filtrar por empresa"
+                value={filterCompany}
+                onChange={(e) => setFilterCompany(e.target.value)}
               >
                 <option value="">Todos</option>
-                {clients.map((c) => (
+                {companies.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.company_name}
                   </option>
@@ -569,7 +569,7 @@ export default function OpportunitiesView({
                 <span role="columnheader">Oportunidade</span>
                 <span role="columnheader">Tipo do serviço</span>
                 <span role="columnheader">Tecnologia</span>
-                <span role="columnheader">Cliente</span>
+                <span role="columnheader">Empresa</span>
                 <span role="columnheader">Contato</span>
                 <span role="columnheader">Status</span>
                 <span role="columnheader">Valor</span>
@@ -603,7 +603,7 @@ export default function OpportunitiesView({
                   <span role="cell" data-label="Tecnologia">
                     {o.technology || "—"}
                   </span>
-                  <span role="cell" data-label="Cliente">
+                  <span role="cell" data-label="Empresa">
                     {o.company_name}
                   </span>
                   <span role="cell" data-label="Contato">

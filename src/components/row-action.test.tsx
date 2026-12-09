@@ -33,20 +33,20 @@ describe("RowActionLink", () => {
   it("renderiza pictograma oculto, rótulo acessível e tooltip iguais", () => {
     render(
       <RowActionLink
-        href="/clientes/client-1/editar"
+        href="/empresas/client-1/editar"
         icon="✎"
-        label="Editar cliente Empresa Alfa"
+        label="Editar empresa Empresa Alfa"
       />,
     );
 
     const link = screen.getByRole("link", {
-      name: "Editar cliente Empresa Alfa",
+      name: "Editar empresa Empresa Alfa",
     });
 
-    expect(link).toHaveAttribute("href", "/clientes/client-1/editar");
+    expect(link).toHaveAttribute("href", "/empresas/client-1/editar");
     expect(link).toHaveClass("row-action");
     expect(link).not.toHaveClass("row-action--danger");
-    expect(link).toHaveAttribute("data-tooltip", "Editar cliente Empresa Alfa");
+    expect(link).toHaveAttribute("data-tooltip", "Editar empresa Empresa Alfa");
     expect(link).toHaveTextContent("✎");
 
     const icon = pictogram(link);
@@ -57,21 +57,21 @@ describe("RowActionLink", () => {
   it("usa a variação de perigo quando tone é danger", () => {
     render(
       <RowActionLink
-        href="/clientes/client-1/desativar"
+        href="/empresas/client-1/desativar"
         icon="⊘"
-        label="Desativar cliente Empresa Alfa"
+        label="Desativar empresa Empresa Alfa"
         tone="danger"
       />,
     );
 
     const link = screen.getByRole("link", {
-      name: "Desativar cliente Empresa Alfa",
+      name: "Desativar empresa Empresa Alfa",
     });
 
     expect(link).toHaveAttribute("class", "row-action row-action--danger");
     expect(link).toHaveAttribute(
       "data-tooltip",
-      "Desativar cliente Empresa Alfa",
+      "Desativar empresa Empresa Alfa",
     );
     expect(pictogram(link)).toHaveTextContent("⊘");
   });

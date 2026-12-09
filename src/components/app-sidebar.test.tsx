@@ -71,9 +71,9 @@ describe("Menu lateral", () => {
       "href",
       "/",
     );
-    expect(screen.getByRole("link", { name: "Clientes" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Empresas" })).toHaveAttribute(
       "href",
-      "/clientes",
+      "/empresas",
     );
     expect(screen.getByRole("link", { name: "Leads" })).toHaveAttribute(
       "href",
@@ -104,7 +104,7 @@ describe("Menu lateral", () => {
     expect(
       screen.getByRole("link", { name: "Visão Geral" }),
     ).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("link", { name: "Clientes" })).not.toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Empresas" })).not.toHaveAttribute(
       "aria-current",
     );
   });
@@ -117,7 +117,7 @@ describe("Menu lateral", () => {
       "aria-current",
       "page",
     );
-    expect(screen.getByRole("link", { name: "Clientes" })).not.toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Empresas" })).not.toHaveAttribute(
       "aria-current",
     );
     expect(screen.getByRole("link", { name: "Contatos" })).not.toHaveAttribute(
@@ -133,7 +133,7 @@ describe("Menu lateral", () => {
       ["Visão Geral", "/"],
       ["Tarefas", "/tarefas"],
       ["Leads", "/leads"],
-      ["Clientes", "/clientes"],
+      ["Empresas", "/empresas"],
       ["Contatos", "/contatos"],
       ["Oportunidades", "/oportunidades"],
     ] as const;
@@ -211,7 +211,7 @@ describe("Menu lateral", () => {
       "Visão Geral",
       "Tarefas",
       "Leads",
-      "Clientes",
+      "Empresas",
       "Contatos",
       "Oportunidades",
       "Configurações",
@@ -388,7 +388,7 @@ describe("Barra lateral recolhível", () => {
       ["Visão Geral", "/"],
       ["Tarefas", "/tarefas"],
       ["Leads", "/leads"],
-      ["Clientes", "/clientes"],
+      ["Empresas", "/empresas"],
       ["Contatos", "/contatos"],
       ["Oportunidades", "/oportunidades"],
     ] as const;

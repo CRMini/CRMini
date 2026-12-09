@@ -1,5 +1,5 @@
 import type {
-  ClientsRepository,
+  CompaniesRepository,
   ContactsRepository,
   DashboardRepository,
   EventsRepository,
@@ -8,7 +8,7 @@ import type {
   SettingsRepository,
   TasksRepository,
 } from "./contracts";
-import { postgresClientsRepository } from "./postgres/clients";
+import { postgresCompaniesRepository } from "./postgres/companies";
 import { postgresContactsRepository } from "./postgres/contacts";
 import { postgresDashboardRepository } from "./postgres/dashboard";
 import { postgresEventsRepository } from "./postgres/events";
@@ -20,7 +20,7 @@ import {
   resolvePersistenceProvider,
   type PersistenceProvider,
 } from "./provider";
-import { sqliteClientsRepository } from "./sqlite/clients";
+import { sqliteCompaniesRepository } from "./sqlite/companies";
 import { sqliteContactsRepository } from "./sqlite/contacts";
 import { sqliteDashboardRepository } from "./sqlite/dashboard";
 import { sqliteEventsRepository } from "./sqlite/events";
@@ -31,7 +31,7 @@ import { sqliteTasksRepository } from "./sqlite/tasks";
 
 /** Conjunto completo de repositórios por domínio. */
 export interface Repositories {
-  clients: ClientsRepository;
+  companies: CompaniesRepository;
   contacts: ContactsRepository;
   opportunities: OpportunitiesRepository;
   tasks: TasksRepository;
@@ -43,7 +43,7 @@ export interface Repositories {
 
 function createSqliteRepositories(): Repositories {
   return {
-    clients: sqliteClientsRepository,
+    companies: sqliteCompaniesRepository,
     contacts: sqliteContactsRepository,
     opportunities: sqliteOpportunitiesRepository,
     tasks: sqliteTasksRepository,
@@ -56,7 +56,7 @@ function createSqliteRepositories(): Repositories {
 
 function createPostgresRepositories(): Repositories {
   return {
-    clients: postgresClientsRepository,
+    companies: postgresCompaniesRepository,
     contacts: postgresContactsRepository,
     opportunities: postgresOpportunitiesRepository,
     tasks: postgresTasksRepository,

@@ -20,7 +20,7 @@ type Contact = {
   linkedin_url?: string;
   is_primary: boolean;
   is_active: boolean;
-  client_id: string;
+  company_id: string;
   company_name: string;
   trade_name?: string;
   industry?: string;
@@ -84,7 +84,7 @@ export default function ContactsView() {
           <p className="eyebrow">RELACIONAMENTO</p>
           <h1>Contatos</h1>
           <p className="subheading">
-            Pessoas e informações de contato dos seus clientes.
+            Pessoas e informações de contato dos seus empresas.
           </p>
         </div>
         <div className="records-header-actions">
@@ -131,8 +131,8 @@ export default function ContactsView() {
           title="Nenhum contato encontrado"
           description="Experimente ajustar a busca ou o filtro de segmento."
           action={
-            <Link className="text-link" href="/clientes">
-              Ver clientes →
+            <Link className="text-link" href="/empresas">
+              Ver empresas →
             </Link>
           }
         />
@@ -177,7 +177,7 @@ export default function ContactsView() {
                   </span>
                 )}
                 <span>
-                  <Link href={`/clientes/${contact.client_id}`}>
+                  <Link href={`/empresas/${contact.company_id}`}>
                     {contact.trade_name || contact.company_name}
                   </Link>
                   <small>{contact.industry || "Segmento não informado"}</small>

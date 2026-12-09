@@ -23,7 +23,7 @@ function opportunity(overrides: Record<string, unknown> = {}) {
   return {
     id: "opp-1",
     name: "Projeto Aurora",
-    client_id: "client-1",
+    company_id: "client-1",
     contact_id: "contact-1",
     company_name: "Aurora Tecnologia",
     contact_name: "Ana Souza",
@@ -36,7 +36,7 @@ function opportunity(overrides: Record<string, unknown> = {}) {
     resources: "Equipe de 3 pessoas",
     budget: "55000",
     budget_currency: "BRL",
-    notes: "Cliente pediu proposta revisada.",
+    notes: "Empresa pediu proposta revisada.",
     customer_need: "Integrar o ERP ao CRM",
     offered_solution: "API intermediária",
     project_hours: "320",
@@ -87,7 +87,7 @@ describe("OpportunityDetail", () => {
     expect(screen.getByText("API intermediária")).toBeInTheDocument();
     expect(screen.getByText("Equipe de 3 pessoas")).toBeInTheDocument();
     expect(
-      screen.getByText("Cliente pediu proposta revisada."),
+      screen.getByText("Empresa pediu proposta revisada."),
     ).toBeInTheDocument();
 
     expect(

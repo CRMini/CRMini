@@ -6,7 +6,7 @@ vi.hoisted(() => {
 
 import { getBrazilDateString } from "@/lib/brazil-date";
 import { getDb } from "@/lib/db";
-import { createClient, deactivateClient } from "./clients";
+import { createCompany, deactivateCompany } from "./companies";
 import {
   createEvent,
   deactivateEvent,
@@ -18,11 +18,11 @@ import { createOpportunity } from "./opportunities";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
-let clientId: string;
+let companyId: string;
 let contactId: string;
 let otherClientId: string;
 let otherContactId: string;
@@ -32,21 +32,21 @@ let otherOpportunityId: string;
 async function contactOf(id: string) {
   return (
     getDb()
-      .prepare("SELECT id FROM contacts WHERE client_id = ?")
+      .prepare("SELECT id FROM contacts WHERE company_id = ?")
       .get(id) as { id: string }
   ).id;
 }
 
 beforeEach(async () => {
   cleanTables();
-  const client = await createClient({
+  const client = await createCompany({
     company_name: "Empresa Histórico Ltda.",
     contacts: [{ full_name: "Contato Histórico", is_primary: true }],
   });
-  clientId = client.id;
-  contactId = await contactOf(clientId);
+  companyId = client.id;
+  contactId = await contactOf(companyId);
 
-  const other = await createClient({
+  const other = await createCompany({
     company_name: "Outra Empresa S.A.",
     contacts: [{ full_name: "Outro Contato" }],
   });
@@ -55,21 +55,21 @@ beforeEach(async () => {
 
   const opportunity = (await createOpportunity({
     name: "Oportunidade do Histórico",
-    client_id: clientId,
+    company_id: companyId,
     contact_id: contactId,
   })) as Record<string, any>;
   opportunityId = opportunity.id;
 
   const otherOpportunity = (await createOpportunity({
     name: "Oportunidade Alheia",
-    client_id: otherClientId,
+    company_id: otherClientId,
     contact_id: otherContactId,
   })) as Record<string, any>;
   otherOpportunityId = otherOpportunity.id;
 });
 
 const baseEvent = () => ({
-  client_id: clientId,
+  company_id: companyId,
   contact_id: contactId,
   opportunity_id: opportunityId,
   event_type: "reuniao",
@@ -99,18 +99,18 @@ describe("createEvent", () => {
   });
 
   it("aceita cliente inativo porque o histórico é retrospectivo", async () => {
-    await deactivateClient(clientId);
+    await deactivateCompany(companyId);
 
     const created = (await createEvent(baseEvent())) as Record<string, unknown>;
     expect(created).not.toBeNull();
-    expect(created.client_id).toBe(clientId);
+    expect(created.company_id).toBe(companyId);
   });
 
   it("retorna null para cliente, contato ou oportunidade inválidos", async () => {
     expect(
       await createEvent({
         ...baseEvent(),
-        client_id: "00000000-0000-4000-8000-000000000000",
+        company_id: "00000000-0000-4000-8000-000000000000",
       }),
     ).toBeNull();
     expect(
@@ -136,7 +136,7 @@ describe("createEvent", () => {
     await createEvent(baseEvent());
 
     expect(() =>
-      getDb().prepare("DELETE FROM clients WHERE id = ?").run(clientId),
+      getDb().prepare("DELETE FROM companies WHERE id = ?").run(companyId),
     ).toThrow(/FOREIGN KEY/);
   });
 });
@@ -178,7 +178,7 @@ describe("listEvents", () => {
       .prepare("UPDATE events SET is_active = 0 WHERE id = ?")
       .run(older.id);
 
-    const events = (await listEvents({ clientId })) as Record<string, any>[];
+    const events = (await listEvents({ companyId })) as Record<string, any>[];
 
     expect(events.map((event) => event.id)).toEqual([latest.id, linked.id]);
     expect(events[1]).toMatchObject({
@@ -214,7 +214,7 @@ describe("listEvents", () => {
     });
 
     const meetings = (await listEvents({
-      clientId,
+      companyId,
       type: "reuniao",
     })) as Record<string, any>[];
     expect(meetings).toHaveLength(1);
@@ -227,7 +227,7 @@ describe("listEvents", () => {
     expect(byOpportunity[0].opportunity_id).toBe(opportunityId);
 
     const limited = (await listEvents({
-      clientId,
+      companyId,
       limit: 2,
     })) as Record<string, any>[];
     expect(limited).toHaveLength(2);
@@ -237,14 +237,14 @@ describe("listEvents", () => {
     await createEvent(baseEvent());
     await createEvent({
       ...baseEvent(),
-      client_id: otherClientId,
+      company_id: otherClientId,
       contact_id: otherContactId,
       opportunity_id: otherOpportunityId,
     });
 
-    const events = (await listEvents({ clientId })) as Record<string, any>[];
+    const events = (await listEvents({ companyId })) as Record<string, any>[];
     expect(events).toHaveLength(1);
-    expect(events[0].client_id).toBe(clientId);
+    expect(events[0].company_id).toBe(companyId);
   });
 });
 
@@ -348,7 +348,7 @@ describe("deactivateEvent", () => {
     expect(await deactivateEvent(created.id)).not.toBeNull();
 
     expect(
-      (await listEvents({ clientId })).some((event) => event.id === created.id),
+      (await listEvents({ companyId })).some((event) => event.id === created.id),
     ).toBe(false);
     expect((await getEvent(created.id))?.is_active).toBe(0);
   });

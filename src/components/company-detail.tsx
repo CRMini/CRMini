@@ -23,7 +23,7 @@ type Contact = {
   is_active?: boolean;
 };
 
-type Client = {
+type Company = {
   id: string;
   company_name: string;
   trade_name?: string | null;
@@ -47,8 +47,8 @@ type Client = {
 
 const breadcrumbs = [
   { label: "Meu espaço", href: "/" },
-  { label: "Clientes", href: "/clientes" },
-  { label: "Detalhes do cliente" },
+  { label: "Empresas", href: "/empresas" },
+  { label: "Detalhes da empresa" },
 ];
 
 function ContactCard({ contact }: { contact: Contact }) {
@@ -99,8 +99,8 @@ function ContactCard({ contact }: { contact: Contact }) {
   );
 }
 
-export default function ClientDetail({ id }: { id: string }) {
-  const [client, setClient] = useState<Client | null>(null);
+export default function CompanyDetail({ id }: { id: string }) {
+  const [company, setCompany] = useState<Company | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -110,20 +110,20 @@ export default function ClientDetail({ id }: { id: string }) {
     setLoading(true);
     setError("");
 
-    fetch(`/api/clients/${id}`)
+    fetch(`/api/companies/${id}`)
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok)
-          throw new Error(result.error || "Não foi possível carregar o cliente.");
+          throw new Error(result.error || "Não foi possível carregar a empresa.");
         if (active) {
-          setClient(result);
+          setCompany(result);
           setError("");
         }
       })
       .catch((reason: Error) => {
         if (active)
           setError(
-            reason.message || "Não foi possível carregar o cliente.",
+            reason.message || "Não foi possível carregar a empresa.",
           );
       })
       .finally(() => {
@@ -135,54 +135,54 @@ export default function ClientDetail({ id }: { id: string }) {
     };
   }, [id]);
 
-  const contacts = (client?.contacts ?? []).filter(
+  const contacts = (company?.contacts ?? []).filter(
     (contact) => contact.is_active !== false,
   );
   const subtitle =
-    [client?.trade_name, client?.industry].filter(Boolean).join(" · ") ||
-    "Dados cadastrais do cliente.";
+    [company?.trade_name, company?.industry].filter(Boolean).join(" · ") ||
+    "Dados cadastrais da empresa.";
 
   return (
     <main className="records-page">
       <Breadcrumbs items={breadcrumbs} />
       {loading ? (
-        <p role="status">Carregando cliente...</p>
+        <p role="status">Carregando empresa...</p>
       ) : error ? (
         <p className="form-error" role="alert">
           {error}
         </p>
-      ) : client ? (
+      ) : company ? (
         <>
           <header className="records-header client-detail-header">
             <div className="client-detail-identity">
               <div className="client-detail-logo">
-                {client.logo_path ? (
+                {company.logo_path ? (
                   <Image
-                    src={client.logo_path}
-                    alt={`Logo ${client.company_name}`}
+                    src={company.logo_path}
+                    alt={`Logo ${company.company_name}`}
                     width={64}
                     height={64}
                     unoptimized
                   />
                 ) : (
                   <span aria-hidden="true">
-                    {client.company_name.slice(0, 2).toUpperCase()}
+                    {company.company_name.slice(0, 2).toUpperCase()}
                   </span>
                 )}
               </div>
               <div>
-                <p className="eyebrow">CLIENTE</p>
+                <p className="eyebrow">EMPRESA</p>
                 <div className="client-detail-heading">
-                  <h1>{client.company_name}</h1>
-                  {client.is_active === false && (
+                  <h1>{company.company_name}</h1>
+                  {company.is_active === false && (
                     <span className="client-status-badge">Desativado</span>
                   )}
                 </div>
                 <p className="subheading">{subtitle}</p>
               </div>
             </div>
-            <Link className="primary-button" href={`/clientes/${id}/editar`}>
-              Editar cliente
+            <Link className="primary-button" href={`/empresas/${id}/editar`}>
+              Editar empresa
             </Link>
           </header>
           <div className="detail-sections">
@@ -197,26 +197,26 @@ export default function ClientDetail({ id }: { id: string }) {
               <div className="form-section-heading">
                 <div>
                   <h2>Dados da empresa</h2>
-                  <p>Informações principais do cliente.</p>
+                  <p>Informações principais da empresa.</p>
                 </div>
               </div>
               <div className="detail-grid">
                 <DetailItem
                   label="Razão social / nome da empresa"
-                  value={client.company_name}
+                  value={company.company_name}
                 />
-                <DetailItem label="Nome fantasia" value={client.trade_name} />
+                <DetailItem label="Nome fantasia" value={company.trade_name} />
                 <DetailItem
                   label="CNPJ"
-                  value={formatCnpjForDisplay(client.tax_id)}
+                  value={formatCnpjForDisplay(company.tax_id)}
                 />
-                <DetailItem label="Segmento" value={client.industry} />
-                <DetailItem label="Site" value={client.website} />
+                <DetailItem label="Segmento" value={company.industry} />
+                <DetailItem label="Site" value={company.website} />
                 <DetailItem
                   label="Telefone geral"
-                  value={formatPhoneForDisplay(client.phone)}
+                  value={formatPhoneForDisplay(company.phone)}
                 />
-                <DetailItem label="E-mail geral" value={client.email} />
+                <DetailItem label="E-mail geral" value={company.email} />
               </div>
             </section>
             <section className="form-section">
@@ -229,14 +229,14 @@ export default function ClientDetail({ id }: { id: string }) {
               <div className="detail-grid">
                 <DetailItem
                   label="CEP"
-                  value={formatCepForDisplay(client.postal_code)}
+                  value={formatCepForDisplay(company.postal_code)}
                 />
-                <DetailItem label="País" value={client.country} />
-                <DetailItem label="Logradouro" value={client.street} />
-                <DetailItem label="Número" value={client.street_number} />
-                <DetailItem label="Complemento" value={client.complement} />
-                <DetailItem label="Cidade" value={client.city} />
-                <DetailItem label="Estado" value={client.state} />
+                <DetailItem label="País" value={company.country} />
+                <DetailItem label="Logradouro" value={company.street} />
+                <DetailItem label="Número" value={company.street_number} />
+                <DetailItem label="Complemento" value={company.complement} />
+                <DetailItem label="Cidade" value={company.city} />
+                <DetailItem label="Estado" value={company.state} />
               </div>
             </section>
             <section className="form-section">
@@ -247,7 +247,7 @@ export default function ClientDetail({ id }: { id: string }) {
                 </div>
                 <Link
                   className="filter-button"
-                  href={`/clientes/${id}/editar`}
+                  href={`/empresas/${id}/editar`}
                 >
                   Editar contatos
                 </Link>
@@ -268,11 +268,11 @@ export default function ClientDetail({ id }: { id: string }) {
               <div className="form-section-heading">
                 <div>
                   <h2>Observações</h2>
-                  <p>Notas internas sobre este cliente.</p>
+                  <p>Notas internas sobre esta empresa.</p>
                 </div>
               </div>
-              {client.notes ? (
-                <p className="client-detail-notes">{client.notes}</p>
+              {company.notes ? (
+                <p className="client-detail-notes">{company.notes}</p>
               ) : (
                 <p className="client-detail-empty">
                   Nenhuma observação registrada.

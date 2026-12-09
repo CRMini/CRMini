@@ -5,22 +5,21 @@ vi.hoisted(() => {
 });
 
 import { getDb } from "@/lib/db";
-import { createClient } from "./repositories/clients";
+import { createCompany } from "./repositories/companies";
 import { deactivateContact } from "./repositories/contacts";
 import { createOpportunity } from "./repositories/opportunities";
-import { getDashboardData } from "./repositories/dashboard";
+import {
+  getDashboardData,
+  getDashboardRepository,
+} from "./repositories/dashboard";
 import {
   getDashboardMetrics,
   type DashboardMetricRow,
 } from "./dashboard-metrics";
-import {
-  getRecentOpportunities,
-  type RecentOpportunity,
-} from "./recent-opportunities";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -30,49 +29,43 @@ function runMetrics() {
   }));
 }
 
-function runRecent() {
-  return getRecentOpportunities((sql) => ({
-    rows: getDb().prepare(sql).all() as RecentOpportunity[],
-  }));
-}
-
 beforeEach(cleanTables);
 
 describe("consultas do painel no SQLite", () => {
   it("conta e agrega valores de oportunidades abertas por moeda", async () => {
-    const client = await createClient({
+    const company = await createCompany({
       company_name: "Painel Ltda.",
       contacts: [{ full_name: "Contato Painel", is_primary: true }],
     });
     const contactId = (
       getDb()
-        .prepare("SELECT id FROM contacts WHERE client_id = ?")
-        .get(client.id) as { id: string }
+        .prepare("SELECT id FROM contacts WHERE company_id = ?")
+        .get(company.id) as { id: string }
     ).id;
 
     await createOpportunity({
       name: "Aberta BRL",
-      client_id: client.id,
+      company_id: company.id,
       contact_id: contactId,
       value: "1000.10",
     });
     await createOpportunity({
       name: "Aberta USD",
-      client_id: client.id,
+      company_id: company.id,
       contact_id: contactId,
       value: "200.20",
       currency: "USD",
     });
     await createOpportunity({
       name: "Ganha fora do somatório",
-      client_id: client.id,
+      company_id: company.id,
       contact_id: contactId,
       value: "9999.99",
       status: "Ganha",
     });
     await createOpportunity({
       name: "Sem valor",
-      client_id: client.id,
+      company_id: company.id,
       contact_id: contactId,
     });
 
@@ -88,7 +81,7 @@ describe("consultas do painel no SQLite", () => {
   });
 
   it("conta apenas contatos ativos no painel", async () => {
-    const client = await createClient({
+    const company = await createCompany({
       company_name: "Painel Soft Delete Ltda.",
       contacts: [
         { full_name: "Contato Ativo", is_primary: true },
@@ -96,8 +89,8 @@ describe("consultas do painel no SQLite", () => {
       ],
     });
     const inactive = getDb()
-      .prepare("SELECT id FROM contacts WHERE client_id = ? AND full_name = ?")
-      .get(client.id, "Contato Inativo") as { id: string };
+      .prepare("SELECT id FROM contacts WHERE company_id = ? AND full_name = ?")
+      .get(company.id, "Contato Inativo") as { id: string };
     await deactivateContact(inactive.id);
 
     const metrics = await runMetrics();
@@ -118,18 +111,18 @@ describe("consultas do painel no SQLite", () => {
   });
 
   it("fornece métricas e oportunidades pela fronteira do repositório", async () => {
-    const client = await createClient({
+    const company = await createCompany({
       company_name: "Contrato Ltda.",
       contacts: [{ full_name: "Contato Contrato", is_primary: true }],
     });
     const contactId = (
       getDb()
-        .prepare("SELECT id FROM contacts WHERE client_id = ?")
-        .get(client.id) as { id: string }
+        .prepare("SELECT id FROM contacts WHERE company_id = ?")
+        .get(company.id) as { id: string }
     ).id;
     await createOpportunity({
       name: "Contrato recente",
-      client_id: client.id,
+      company_id: company.id,
       contact_id: contactId,
       value: "321.45",
     });
@@ -165,23 +158,23 @@ describe("consultas do painel no SQLite", () => {
   });
 
   it("lista oportunidades recentes com empresa e contato", async () => {
-    const client = await createClient({
+    const company = await createCompany({
       company_name: "Recentes Ltda.",
       contacts: [{ full_name: "Contato Recente" }],
     });
     const contactId = (
       getDb()
-        .prepare("SELECT id FROM contacts WHERE client_id = ?")
-        .get(client.id) as { id: string }
+        .prepare("SELECT id FROM contacts WHERE company_id = ?")
+        .get(company.id) as { id: string }
     ).id;
     await createOpportunity({
       name: "Oportunidade Recente",
-      client_id: client.id,
+      company_id: company.id,
       contact_id: contactId,
       value: "1200.00",
     });
 
-    const rows = await runRecent();
+    const rows = await getDashboardRepository().getRecentOpportunities();
 
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({

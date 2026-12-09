@@ -23,9 +23,11 @@ describe("getRecentOpportunities", () => {
     });
 
     await expect(getRecentOpportunities(query)).resolves.toEqual(rows);
-    expect(receivedQuery).toContain("FROM opportunities o JOIN clients c");
     expect(receivedQuery).toContain(
-      "JOIN contacts p ON p.id=o.contact_id AND p.client_id=o.client_id",
+      "FROM opportunities o JOIN companies c ON c.id=o.company_id",
+    );
+    expect(receivedQuery).toContain(
+      "JOIN contacts p ON p.id=o.contact_id AND p.company_id=o.company_id",
     );
     expect(receivedQuery).toContain(
       "ORDER BY o.created_at DESC, o.id DESC LIMIT 4",

@@ -67,7 +67,7 @@ describe("getDb com CRM_RESOURCES_DIR", () => {
     const db = getDb();
 
     expect(tableNames(db)).toEqual(["marker", "schema_migrations"]);
-    expect(tableNames(db)).not.toContain("clients");
+    expect(tableNames(db)).not.toContain("companies");
   });
 
   it("registra migrations da cópia apontada por CRM_RESOURCES_DIR", async () => {
@@ -89,7 +89,7 @@ describe("getDb com CRM_RESOURCES_DIR", () => {
     const { getDb } = await import("./db");
     const db = getDb();
 
-    expect(tableNames(db)).toContain("clients");
+    expect(tableNames(db)).toContain("companies");
     const rows = db
       .prepare("SELECT version FROM schema_migrations ORDER BY version")
       .all();
@@ -105,7 +105,7 @@ describe("getDb com CRM_RESOURCES_DIR", () => {
     expect(tableNames(db)).toEqual([
       "app_settings",
       "cities",
-      "clients",
+      "companies",
       "contacts",
       "countries",
       "events",

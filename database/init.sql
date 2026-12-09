@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS app_settings (
   value TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS clients (
+CREATE TABLE IF NOT EXISTS companies (
   id TEXT PRIMARY KEY,
   company_name TEXT NOT NULL,
   trade_name TEXT,
@@ -57,7 +57,7 @@ CREATE TABLE IF NOT EXISTS clients (
 
 CREATE TABLE IF NOT EXISTS contacts (
   id TEXT PRIMARY KEY,
-  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
   full_name TEXT NOT NULL,
   job_title TEXT,
   email TEXT,
@@ -80,15 +80,15 @@ CREATE TABLE IF NOT EXISTS contacts (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
-CREATE INDEX IF NOT EXISTS contacts_client_id_idx ON contacts(client_id);
-CREATE INDEX IF NOT EXISTS clients_company_name_idx ON clients(company_name);
+CREATE INDEX IF NOT EXISTS contacts_company_id_idx ON contacts(company_id);
+CREATE INDEX IF NOT EXISTS companies_company_name_idx ON companies(company_name);
 
-CREATE UNIQUE INDEX IF NOT EXISTS contacts_id_client_id_uidx ON contacts(id, client_id);
+CREATE UNIQUE INDEX IF NOT EXISTS contacts_id_company_id_uidx ON contacts(id, company_id);
 
 CREATE TABLE IF NOT EXISTS opportunities (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
   contact_id TEXT NOT NULL,
   technology TEXT,
   value TEXT,
@@ -107,7 +107,7 @@ CREATE TABLE IF NOT EXISTS opportunities (
   loss_reason TEXT CHECK (loss_reason IS NULL OR loss_reason IN ('Preço','Prazo','Tecnologia','Solução')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  CONSTRAINT opportunity_contact_client_fk FOREIGN KEY (contact_id, client_id) REFERENCES contacts(id, client_id) ON DELETE RESTRICT,
+  CONSTRAINT opportunity_contact_client_fk FOREIGN KEY (contact_id, company_id) REFERENCES contacts(id, company_id) ON DELETE RESTRICT,
   CONSTRAINT opportunity_loss_reason_check CHECK ((status = 'Perdida' AND loss_reason IS NOT NULL) OR (status <> 'Perdida' AND loss_reason IS NULL)),
   CONSTRAINT opportunity_nonnegative_values CHECK (
     (value IS NULL OR (value GLOB '[0-9]*' AND CAST(value AS REAL) >= 0)) AND
@@ -115,11 +115,11 @@ CREATE TABLE IF NOT EXISTS opportunities (
     (project_hours IS NULL OR (project_hours GLOB '[0-9]*' AND CAST(project_hours AS REAL) >= 0))
   )
 );
-CREATE INDEX IF NOT EXISTS opportunities_client_id_idx ON opportunities(client_id);
+CREATE INDEX IF NOT EXISTS opportunities_company_id_idx ON opportunities(company_id);
 CREATE INDEX IF NOT EXISTS opportunities_status_idx ON opportunities(status);
 
--- Fecha o par (oportunidade, cliente) usado pela FK composta de events.
-CREATE UNIQUE INDEX IF NOT EXISTS opportunities_id_client_id_uidx ON opportunities(id, client_id);
+-- Fecha o par (oportunidade, empresa) usado pela FK composta de events.
+CREATE UNIQUE INDEX IF NOT EXISTS opportunities_id_company_id_uidx ON opportunities(id, company_id);
 
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
@@ -128,20 +128,20 @@ CREATE TABLE IF NOT EXISTS tasks (
   description TEXT,
   scheduled_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'Aberto' CHECK (status IN ('Aberto','Concluído')),
-  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
   contact_id TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-  CONSTRAINT task_contact_client_fk FOREIGN KEY (contact_id, client_id) REFERENCES contacts(id, client_id) ON DELETE RESTRICT
+  CONSTRAINT task_contact_client_fk FOREIGN KEY (contact_id, company_id) REFERENCES contacts(id, company_id) ON DELETE RESTRICT
 );
 CREATE INDEX IF NOT EXISTS tasks_scheduled_at_idx ON tasks(scheduled_at);
-CREATE INDEX IF NOT EXISTS tasks_client_id_idx ON tasks(client_id);
+CREATE INDEX IF NOT EXISTS tasks_company_id_idx ON tasks(company_id);
 
 -- Histórico: eventos são fatos passados do relacionamento, com vínculo opcional
--- a uma oportunidade e a um contato do mesmo cliente.
+-- a uma oportunidade e a um contato da mesma empresa.
 CREATE TABLE IF NOT EXISTS events (
   id             TEXT PRIMARY KEY,
-  client_id      TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
+  company_id      TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
   opportunity_id TEXT,
   contact_id     TEXT,
   event_type     TEXT NOT NULL CHECK (event_type IN ('reuniao','ligacao','email','mensagem','nota')),
@@ -152,16 +152,16 @@ CREATE TABLE IF NOT EXISTS events (
   is_active      INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
   created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  CONSTRAINT event_contact_client_fk FOREIGN KEY (contact_id, client_id)
-    REFERENCES contacts(id, client_id) ON DELETE RESTRICT,
-  CONSTRAINT event_opportunity_client_fk FOREIGN KEY (opportunity_id, client_id)
-    REFERENCES opportunities(id, client_id) ON DELETE RESTRICT,
+  CONSTRAINT event_contact_client_fk FOREIGN KEY (contact_id, company_id)
+    REFERENCES contacts(id, company_id) ON DELETE RESTRICT,
+  CONSTRAINT event_opportunity_client_fk FOREIGN KEY (opportunity_id, company_id)
+    REFERENCES opportunities(id, company_id) ON DELETE RESTRICT,
   CONSTRAINT event_origin_requires_opportunity
     CHECK (is_origin = 0 OR opportunity_id IS NOT NULL)
 );
 
-CREATE INDEX IF NOT EXISTS events_client_id_idx
-  ON events(client_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS events_company_id_idx
+  ON events(company_id, occurred_at DESC);
 CREATE INDEX IF NOT EXISTS events_opportunity_id_idx
   ON events(opportunity_id, occurred_at DESC);
 -- Garante no máximo um evento de origem por oportunidade.

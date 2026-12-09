@@ -10,10 +10,10 @@ export async function listTasks(
   return getDb()
     .prepare(
       `SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at, t.status,
-        t.client_id, t.contact_id, c.company_name, p.full_name AS contact_name
+        t.company_id, t.contact_id, c.company_name, p.full_name AS contact_name
       FROM tasks t
-      JOIN clients c ON c.id = t.client_id
-      JOIN contacts p ON p.id = t.contact_id AND p.client_id = t.client_id
+      JOIN companies c ON c.id = t.company_id
+      JOIN contacts p ON p.id = t.contact_id AND p.company_id = t.company_id
       WHERE (@start IS NULL OR (t.scheduled_at >= @start AND t.scheduled_at < @end))
         AND (@status IS NULL OR t.status = @status)
       ORDER BY t.scheduled_at`,
@@ -29,10 +29,10 @@ export async function createTask(
   const scheduledAt = new Date(String(body.scheduled_at)).toISOString();
   const row = getDb()
     .prepare(
-      `INSERT INTO tasks (id, contact_type, subject, description, scheduled_at, client_id, contact_id)
-       SELECT @id, @contact_type, @subject, @description, @scheduled_at, @client_id, @contact_id
-       WHERE EXISTS (SELECT 1 FROM clients WHERE id = @client_id AND is_active)
-       AND EXISTS (SELECT 1 FROM contacts WHERE id = @contact_id AND client_id = @client_id)
+      `INSERT INTO tasks (id, contact_type, subject, description, scheduled_at, company_id, contact_id)
+       SELECT @id, @contact_type, @subject, @description, @scheduled_at, @company_id, @contact_id
+       WHERE EXISTS (SELECT 1 FROM companies WHERE id = @company_id AND is_active)
+       AND EXISTS (SELECT 1 FROM contacts WHERE id = @contact_id AND company_id = @company_id)
        RETURNING *`,
     )
     .get({
@@ -41,7 +41,7 @@ export async function createTask(
       subject: (body.subject as string).trim(),
       description: body.description || null,
       scheduled_at: scheduledAt,
-      client_id: body.client_id,
+      company_id: body.company_id,
       contact_id: body.contact_id,
     }) as Record<string, any> | undefined;
   return row ?? null;

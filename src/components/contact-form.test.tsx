@@ -25,7 +25,7 @@ import { formatPhone } from "@/lib/phone";
 
 const assign = vi.fn();
 
-const clients = [
+const companies = [
   { id: "client-1", company_name: "Aurora Tecnologia", is_active: true },
   { id: "client-2", company_name: "Empresa Inativa", is_active: false },
 ];
@@ -45,7 +45,7 @@ function mockFetch(
           ? input.toString()
           : input.url;
     if (handler) return handler(url, init);
-    if (url === "/api/clients") return jsonResponse(clients);
+    if (url === "/api/companies") return jsonResponse(companies);
     return jsonResponse({ id: "contact-1" }, true, 201);
   });
 }
@@ -58,7 +58,7 @@ function fillRequiredFields() {
   fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), {
     target: { value: "Ana Souza" },
   });
-  fireEvent.change(screen.getByRole("combobox", { name: /Cliente/ }), {
+  fireEvent.change(screen.getByRole("combobox", { name: /Empresa/ }), {
     target: { value: "client-1" },
   });
 }
@@ -90,8 +90,8 @@ describe("Novo contato", () => {
     expect(name).toBeRequired();
     expect(name).toHaveAttribute("maxlength", "200");
 
-    const client = screen.getByRole("combobox", { name: /Cliente/ });
-    expect(client).toBeRequired();
+    const company = screen.getByRole("combobox", { name: /Empresa/ });
+    expect(company).toBeRequired();
 
     const notes = screen.getByRole("textbox", { name: /Observações/ });
     expect(notes.tagName).toBe("TEXTAREA");
@@ -126,10 +126,10 @@ describe("Novo contato", () => {
       screen.getByRole("checkbox").closest(".contact-primary-checkbox"),
     ).not.toBeNull();
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/clients"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/companies"));
   });
 
-  it("carrega no seletor apenas clientes ativos", async () => {
+  it("carrega no seletor apenas empresas ativas", async () => {
     mockFetch();
     render(<ContactForm />);
 
@@ -144,19 +144,19 @@ describe("Novo contato", () => {
     expect(placeholder).toBeDisabled();
   });
 
-  it("avisa quando não consegue carregar os clientes", async () => {
+  it("avisa quando não consegue carregar as empresas", async () => {
     mockFetch(() => Promise.reject(new Error("offline")));
     render(<ContactForm />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Não foi possível carregar os clientes.",
+      "Não foi possível carregar as empresas.",
     );
   });
 
   it("envia os dados, mostra o estado de salvamento e navega após o sucesso", async () => {
     let resolveSubmit!: (response: Response) => void;
     const fetchMock = mockFetch((url) => {
-      if (url === "/api/clients") return jsonResponse(clients);
+      if (url === "/api/companies") return jsonResponse(companies);
       return new Promise<Response>((resolve) => {
         resolveSubmit = resolve;
       });
@@ -167,7 +167,7 @@ describe("Novo contato", () => {
     fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), {
       target: { value: "Ana Souza" },
     });
-    fireEvent.change(screen.getByRole("combobox", { name: /Cliente/ }), {
+    fireEvent.change(screen.getByRole("combobox", { name: /Empresa/ }), {
       target: { value: "client-1" },
     });
     fireEvent.change(screen.getByRole("textbox", { name: /Observações/ }), {
@@ -185,7 +185,7 @@ describe("Novo contato", () => {
     expect(init.headers).toEqual({ "Content-Type": "application/json" });
     expect(JSON.parse(init.body as string)).toMatchObject({
       full_name: "Ana Souza",
-      client_id: "client-1",
+      company_id: "client-1",
       notes: "Prefere contato por e-mail",
       is_primary: "true",
     });
@@ -271,9 +271,9 @@ describe("Novo contato", () => {
 
   it("exibe a mensagem da API e permanece no formulário em caso de erro", async () => {
     mockFetch((url) =>
-      url === "/api/clients"
-        ? jsonResponse(clients)
-        : jsonResponse({ error: "Cliente não encontrado ou inativo." }, false, 404),
+      url === "/api/companies"
+        ? jsonResponse(companies)
+        : jsonResponse({ error: "Empresa não encontrado ou inativo." }, false, 404),
     );
     render(<ContactForm />);
     await screen.findByRole("option", { name: "Aurora Tecnologia" });
@@ -282,7 +282,7 @@ describe("Novo contato", () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Cliente não encontrado ou inativo.",
+      "Empresa não encontrado ou inativo.",
     );
     expect(assign).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Cadastrar contato" })).toBeEnabled();
@@ -290,8 +290,8 @@ describe("Novo contato", () => {
 
   it("usa uma mensagem padrão quando a API não informa o erro", async () => {
     mockFetch((url) =>
-      url === "/api/clients"
-        ? jsonResponse(clients)
+      url === "/api/companies"
+        ? jsonResponse(companies)
         : jsonResponse({}, false, 500),
     );
     render(<ContactForm />);
@@ -310,7 +310,7 @@ describe("Novo contato", () => {
 describe("Editar contato", () => {
   const loadedContact = {
     id: "contact-1",
-    client_id: "client-1",
+    company_id: "client-1",
     company_name: "Aurora Tecnologia",
     full_name: "Pessoa Exemplo",
     job_title: "Analista",
@@ -328,7 +328,7 @@ describe("Editar contato", () => {
     saveResponse: () => Response = () => jsonResponse({ id: "contact-1" }),
   ) {
     return mockFetch((url, init) => {
-      if (url === "/api/clients") return jsonResponse(clients);
+      if (url === "/api/companies") return jsonResponse(companies);
       if (init?.method === "PUT") return saveResponse();
       return jsonResponse({ ...loadedContact, ...contactOverrides });
     });
@@ -347,8 +347,8 @@ describe("Editar contato", () => {
   it("mostra o carregamento enquanto o contato está pendente", async () => {
     let resolveContact!: (response: Response) => void;
     mockFetch((url) =>
-      url === "/api/clients"
-        ? jsonResponse(clients)
+      url === "/api/companies"
+        ? jsonResponse(companies)
         : new Promise<Response>((resolve) => {
             resolveContact = resolve;
           }),
@@ -419,30 +419,30 @@ describe("Editar contato", () => {
     ).toBeChecked();
   });
 
-  it("desabilita o cliente, não o exige e mostra um cliente inativo atual", async () => {
+  it("desabilita a empresa, não a exige e mostra a empresa inativa atual", async () => {
     await renderLoadedContact({
-      client_id: "client-2",
+      company_id: "client-2",
       company_name: "Empresa Inativa",
     });
 
-    const client = screen.getByRole("combobox", { name: /Cliente/ });
-    expect(client).toBeDisabled();
-    expect(client).not.toBeRequired();
-    expect(client).toHaveValue("client-2");
+    const company = screen.getByRole("combobox", { name: /Empresa/ });
+    expect(company).toBeDisabled();
+    expect(company).not.toBeRequired();
+    expect(company).toHaveValue("client-2");
     expect(
       screen.getByRole("option", { name: "Empresa Inativa" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("O cliente não pode ser alterado.")).toBeInTheDocument();
+    expect(screen.getByText("A empresa não pode ser alterada.")).toBeInTheDocument();
   });
 
-  it("exibe o cliente atual mesmo quando ele não está na lista de ativos", async () => {
+  it("exibe a empresa atual mesmo quando ela não está na lista de empresas ativas", async () => {
     await renderLoadedContact({
-      client_id: "client-9",
+      company_id: "client-9",
       company_name: "Empresa Externa",
     });
 
-    const client = screen.getByRole("combobox", { name: /Cliente/ });
-    expect(client).toHaveValue("client-9");
+    const company = screen.getByRole("combobox", { name: /Empresa/ });
+    expect(company).toHaveValue("client-9");
     expect(
       screen.getByRole("option", { name: "Empresa Externa" }),
     ).toBeInTheDocument();
@@ -480,7 +480,7 @@ describe("Editar contato", () => {
     );
   });
 
-  it("envia PUT sem client_id e navega para a lista após o sucesso", async () => {
+  it("envia PUT sem company_id e navega para a lista após o sucesso", async () => {
     const fetchMock = mockEditFetch();
     render(<ContactForm id="contact-1" />);
     await screen.findByRole("heading", { level: 1, name: "Editar contato" });
@@ -517,7 +517,7 @@ describe("Editar contato", () => {
       linkedin_url: "https://www.linkedin.com/in/pessoa-exemplo",
       notes: "Atualizado no teste",
     });
-    expect(body).not.toHaveProperty("client_id");
+    expect(body).not.toHaveProperty("company_id");
     expect(body.is_primary).toBe("true");
   });
 
@@ -555,8 +555,8 @@ describe("Editar contato", () => {
 
   it("exibe a mensagem da API quando não consegue carregar o contato", async () => {
     mockFetch((url) =>
-      url === "/api/clients"
-        ? jsonResponse(clients)
+      url === "/api/companies"
+        ? jsonResponse(companies)
         : jsonResponse({ error: "Contato não encontrado." }, false, 404),
     );
 
@@ -573,9 +573,9 @@ describe("Editar contato", () => {
     ).toBeNull();
   });
 
-  it("mantém o formulário carregado quando os clientes falham", async () => {
+  it("mantém o formulário carregado quando o carregamento das empresas falha", async () => {
     mockFetch((url) =>
-      url === "/api/clients"
+      url === "/api/companies"
         ? jsonResponse({ error: "Falha interna." }, false, 500)
         : jsonResponse(loadedContact),
     );
@@ -586,7 +586,7 @@ describe("Editar contato", () => {
       await screen.findByRole("heading", { level: 1, name: "Editar contato" }),
     ).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Não foi possível carregar os clientes.",
+      "Não foi possível carregar as empresas.",
     );
     expect(
       screen.getByRole("textbox", { name: /Nome completo/ }),

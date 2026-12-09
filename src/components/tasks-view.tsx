@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useEffect, useState } from "react";
 import { formatBrazilDateTime, toCivilDateTimeInput } from "@/lib/brazil-date";
 
-type Client = {
+type Company = {
   id: string;
   company_name: string;
   is_active: boolean;
@@ -19,7 +19,7 @@ type Task = {
   description: string | null;
   scheduled_at: string;
   status: string;
-  client_id: string;
+  company_id: string;
   contact_id: string;
   company_name: string;
   contact_name: string;
@@ -37,9 +37,9 @@ export default function TasksView({
   const router = useRouter();
   const [filtersReady, setFiltersReady] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [clients, setClients] = useState<Client[]>([]),
+  const [companies, setCompanies] = useState<Company[]>([]),
     [tasks, setTasks] = useState<Task[]>([]),
-    [clientId, setClientId] = useState(""),
+    [clientId, setCompanyId] = useState(""),
     [date, setDate] = useState(""),
     [status, setStatus] = useState(""),
     [error, setError] = useState("");
@@ -76,10 +76,10 @@ export default function TasksView({
     }
   }, [date, filtersReady]);
   useEffect(() => {
-    fetch("/api/clients")
+    fetch("/api/companies")
       .then((r) => r.json())
-      .then(setClients)
-      .catch(() => setError("Não foi possível carregar clientes."));
+      .then(setCompanies)
+      .catch(() => setError("Não foi possível carregar empresas."));
   }, []);
   useEffect(() => {
     if (mode === "list" && filtersReady)
@@ -119,7 +119,7 @@ export default function TasksView({
     }
     await load();
   }
-  const client = clients.find((c) => c.id === clientId);
+  const company = companies.find((c) => c.id === clientId);
   return (
     <main className="records-page">
       <Breadcrumbs
@@ -134,7 +134,7 @@ export default function TasksView({
           <p className="eyebrow">RELACIONAMENTO</p>
           <h1>{mode === "form" ? "Nova tarefa" : "Tarefas"}</h1>
           <p className="subheading">
-            Organize seus acompanhamentos com clientes e contatos.
+            Organize seus acompanhamentos com empresas e contatos.
           </p>
         </div>
         {mode === "form" ? (
@@ -179,15 +179,15 @@ export default function TasksView({
                 />
               </label>
               <label className="form-field">
-                Cliente *
+                Empresa *
                 <select
-                  name="client_id"
+                  name="company_id"
                   required
                   value={clientId}
-                  onChange={(e) => setClientId(e.target.value)}
+                  onChange={(e) => setCompanyId(e.target.value)}
                 >
                   <option value="">Selecione</option>
-                  {clients
+                  {companies
                     .filter((c) => c.is_active !== false)
                     .map((c) => (
                       <option key={c.id} value={c.id}>
@@ -200,7 +200,7 @@ export default function TasksView({
                 Contato *
                 <select name="contact_id" required disabled={!clientId}>
                   <option value="">Selecione</option>
-                  {client?.contacts?.map((c) => (
+                  {company?.contacts?.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.full_name}
                     </option>
@@ -264,7 +264,7 @@ export default function TasksView({
             <section className="task-list-section" aria-label="Tarefas do dia">
               <header className="task-list-header">
                 <span>Tarefa</span>
-                <span>Cliente e contato</span>
+                <span>Empresa e contato</span>
                 <span>Data e hora</span>
                 <span>Status</span>
               </header>

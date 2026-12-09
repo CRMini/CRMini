@@ -13,7 +13,7 @@ const items = [
   ["/", "⌂", "Visão Geral"],
   ["/tarefas", "✓", "Tarefas"],
   ["/leads", "◎", "Leads"],
-  ["/clientes", "♙", "Clientes"],
+  ["/empresas", "♙", "Empresas"],
   ["/contatos", "♧", "Contatos"],
   ["/oportunidades", "◈", "Oportunidades"],
 ] as const;

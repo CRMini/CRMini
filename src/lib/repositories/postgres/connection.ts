@@ -90,7 +90,7 @@ export function getPostgresPool(): Pool {
  * Sempre devolve o cliente ao pool, inclusive quando o rollback falha.
  */
 export async function withPostgresTransaction<T>(
-  callback: (client: PoolClient) => Promise<T>,
+  callback: (company: PoolClient) => Promise<T>,
 ): Promise<T> {
   const client = await getPostgresPool().connect();
 

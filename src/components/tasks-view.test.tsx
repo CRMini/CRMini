@@ -87,7 +87,7 @@ describe("Lista de tarefas", () => {
   it("mostra carregamento sem exibir o vazio enquanto a primeira resposta está pendente", async () => {
     let resolveTasks!: (response: Response) => void;
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
-      if (String(input) === "/api/clients") {
+      if (String(input) === "/api/companies") {
         return Promise.resolve(ok([]));
       }
       return new Promise((done) => {
@@ -114,7 +114,7 @@ describe("Lista de tarefas", () => {
 
   it("exibe as tarefas retornadas pela API", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/clients") return ok([]);
+      if (String(input) === "/api/companies") return ok([]);
       return ok([
         {
           id: "task-1",
@@ -123,7 +123,7 @@ describe("Lista de tarefas", () => {
           description: null,
           scheduled_at: "2026-10-26T12:00:00.000Z",
           status: "Aberto",
-          client_id: "client-1",
+          company_id: "client-1",
           contact_id: "contact-1",
           company_name: "Empresa Alfa",
           contact_name: "Pessoa Exemplo",
@@ -144,7 +144,7 @@ describe("Lista de tarefas", () => {
 
   it("exibe o estado vazio quando a API responde sem tarefas", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/clients") return ok([]);
+      if (String(input) === "/api/companies") return ok([]);
       return ok([]);
     });
 
@@ -161,7 +161,7 @@ describe("Lista de tarefas", () => {
 
   it("exibe a mensagem de erro e não o vazio quando a API falha", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/clients") return ok([]);
+      if (String(input) === "/api/companies") return ok([]);
       throw new Error("Falha ao carregar tarefas.");
     });
 

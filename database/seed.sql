@@ -1,6 +1,6 @@
 BEGIN;
 
-INSERT INTO clients (
+INSERT INTO companies (
   id, company_name, trade_name, tax_id, industry, website, phone, email,
   postal_code, street, street_number, complement, city, state, country, notes, logo_path
 ) VALUES
@@ -16,7 +16,7 @@ ON CONFLICT (id) DO UPDATE SET
   updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
 
 INSERT INTO contacts (
-  id, client_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary
+  id, company_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary
 ) VALUES
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', '11111111-1111-4111-8111-111111111111', 'Mariana Costa', 'Diretora de Operações', 'mariana.costa@auroratech.example.com', '+55 11 3333-1001', '+55 11 99911-1001', '1987-04-18', 'https://www.linkedin.com/in/mariana-costa-crm', 'Responsável pela decisão e patrocinadora do projeto.', 1),
   ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', '11111111-1111-4111-8111-111111111111', 'Rafael Mendes', 'Gerente de Tecnologia', 'rafael.mendes@auroratech.example.com', '+55 11 3333-1002', '+55 11 99911-1002', '1990-09-06', 'https://www.linkedin.com/in/rafael-mendes-tech', 'Contato técnico para integrações e segurança.', 0),
@@ -25,13 +25,13 @@ INSERT INTO contacts (
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc1', '33333333-3333-4333-8333-333333333333', 'Fernanda Alves', 'Diretora Comercial', 'fernanda.alves@horizonteengenharia.example.com', '+55 31 3333-3001', '+55 31 99933-3001', '1986-07-09', 'https://www.linkedin.com/in/fernanda-alves-eng', 'Contato principal para propostas e contratos.', 1),
   ('cccccccc-cccc-4ccc-8ccc-ccccccccccc2', '33333333-3333-4333-8333-333333333333', 'Lucas Ribeiro', 'Engenheiro de Projetos', 'lucas.ribeiro@horizonteengenharia.example.com', '+55 31 3333-3002', '+55 31 99933-3002', '1991-12-02', 'https://www.linkedin.com/in/lucas-ribeiro-projetos', 'Apoia o levantamento de requisitos e cronogramas.', 0)
 ON CONFLICT (id) DO UPDATE SET
-  client_id=excluded.client_id, full_name=excluded.full_name, job_title=excluded.job_title,
+  company_id=excluded.company_id, full_name=excluded.full_name, job_title=excluded.job_title,
   email=excluded.email, phone=excluded.phone, mobile=excluded.mobile, birthday=excluded.birthday,
   linkedin_url=excluded.linkedin_url, notes=excluded.notes, is_primary=excluded.is_primary,
   updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
 
 INSERT INTO opportunities (
-  id, name, client_id, contact_id, technology, value, currency, service_type, resources,
+  id, name, company_id, contact_id, technology, value, currency, service_type, resources,
   budget, budget_currency, notes, customer_need, offered_solution, project_hours,
   opened_at, expected_close_at, status, loss_reason
 ) VALUES
@@ -57,7 +57,7 @@ INSERT INTO opportunities (
    'Desenvolver uma aplicação para acompanhar cronogramas, custos e entregas.',
    '480', date('now', '-90 days'), date('now', '-30 days'), 'Perdida', 'Prazo')
 ON CONFLICT (id) DO UPDATE SET
-  name=excluded.name, client_id=excluded.client_id, contact_id=excluded.contact_id,
+  name=excluded.name, company_id=excluded.company_id, contact_id=excluded.contact_id,
   technology=excluded.technology, value=excluded.value, currency=excluded.currency,
   service_type=excluded.service_type, resources=excluded.resources, budget=excluded.budget,
   budget_currency=excluded.budget_currency, notes=excluded.notes,

@@ -1,10 +1,10 @@
-import ClientDetail from "@/components/client-detail";
+import { redirect } from "next/navigation";
 
-export default async function ClientDetailPage({
+export default async function ClientRedirectPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  return <ClientDetail id={id} />;
+  redirect(`/empresas/${id}`);
 }

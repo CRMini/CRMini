@@ -4,7 +4,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type {
-  ClientsRepository,
+  CompaniesRepository,
   ContactsRepository,
   DashboardRepository,
   OpportunitiesRepository,
@@ -25,7 +25,7 @@ const schemaFile = path.join(
 describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
   let client: Client;
   let repo: DashboardRepository;
-  let clientsRepo: ClientsRepository;
+  let companiesRepo: CompaniesRepository;
   let contactsRepo: ContactsRepository;
   let opportunitiesRepo: OpportunitiesRepository;
 
@@ -35,7 +35,7 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
     await client.connect();
     await client.query(fs.readFileSync(schemaFile, "utf8"));
     repo = (await import("./dashboard")).postgresDashboardRepository;
-    clientsRepo = (await import("./clients")).postgresClientsRepository;
+    companiesRepo = (await import("./companies")).postgresCompaniesRepository;
     contactsRepo = (await import("./contacts")).postgresContactsRepository;
     opportunitiesRepo = (await import("./opportunities"))
       .postgresOpportunitiesRepository;
@@ -43,7 +43,7 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
 
   beforeEach(async () => {
     await client.query(
-      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM clients;",
+      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
     );
   });
 
@@ -60,8 +60,8 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
   async function createCompany(
     companyName: string,
     contactNames: string[] = ["Contato Painel"],
-  ): Promise<{ clientId: string; contactId: string }> {
-    const created = await clientsRepo.createClient({
+  ): Promise<{ companyId: string; contactId: string }> {
+    const created = await companiesRepo.createCompany({
       company_name: companyName,
       contacts: contactNames.map((full_name, index) => ({
         full_name,
@@ -69,20 +69,20 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
       })),
     });
     const { rows } = await client.query<{ id: string }>(
-      "SELECT id FROM contacts WHERE client_id = $1 AND is_primary = 1",
+      "SELECT id FROM contacts WHERE company_id = $1 AND is_primary = 1",
       [created.id],
     );
-    return { clientId: created.id, contactId: rows[0].id };
+    return { companyId: created.id, contactId: rows[0].id };
   }
 
   async function createOpportunityFor(
-    clientId: string,
+    companyId: string,
     contactId: string,
     body: Record<string, unknown> = {},
   ): Promise<Record<string, any>> {
     return (await opportunitiesRepo.createOpportunity({
       name: "Oportunidade",
-      client_id: clientId,
+      company_id: companyId,
       contact_id: contactId,
       ...body,
     })) as Record<string, any>;
@@ -90,23 +90,23 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
 
   describe("getMetrics", () => {
     it("conta e agrega valores de oportunidades abertas por moeda", async () => {
-      const { clientId, contactId } = await createCompany("Painel Ltda.");
+      const { companyId, contactId } = await createCompany("Painel Ltda.");
 
-      await createOpportunityFor(clientId, contactId, {
+      await createOpportunityFor(companyId, contactId, {
         name: "Aberta BRL",
         value: "1000.10",
       });
-      await createOpportunityFor(clientId, contactId, {
+      await createOpportunityFor(companyId, contactId, {
         name: "Aberta USD",
         value: "200.20",
         currency: "USD",
       });
-      await createOpportunityFor(clientId, contactId, {
+      await createOpportunityFor(companyId, contactId, {
         name: "Ganha fora do somatório",
         value: "9999.99",
         status: "Ganha",
       });
-      await createOpportunityFor(clientId, contactId, { name: "Sem valor" });
+      await createOpportunityFor(companyId, contactId, { name: "Sem valor" });
 
       const metrics = await repo.getMetrics();
 
@@ -120,13 +120,13 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
     });
 
     it("conta apenas contatos ativos no painel", async () => {
-      const { clientId } = await createCompany("Painel Soft Delete Ltda.", [
+      const { companyId } = await createCompany("Painel Soft Delete Ltda.", [
         "Contato Ativo",
         "Contato Inativo",
       ]);
       const { rows } = await client.query<{ id: string }>(
-        "SELECT id FROM contacts WHERE client_id = $1 AND full_name = $2",
-        [clientId, "Contato Inativo"],
+        "SELECT id FROM contacts WHERE company_id = $1 AND full_name = $2",
+        [companyId, "Contato Inativo"],
       );
       await contactsRepo.deactivateContact(rows[0].id);
 
@@ -148,11 +148,11 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
     });
 
     it("calcula taxa de conversão arredondada", async () => {
-      const { clientId, contactId } = await createCompany("Conversão Ltda.");
+      const { companyId, contactId } = await createCompany("Conversão Ltda.");
 
-      await createOpportunityFor(clientId, contactId, { status: "Ganha" });
-      await createOpportunityFor(clientId, contactId, { status: "Ganha" });
-      await createOpportunityFor(clientId, contactId, {
+      await createOpportunityFor(companyId, contactId, { status: "Ganha" });
+      await createOpportunityFor(companyId, contactId, { status: "Ganha" });
+      await createOpportunityFor(companyId, contactId, {
         status: "Perdida",
         loss_reason: "Preço",
       });
@@ -169,11 +169,11 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
       const a = await createCompany("Recentes Ltda.", ["Contato Recente"]);
       const b = await createCompany("Outra S.A.", ["Outro Contato"]);
 
-      const first = await createOpportunityFor(a.clientId, a.contactId, {
+      const first = await createOpportunityFor(a.companyId, a.contactId, {
         name: "Primeira",
         value: "1200.00",
       });
-      const second = await createOpportunityFor(b.clientId, b.contactId, {
+      const second = await createOpportunityFor(b.companyId, b.contactId, {
         name: "Segunda",
         value: "800.00",
         currency: "USD",
@@ -202,12 +202,12 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
     });
 
     it("limita a quatro oportunidades ordenadas por created_at desc", async () => {
-      const { clientId, contactId } = await createCompany("Limite Ltda.");
+      const { companyId, contactId } = await createCompany("Limite Ltda.");
 
       // created_at explícito e distinto: inserts no mesmo milissegundo empatam
       // e a ordenação "mais recentes" ficaria indefinida.
       for (let index = 1; index <= 5; index += 1) {
-        const created = await createOpportunityFor(clientId, contactId, {
+        const created = await createOpportunityFor(companyId, contactId, {
           name: `Oportunidade ${index}`,
         });
         await client.query(

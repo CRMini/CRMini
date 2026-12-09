@@ -632,7 +632,7 @@ describe("Conversão do lead", () => {
         if (url === "/api/leads/lead-1/convert" && init?.method === "POST")
           return jsonResponse(
             {
-              client_id: "client-1",
+              company_id: "client-1",
               contact_id: "contact-1",
               opportunity_id: "opp-1",
             },

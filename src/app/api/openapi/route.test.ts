@@ -25,8 +25,8 @@ describe("GET /api/openapi", () => {
     expect(Object.keys(body.paths).sort()).toEqual(
       [
         "/api/cep",
-        "/api/clients",
-        "/api/clients/{id}",
+        "/api/companies",
+        "/api/companies/{id}",
         "/api/company/from-site",
         "/api/contacts",
         "/api/contacts/{id}",

@@ -1,11 +1,8 @@
 import type { ContactImportInput, ContactImportOutcome } from "./contracts";
 import { getRepositories } from "./registry";
 
-export type {
-  ContactImportInput,
-  ContactImportOutcome,
-  ContactImportStatus,
-} from "./contracts";
+export type { ContactImportInput } from "./contracts";
+export type { ContactImportOutcome, ContactImportStatus } from "./contracts";
 
 export function createContact(input: Record<string, any>): Promise<unknown> {
   return getRepositories().contacts.createContact(input);
@@ -37,11 +34,7 @@ export function listContacts(
   industry: string | null,
   includeInactive = false,
 ): Promise<Record<string, any>[]> {
-  return getRepositories().contacts.listContacts(
-    query,
-    industry,
-    includeInactive,
-  );
+  return getRepositories().contacts.listContacts(query, industry, includeInactive);
 }
 
 export function planContactImport(

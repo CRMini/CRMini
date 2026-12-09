@@ -30,7 +30,7 @@ const validTask = () => ({
   contact_type: "email",
   subject: "Retornar proposta",
   scheduled_at: "2026-10-12T09:00:00-03:00",
-  client_id: "client-1",
+  company_id: "client-1",
   contact_id: "contact-1",
 });
 
@@ -38,8 +38,14 @@ describe("GET /api/tasks", () => {
   beforeEach(() => listTasks.mockReset().mockResolvedValue([]));
 
   it("requests tasks without a date range when date is omitted", async () => {
+    listTasks.mockResolvedValue([
+      { id: "task-1", company_id: "client-1", subject: "Retornar proposta" },
+    ]);
     const response = await GET(new NextRequest("http://localhost/api/tasks"));
     expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([
+      { id: "task-1", company_id: "client-1", subject: "Retornar proposta" },
+    ]);
     expect(listTasks).toHaveBeenCalledWith(null, null, null);
   });
 
@@ -98,8 +104,8 @@ describe("POST /api/tasks", () => {
   it.each([
     ["assunto vazio", { ...validTask(), subject: "   " }, "Informe um assunto (até 200 caracteres)."],
     ["tipo inválido", { ...validTask(), contact_type: "sms" }, "Tipo de contato inválido."],
-    ["cliente ausente", { ...validTask(), client_id: undefined }, "Informe cliente e contato."],
-    ["contato ausente", { ...validTask(), contact_id: undefined }, "Informe cliente e contato."],
+    ["cliente ausente", { ...validTask(), company_id: undefined }, "Informe empresa e contato."],
+    ["contato ausente", { ...validTask(), contact_id: undefined }, "Informe empresa e contato."],
     ["data/hora inválida", { ...validTask(), scheduled_at: "não é data" }, "Informe uma data e hora válidas."],
   ])("retorna 400 para %s", async (_label, body, message) => {
     const response = await POST(postRequest(body));
@@ -116,12 +122,28 @@ describe("POST /api/tasks", () => {
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
-      error: "Cliente ativo ou contato válido não encontrado.",
+      error: "Empresa ativa ou contato válido não encontrado.",
     });
   });
 
+  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
+    const response = await POST(
+      postRequest({ ...validTask(), client_id: "client-1", company_id: "company-2" }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Informe empresa e contato.",
+    });
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
   it("cria a tarefa e retorna 201", async () => {
-    createTask.mockResolvedValue({ id: "task-1", subject: "Retornar proposta" });
+    createTask.mockResolvedValue({
+      id: "task-1",
+      company_id: "client-1",
+      subject: "Retornar proposta",
+    });
 
     const payload = validTask();
     const response = await POST(postRequest(payload));
@@ -129,9 +151,16 @@ describe("POST /api/tasks", () => {
     expect(response.status).toBe(201);
     await expect(response.json()).resolves.toEqual({
       id: "task-1",
+      company_id: "client-1",
       subject: "Retornar proposta",
     });
-    expect(createTask).toHaveBeenCalledWith(payload);
+    expect(createTask).toHaveBeenCalledWith({
+      contact_type: "email",
+      subject: "Retornar proposta",
+      scheduled_at: "2026-10-12T09:00:00-03:00",
+      company_id: "client-1",
+      contact_id: "contact-1",
+    });
   });
 
   it("retorna 400 quando o repositório lança exceção", async () => {
