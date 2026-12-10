@@ -1865,12 +1865,29 @@ main.records-page .company-logo img {
 .task-row {
   grid-template-columns:
     44px minmax(96px, 1.1fr) minmax(100px, 1fr) minmax(92px, 0.7fr)
-    minmax(100px, 132px);
+    minmax(190px, auto);
 }
 .task-date {
   font-size: 11px;
   color: #666;
   white-space: nowrap;
+}
+main.records-page .task-row-controls {
+  display: grid;
+  justify-items: end;
+  gap: 7px;
+  min-width: 0;
+}
+main.records-page .task-display-status {
+  color: #555e55;
+  font-size: 10px;
+  font-weight: 600;
+}
+main.records-page .task-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
 }
 @media (max-width: 900px) {
   .task-list-header {
@@ -1904,6 +1921,22 @@ main.records-page .company-logo img {
     grid-column: 2;
     grid-row: 4;
     justify-content: flex-start;
+  }
+  main.records-page .task-row-controls {
+    grid-column: 2;
+    grid-row: 4;
+    justify-items: start;
+  }
+  main.records-page .task-row-actions {
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 600px) {
+  main.records-page .task-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  main.records-page .task-row-controls {
+    grid-row: 4;
   }
 }
 /* Navegação global fixa, sem conteúdo promocional nem rolagem própria. */
