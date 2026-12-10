@@ -44,6 +44,27 @@ export type ContactImportOutcome = {
   existingContactId?: string;
 };
 
+export type TaskContext =
+  | { type: "company"; id: string }
+  | { type: "contact"; id: string }
+  | { type: "opportunity"; id: string }
+  | { type: "lead"; id: string };
+
+export type CreateTaskInput = {
+  contact_type: string;
+  subject: string;
+  description?: string | null;
+  scheduled_at: string;
+  /** Contexto principal da tarefa (empresa, contato, oportunidade ou lead). */
+  context?: TaskContext;
+  /** Contato relacionado opcional; aceito apenas com contexto `company`. */
+  related_contact_id?: string;
+  /** Legacy company context accepted for existing API clients. */
+  company_id?: string;
+  /** Legacy company context accepted for existing API clients. */
+  contact_id?: string;
+};
+
 export interface CompaniesRepository {
   listCompanies(search: string | null): Promise<Record<string, any>[]>;
   listCompanyOptions(includeInactive?: boolean): Promise<
@@ -115,7 +136,7 @@ export interface TasksRepository {
     status: string | null,
   ): Promise<Record<string, any>[]>;
   createTask(
-    body: Record<string, unknown>,
+    body: CreateTaskInput,
   ): Promise<Record<string, any> | null>;
   updateTaskStatus(
     id: string,

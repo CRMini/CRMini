@@ -6,20 +6,35 @@ vi.hoisted(() => {
 
 import { getDb } from "@/lib/db";
 import { saoPauloDayRange } from "@/lib/task-date";
-import { createCompany, deactivateCompany } from "./companies";
-import { createTask, listTasks, updateTaskStatus } from "./tasks";
+import {
+  createCompany,
+  deactivateCompany,
+} from "./sqlite/companies";
+import { createOpportunity } from "./sqlite/opportunities";
+import { createTask, listTasks, updateTaskStatus } from "./sqlite/tasks";
+import type { TaskContext } from "./contracts";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+    "DELETE FROM tasks; DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
 let companyId: string;
 let contactId: string;
+let otherCompanyId: string;
+let opportunityId: string;
+let leadId: string;
 
 beforeEach(async () => {
   cleanTables();
+  getDb()
+    .prepare("INSERT OR IGNORE INTO industries (id, name) VALUES (?, ?)")
+    .run("industry-tasks-test", "Indústria Fictícia");
+  getDb()
+    .prepare("INSERT OR IGNORE INTO segments (id, name) VALUES (?, ?)")
+    .run("segment-tasks-test", "Segmento Fictício");
+
   const client = await createCompany({
     company_name: "Empresa de Tarefas Ltda.",
     contacts: [{ full_name: "Contato de Tarefas", is_primary: true }],
@@ -30,6 +45,52 @@ beforeEach(async () => {
       .prepare("SELECT id FROM contacts WHERE company_id = ?")
       .get(companyId) as { id: string }
   ).id;
+
+  const otherClient = await createCompany({
+    company_name: "Outra Empresa de Tarefas S.A.",
+    contacts: [{ full_name: "Outro Contato de Tarefas" }],
+  });
+  otherCompanyId = otherClient.id;
+
+  const opportunity = await createOpportunity({
+    name: "Oportunidade de Tarefas",
+    company_id: companyId,
+    contact_id: contactId,
+  });
+  opportunityId = String(opportunity!.id);
+
+  leadId = "lead-tasks-fixture";
+  getDb()
+    .prepare(
+      `INSERT INTO leads (
+        id, company_name, trade_name, tax_id, industry_id, segment_id,
+        revenue_band, employee_band, street, street_number, neighborhood,
+        city_id, state, postal_code, country_id, lead_source_id,
+        contact_first_name, contact_last_name
+      ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      )`,
+    )
+    .run(
+      leadId,
+      "Lead de Tarefas Ltda.",
+      "Lead Tarefas",
+      "00000000000000",
+      "industry-tasks-test",
+      "segment-tasks-test",
+      "Até R$ 10 milhões",
+      "1-50",
+      "Rua Fictícia",
+      "10",
+      "Centro",
+      "city-sao-paulo",
+      "SP",
+      "01000-000",
+      "country-brasil",
+      "lead-source-site",
+      "Pessoa",
+      "Lead",
+    );
 });
 
 const baseTask = () => ({
@@ -41,6 +102,14 @@ const baseTask = () => ({
   contact_id: contactId,
 });
 
+const taskWithContext = (context: TaskContext) => ({
+  contact_type: "email",
+  subject: "Retornar proposta",
+  description: null,
+  scheduled_at: "2026-10-12T09:00:00-03:00",
+  context,
+});
+
 describe("createTask", () => {
   it("cria tarefa com assunto limpo e instante normalizado em UTC", async () => {
     const created = (await createTask(baseTask())) as Record<string, unknown>;
@@ -49,6 +118,137 @@ describe("createTask", () => {
     expect(created.subject).toBe("Retornar proposta");
     expect(created.scheduled_at).toBe("2026-10-12T12:00:00.000Z");
     expect(created.status).toBe("Aberto");
+  });
+
+  it("mantém o contexto company recebido no payload legado", async () => {
+    const created = (await createTask(baseTask())) as Record<string, any>;
+
+    expect(created.context).toEqual({ type: "company", id: companyId });
+    expect(created).toMatchObject({
+      company_id: companyId,
+      contact_id: contactId,
+    });
+    expect(
+      getDb()
+        .prepare("SELECT entity_type, entity_id FROM task_entity_links WHERE task_id = ?")
+        .all(created.id),
+    ).toEqual([{ entity_type: "company", entity_id: companyId }]);
+    expect(
+      getDb()
+        .prepare("SELECT contact_id FROM task_contact_associations WHERE task_id = ?")
+        .get(created.id),
+    ).toEqual({ contact_id: contactId });
+  });
+
+  it("cria contexto company informado explicitamente", async () => {
+    const created = (await createTask(
+      {
+        ...taskWithContext({ type: "company", id: companyId }),
+        related_contact_id: contactId,
+      },
+    )) as Record<string, any>;
+
+    expect(created.context).toEqual({ type: "company", id: companyId });
+    expect(created.company_id).toBe(companyId);
+    expect(created.contact_id).toBe(contactId);
+  });
+
+  it("cria contexto explícito de empresa sem contato relacionado", async () => {
+    const created = (await createTask(
+      taskWithContext({ type: "company", id: companyId }),
+    )) as Record<string, any>;
+
+    expect(created.context).toEqual({ type: "company", id: companyId });
+    expect(created.company_id).toBe(companyId);
+    expect(created.contact_id).toBeNull();
+    expect(
+      getDb()
+        .prepare("SELECT count(*) AS count FROM task_contact_associations WHERE task_id = ?")
+        .get(created.id),
+    ).toEqual({ count: 0 });
+  });
+
+  it("cria contexto direto de contato e resolve os rótulos da empresa e contato", async () => {
+    const created = (await createTask(
+      taskWithContext({ type: "contact", id: contactId }),
+    )) as Record<string, any>;
+    const listed = (await listTasks(null, null, null)).find(
+      (task) => task.id === created.id,
+    )!;
+
+    expect(created.context).toEqual({ type: "contact", id: contactId });
+    expect(created).toMatchObject({
+      company_id: companyId,
+      contact_id: contactId,
+    });
+    expect(listed).toMatchObject({
+      company_name: "Empresa de Tarefas Ltda.",
+      contact_name: "Contato de Tarefas",
+    });
+  });
+
+  it("cria contexto oportunidade e deriva os rótulos da oportunidade vinculada", async () => {
+    const created = (await createTask(
+      taskWithContext({ type: "opportunity", id: opportunityId }),
+    )) as Record<string, any>;
+    const listed = (await listTasks(null, null, null)).find(
+      (task) => task.id === created.id,
+    )!;
+
+    expect(created.context).toEqual({ type: "opportunity", id: opportunityId });
+    expect(created).toMatchObject({
+      company_id: companyId,
+      contact_id: contactId,
+    });
+    expect(listed).toMatchObject({
+      company_name: "Empresa de Tarefas Ltda.",
+      contact_name: "Contato de Tarefas",
+    });
+  });
+
+  it("cria contexto de lead ativo e deriva os rótulos do lead", async () => {
+    const created = (await createTask(
+      taskWithContext({ type: "lead", id: leadId }),
+    )) as Record<string, any>;
+    const listed = (await listTasks(null, null, null)).find(
+      (task) => task.id === created.id,
+    )!;
+
+    expect(created.context).toEqual({ type: "lead", id: leadId });
+    expect(created).toMatchObject({
+      company_id: null,
+      contact_id: null,
+    });
+    expect(listed).toMatchObject({
+      company_name: "Lead de Tarefas Ltda.",
+      contact_name: "Pessoa Lead",
+    });
+  });
+
+  it.each([
+    ["empresa", { type: "company", id: "missing-company" }],
+    ["contato", { type: "contact", id: "missing-contact" }],
+    ["oportunidade", { type: "opportunity", id: "missing-opportunity" }],
+    ["lead", { type: "lead", id: "missing-lead" }],
+  ] as Array<[string, TaskContext]>)(
+    "retorna null para contexto de %s inexistente",
+    async (_label, context) => {
+      await expect(createTask(taskWithContext(context))).resolves.toBeNull();
+    },
+  );
+
+  it("rejeita associação empresa-contato incompatível nos formatos legado e explícito", async () => {
+    const legacyTask = {
+      ...baseTask(),
+      company_id: otherCompanyId,
+    };
+    const explicitTask = {
+      ...taskWithContext({ type: "company", id: otherCompanyId }),
+      related_contact_id: contactId,
+    };
+
+    await expect(createTask(legacyTask)).resolves.toBeNull();
+    await expect(createTask(explicitTask)).resolves.toBeNull();
   });
 
   it("retorna null para cliente desativado", async () => {
@@ -67,13 +267,73 @@ describe("createTask", () => {
         .get(other.id) as { id: string }
     ).id;
 
-    expect(await createTask({ ...baseTask(), contact_id: otherContactId })).toBeNull();
+    await expect(
+      createTask({
+        ...taskWithContext({ type: "company", id: companyId }),
+        related_contact_id: otherContactId,
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it("retorna null para contato e lead desativados", async () => {
+    getDb().prepare("UPDATE contacts SET is_active = 0 WHERE id = ?").run(contactId);
+    getDb().prepare("UPDATE leads SET is_active = 0 WHERE id = ?").run(leadId);
+
+    await expect(
+      createTask(taskWithContext({ type: "contact", id: contactId })),
+    ).resolves.toBeNull();
+    await expect(
+      createTask(taskWithContext({ type: "lead", id: leadId })),
+    ).resolves.toBeNull();
   });
 
   it("rejeita assunto vazio pela constraint do schema", async () => {
     await expect(
       createTask({ ...baseTask(), subject: "   " }),
     ).rejects.toThrow(/subject/);
+  });
+
+  it("reverte tarefa e vínculo quando a associação opcional falha", async () => {
+    getDb().exec(`
+      CREATE TRIGGER fail_task_contact_association
+      BEFORE INSERT ON task_contact_associations
+      BEGIN
+        SELECT RAISE(ABORT, 'association insert failed');
+      END;
+    `);
+
+    try {
+      await expect(createTask(baseTask())).rejects.toThrow(
+        "association insert failed",
+      );
+      expect(
+        getDb().prepare("SELECT count(*) AS count FROM tasks").get(),
+      ).toEqual({ count: 0 });
+      expect(
+        getDb().prepare("SELECT count(*) AS count FROM task_entity_links").get(),
+      ).toEqual({ count: 0 });
+    } finally {
+      getDb().exec("DROP TRIGGER fail_task_contact_association");
+    }
+  });
+
+  it("remove vínculos em cascata ao excluir a tarefa", async () => {
+    const created = (await createTask(baseTask())) as Record<string, unknown>;
+
+    getDb().prepare("DELETE FROM tasks WHERE id = ?").run(created.id);
+
+    expect(
+      getDb()
+        .prepare("SELECT count(*) AS count FROM task_entity_links WHERE task_id = ?")
+        .get(created.id),
+    ).toEqual({ count: 0 });
+    expect(
+      getDb()
+        .prepare(
+          "SELECT count(*) AS count FROM task_contact_associations WHERE task_id = ?",
+        )
+        .get(created.id),
+    ).toEqual({ count: 0 });
   });
 });
 

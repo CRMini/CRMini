@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateTask } from "./task-validation";
+import { parseTaskContext, validateTask } from "./task-validation";
 
 const validTask = {
   contact_type: "email",
@@ -23,6 +23,68 @@ describe("validateTask", () => {
     expect(
       validateTask({ ...validTask, description: "x".repeat(5000) }),
     ).toBeNull();
+  });
+
+  it("aceita empresa sem contato e os quatro contextos explícitos", () => {
+    expect(
+      validateTask({
+        contact_type: "email",
+        subject: "Tarefa válida",
+        scheduled_at: "2026-10-09T14:00:00-03:00",
+        context: { type: "company", id: "company-id" },
+      }),
+    ).toBeNull();
+
+    for (const context of [
+      { type: "company", id: "company-id" },
+      { type: "contact", id: "contact-id" },
+      { type: "opportunity", id: "opportunity-id" },
+      { type: "lead", id: "lead-id" },
+    ]) {
+      expect(
+        parseTaskContext({
+          context,
+          contact_type: "email",
+          subject: "Tarefa válida",
+          scheduled_at: "2026-10-09T14:00:00-03:00",
+        }),
+      ).toEqual({ context, relatedContactId: null });
+    }
+  });
+
+  it("aceita contato relacionado opcional somente em contexto company", () => {
+    expect(
+      parseTaskContext({
+        context: { type: "company", id: "company-id" },
+        related_contact_id: "contact-id",
+      }),
+    ).toEqual({
+      context: { type: "company", id: "company-id" },
+      relatedContactId: "contact-id",
+    });
+  });
+
+  it.each([
+    ["contato legado sem empresa", { contact_id: "contact-id" }],
+    ["contato legado inválido", { ...validTask, contact_id: 7 }],
+    ["contexto desconhecido", { context: { type: "event", id: "event-id" } }],
+    ["id de contexto ausente", { context: { type: "lead", id: " " } }],
+    [
+      "contexto misturado com payload legado",
+      {
+        context: { type: "company", id: "company-id" },
+        company_id: "company-id",
+      },
+    ],
+    [
+      "contato relacionado fora de empresa",
+      {
+        context: { type: "lead", id: "lead-id" },
+        related_contact_id: "contact-id",
+      },
+    ],
+  ])("rejeita %s", (_label, body) => {
+    expect(parseTaskContext(body)).toBeNull();
   });
 
   it.each([

@@ -34,6 +34,12 @@ const validTask = () => ({
   contact_id: "contact-1",
 });
 
+const validTaskFields = () => ({
+  contact_type: "email",
+  subject: "Retornar proposta",
+  scheduled_at: "2026-10-12T09:00:00-03:00",
+});
+
 describe("GET /api/tasks", () => {
   beforeEach(() => listTasks.mockReset().mockResolvedValue([]));
 
@@ -97,16 +103,33 @@ describe("POST /api/tasks", () => {
     );
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: "Dados inválidos." });
+    await expect(response.json()).resolves.toEqual({
+      error: "Dados inválidos.",
+    });
     expect(createTask).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["assunto vazio", { ...validTask(), subject: "   " }, "Informe um assunto (até 200 caracteres)."],
-    ["tipo inválido", { ...validTask(), contact_type: "sms" }, "Tipo de contato inválido."],
-    ["cliente ausente", { ...validTask(), company_id: undefined }, "Informe empresa e contato."],
-    ["contato ausente", { ...validTask(), contact_id: undefined }, "Informe empresa e contato."],
-    ["data/hora inválida", { ...validTask(), scheduled_at: "não é data" }, "Informe uma data e hora válidas."],
+    [
+      "assunto vazio",
+      { ...validTask(), subject: "   " },
+      "Informe um assunto (até 200 caracteres).",
+    ],
+    [
+      "tipo inválido",
+      { ...validTask(), contact_type: "sms" },
+      "Tipo de contato inválido.",
+    ],
+    [
+      "cliente ausente",
+      { ...validTask(), company_id: undefined },
+      "Informe empresa e contato.",
+    ],
+    [
+      "data/hora inválida",
+      { ...validTask(), scheduled_at: "não é data" },
+      "Informe uma data e hora válidas.",
+    ],
   ])("retorna 400 para %s", async (_label, body, message) => {
     const response = await POST(postRequest(body));
 
@@ -115,33 +138,85 @@ describe("POST /api/tasks", () => {
     expect(createTask).not.toHaveBeenCalled();
   });
 
-  it("retorna 400 quando cliente ou contato não são válidos", async () => {
-    createTask.mockResolvedValue(null);
-
-    const response = await POST(postRequest(validTask()));
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({
-      error: "Empresa ativa ou contato válido não encontrado.",
+  it.each([
+    {
+      label: "empresa",
+      context: { type: "company", id: "company-1" },
+      related_contact_id: "contact-1",
+    },
+    { label: "contato", context: { type: "contact", id: "contact-1" } },
+    {
+      label: "oportunidade",
+      context: { type: "opportunity", id: "opportunity-1" },
+    },
+    { label: "lead", context: { type: "lead", id: "lead-1" } },
+  ])("aceita contexto de $label", async ({ context, related_contact_id }) => {
+    const payload = {
+      ...validTaskFields(),
+      context,
+      ...(related_contact_id ? { related_contact_id } : {}),
+    };
+    createTask.mockResolvedValue({
+      id: "task-1",
+      ...payload,
+      company_name: context.type === "company" ? "Empresa exemplo" : null,
+      contact_name: related_contact_id ? "Contato exemplo" : null,
+      ...(context.type === "company"
+        ? { company_id: context.id, contact_id: related_contact_id }
+        : {}),
     });
+
+    const response = await POST(postRequest(payload));
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      id: "task-1",
+      context,
+      ...(context.type === "company"
+        ? {
+            company_name: "Empresa exemplo",
+            contact_name: "Contato exemplo",
+            company_id: context.id,
+            contact_id: related_contact_id,
+          }
+        : {}),
+    });
+    expect(createTask).toHaveBeenCalledWith(payload);
   });
 
-  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
-    const response = await POST(
-      postRequest({ ...validTask(), client_id: "client-1", company_id: "company-2" }),
-    );
-
-    expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({
-      error: "Informe empresa e contato.",
+  it("aceita contexto explícito de empresa sem contato relacionado", async () => {
+    const payload = {
+      ...validTaskFields(),
+      context: { type: "company", id: "company-1" },
+    };
+    createTask.mockResolvedValue({
+      id: "task-1",
+      ...payload,
+      company_id: "company-1",
+      contact_id: null,
+      company_name: "Empresa exemplo",
+      contact_name: null,
     });
-    expect(createTask).not.toHaveBeenCalled();
+
+    const response = await POST(postRequest(payload));
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      id: "task-1",
+      context: payload.context,
+      company_id: "company-1",
+      contact_id: null,
+      company_name: "Empresa exemplo",
+      contact_name: null,
+    });
+    expect(createTask).toHaveBeenCalledWith(payload);
   });
 
-  it("cria a tarefa e retorna 201", async () => {
+  it("mantém compatibilidade com empresa e contato legados", async () => {
     createTask.mockResolvedValue({
       id: "task-1",
       company_id: "client-1",
+      contact_id: "contact-1",
       subject: "Retornar proposta",
     });
 
@@ -149,18 +224,93 @@ describe("POST /api/tasks", () => {
     const response = await POST(postRequest(payload));
 
     expect(response.status).toBe(201);
-    await expect(response.json()).resolves.toEqual({
+    await expect(response.json()).resolves.toMatchObject({
       id: "task-1",
-      company_id: "client-1",
-      subject: "Retornar proposta",
-    });
-    expect(createTask).toHaveBeenCalledWith({
-      contact_type: "email",
-      subject: "Retornar proposta",
-      scheduled_at: "2026-10-12T09:00:00-03:00",
       company_id: "client-1",
       contact_id: "contact-1",
     });
+    expect(createTask).toHaveBeenCalledWith(payload);
+  });
+
+  it("mantém compatibilidade com empresa legada sem contato", async () => {
+    const payload = { ...validTask(), contact_id: undefined };
+    createTask.mockResolvedValue({
+      id: "task-1",
+      company_id: "client-1",
+      contact_id: null,
+      subject: "Retornar proposta",
+    });
+
+    const response = await POST(postRequest(payload));
+
+    expect(response.status).toBe(201);
+    expect(createTask).toHaveBeenCalledWith(payload);
+  });
+
+  it.each([
+    [
+      "contexto desconhecido",
+      { ...validTaskFields(), context: { type: "other", id: "x" } },
+    ],
+    [
+      "contexto incompleto",
+      { ...validTaskFields(), context: { type: "lead" } },
+    ],
+    [
+      "contato relacionado em contexto que não é empresa",
+      {
+        ...validTaskFields(),
+        context: { type: "contact", id: "contact-1" },
+        related_contact_id: "contact-2",
+      },
+    ],
+    [
+      "contexto misturado a empresa/contato legados",
+      {
+        ...validTaskFields(),
+        context: { type: "lead", id: "lead-1" },
+        company_id: "company-1",
+        contact_id: "contact-1",
+      },
+    ],
+  ])("retorna 400 para %s", async (_label, payload) => {
+    const response = await POST(postRequest(payload));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toHaveProperty("error");
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it("retorna 400 quando o contexto não existe ou não é válido", async () => {
+    createTask.mockResolvedValue(null);
+
+    const response = await POST(
+      postRequest({
+        ...validTaskFields(),
+        context: { type: "opportunity", id: "missing-opportunity" },
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Contexto inválido ou inexistente.",
+    });
+  });
+
+  it("rejeita campos de cliente legados e canônicos conflitantes", async () => {
+    const response = await POST(
+      postRequest({
+        ...validTask(),
+        client_id: "client-1",
+        company_id: "company-2",
+      }),
+    );
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Informe um contexto válido.",
+    });
+    expect(createTask).not.toHaveBeenCalled();
   });
 
   it("retorna 400 quando o repositório lança exceção", async () => {

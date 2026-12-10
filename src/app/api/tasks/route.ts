@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
+import type { CreateTaskInput } from "@/lib/repositories/contracts";
 import { createTask, listTasks } from "@/lib/repositories/tasks";
 import { saoPauloDayRange } from "@/lib/task-date";
 import { validateTask } from "@/lib/task-validation";
@@ -39,17 +40,17 @@ export async function POST(request: NextRequest) {
   if (!parsed.ok) return parsed.response;
   if (hasAmbiguousClientFields(parsed.body))
     return NextResponse.json(
-      { error: "Informe empresa e contato." },
+      { error: "Informe um contexto válido." },
       { status: 400 },
     );
   const body = toCompanyFields(parsed.body);
   const error = validateTask(body);
   if (error) return NextResponse.json({ error }, { status: 400 });
   try {
-    const created = await createTask(body);
+    const created = await createTask(body as CreateTaskInput);
     if (!created)
       return NextResponse.json(
-        { error: "Empresa ativa ou contato válido não encontrado." },
+        { error: "Contexto inválido ou inexistente." },
         { status: 400 },
       );
     return NextResponse.json(toCompanyFields(created), { status: 201 });

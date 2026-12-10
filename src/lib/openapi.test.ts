@@ -16,7 +16,11 @@ type Operation = {
   tags?: string[];
   summary?: string;
   parameters?: Parameter[];
-  responses?: Record<string, unknown>;
+  requestBody?: {
+    required?: boolean;
+    content?: Record<string, { schema?: Schema }>;
+  };
+  responses?: Record<string, { content?: Record<string, { schema?: Schema }> }>;
 };
 
 type PathItem = {
@@ -34,6 +38,10 @@ type Schema = {
   type?: string | string[];
   nullable?: unknown;
   anyOf?: Schema[];
+  oneOf?: Schema[];
+  not?: Schema;
+  $ref?: string;
+  additionalProperties?: boolean;
 };
 
 type Document = {
@@ -140,9 +148,10 @@ describe("Documento OpenAPI", () => {
           `${method.toUpperCase()} ${path} sem tags`,
         ).toBeGreaterThan(0);
         for (const tag of operation.tags ?? []) {
-          expect(validTags, `${method.toUpperCase()} ${path} usa tag ${tag}`).toContain(
-            tag,
-          );
+          expect(
+            validTags,
+            `${method.toUpperCase()} ${path} usa tag ${tag}`,
+          ).toContain(tag);
         }
       }
     }
@@ -158,8 +167,10 @@ describe("Documento OpenAPI", () => {
           `${method.toUpperCase()} ${path} sem operationId`,
         ).toBeTruthy();
         ids.push(operation.operationId as string);
-        expect(operation.summary, `${method.toUpperCase()} ${path} sem summary`)
-          .toBeTruthy();
+        expect(
+          operation.summary,
+          `${method.toUpperCase()} ${path} sem summary`,
+        ).toBeTruthy();
       }
     }
 
@@ -188,7 +199,10 @@ describe("Documento OpenAPI", () => {
       if (pathParams.length === 0) continue;
 
       for (const [method, operation] of pathOperations(pathItem)) {
-        const declared = [...(pathItem.parameters ?? []), ...(operation.parameters ?? [])];
+        const declared = [
+          ...(pathItem.parameters ?? []),
+          ...(operation.parameters ?? []),
+        ];
         for (const name of pathParams) {
           const parameter = declared.find(
             (candidate) => candidate.in === "path" && candidate.name === name,
@@ -236,7 +250,9 @@ describe("Documento OpenAPI", () => {
     ): Set<string> {
       if (Array.isArray(value)) {
         return new Set(
-          value.flatMap((item) => [...composedPropertyNames(item, visitedRefs)]),
+          value.flatMap((item) => [
+            ...composedPropertyNames(item, visitedRefs),
+          ]),
         );
       }
       if (typeof value !== "object" || value === null) return new Set();
@@ -252,7 +268,8 @@ describe("Documento OpenAPI", () => {
         const prefix = "#/components/schemas/";
         if (node.$ref.startsWith(prefix) && !visitedRefs.has(node.$ref)) {
           visitedRefs.add(node.$ref);
-          const referenced = document.components.schemas[node.$ref.slice(prefix.length)];
+          const referenced =
+            document.components.schemas[node.$ref.slice(prefix.length)];
           for (const name of composedPropertyNames(referenced, visitedRefs)) {
             names.add(name);
           }
@@ -314,8 +331,12 @@ describe("Documento OpenAPI", () => {
       }
 
       for (const [key, child] of Object.entries(node)) {
-        if (key === "allOf") {
-          walk(child, `${path}.${key}`, composedPropertyNames(node));
+        if (["allOf", "anyOf", "oneOf", "not"].includes(key)) {
+          walk(
+            child,
+            `${path}.${key}`,
+            new Set([...inheritedProperties, ...composedPropertyNames(node)]),
+          );
         } else {
           walk(child, `${path}.${key}`);
         }
@@ -370,6 +391,64 @@ describe("Documento OpenAPI", () => {
       "Aberto",
       "Concluído",
     ]);
+  });
+
+  it("documenta os contextos e o contrato HTTP de criação de tarefa", () => {
+    const contextBranches = document.components.schemas.TaskContext.oneOf ?? [];
+    expect(
+      contextBranches.map((branch) => branch.properties?.type?.enum),
+    ).toEqual([["company"], ["contact"], ["opportunity"], ["lead"]]);
+    expect(
+      contextBranches.map((branch) => branch.required),
+    ).toEqual(Array(4).fill(["type", "id"]));
+    expect(
+      contextBranches.every(
+        (branch) =>
+          Object.keys(branch.properties ?? {}).sort().join(",") === "id,type",
+      ),
+    ).toBe(true);
+
+    const createSchema = document.components.schemas.TaskCreate;
+    expect(createSchema.required).toEqual([
+      "contact_type",
+      "subject",
+      "scheduled_at",
+    ]);
+    expect(createSchema.properties?.context?.$ref).toBe(
+      "#/components/schemas/TaskContext",
+    );
+    expect(createSchema.oneOf).toHaveLength(2);
+    expect(createSchema.oneOf?.[0]?.required).toEqual(["context"]);
+    expect(createSchema.oneOf?.[0]?.not?.anyOf).toEqual([
+      { required: ["company_id"] },
+      { required: ["contact_id"] },
+    ]);
+    expect(createSchema.oneOf?.[1]?.required).toEqual(["company_id"]);
+    expect(createSchema.oneOf?.[1]?.not?.required).toEqual(["context"]);
+    expect(createSchema.properties?.related_contact_id?.type).toBe("string");
+    expect(
+      document.components.schemas.Task.properties?.context_type,
+    ).toBeUndefined();
+    expect(
+      document.components.schemas.Task.properties?.opportunity_id,
+    ).toBeUndefined();
+    expect(document.components.schemas.Task.properties?.lead_id).toBeUndefined();
+    expect(document.components.schemas.Task.required).not.toContain("contact_id");
+
+    const taskOperation = document.paths["/api/tasks"].post;
+    expect(taskOperation?.responses?.["400"]?.description).toContain(
+      "registro do contexto",
+    );
+    expect(
+      taskOperation?.requestBody?.content?.["application/json"]?.schema,
+    ).toEqual({ $ref: "#/components/schemas/TaskCreate" });
+    expect(
+      taskOperation?.responses?.["201"]?.content?.["application/json"]?.schema,
+    ).toEqual({ $ref: "#/components/schemas/Task" });
+    expect(document.components.schemas.Task.required).toContain("context");
+    expect(document.components.schemas.Task.properties?.context?.$ref).toBe(
+      "#/components/schemas/TaskContext",
+    );
   });
 
   it("usa os mesmos tipos de evento da validação real", () => {

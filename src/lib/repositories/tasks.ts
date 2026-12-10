@@ -1,4 +1,5 @@
 import { getRepositories } from "./registry";
+import type { CreateTaskInput } from "./contracts";
 
 export function listTasks(
   start: string | null,
@@ -9,7 +10,7 @@ export function listTasks(
 }
 
 export function createTask(
-  body: Record<string, unknown>,
+  body: CreateTaskInput,
 ): Promise<Record<string, any> | null> {
   return getRepositories().tasks.createTask(body);
 }

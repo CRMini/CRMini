@@ -6,10 +6,7 @@
  */
 import { COMPANY_PROFILE_FIELDS } from "./company-profile";
 import { eventTypes } from "./event-validation";
-import {
-  LEAD_DISQUALIFICATION_REASONS,
-  LEAD_STATUSES,
-} from "./lead-status";
+import { LEAD_DISQUALIFICATION_REASONS, LEAD_STATUSES } from "./lead-status";
 
 const statuses = [
   "Em andamento",
@@ -27,7 +24,6 @@ const taskStatuses = ["Aberto", "Concluído"];
 
 type JsonSchema = Record<string, unknown>;
 
-
 function ref(name: string): JsonSchema {
   return { $ref: `#/components/schemas/${name}` };
 }
@@ -36,7 +32,10 @@ function jsonContent(schema: JsonSchema): Record<string, unknown> {
   return { "application/json": { schema } };
 }
 
-function success(description: string, schema: JsonSchema): Record<string, unknown> {
+function success(
+  description: string,
+  schema: JsonSchema,
+): Record<string, unknown> {
   return { description, content: jsonContent(schema) };
 }
 
@@ -242,7 +241,10 @@ export const openApiDocument = {
         tags: ["Empresas"],
         summary: "Consulta uma empresa",
         responses: {
-          "200": success("Empresa encontrada, com contatos ativos.", ref("Company")),
+          "200": success(
+            "Empresa encontrada, com contatos ativos.",
+            ref("Company"),
+          ),
           "404": errorResponse("Empresa não encontrada."),
           "503": errorResponse("Erro ao consultar empresa."),
         },
@@ -282,13 +284,17 @@ export const openApiDocument = {
         operationId: "listContacts",
         tags: ["Contatos"],
         summary: "Lista contatos",
-        parameters: [qParameter, includeInactiveParameter, {
-          name: "segment",
-          in: "query",
-          required: false,
-          description: "Filtra pelo segmento/indústria da empresa.",
-          schema: { type: "string" },
-        }],
+        parameters: [
+          qParameter,
+          includeInactiveParameter,
+          {
+            name: "segment",
+            in: "query",
+            required: false,
+            description: "Filtra pelo segmento/indústria da empresa.",
+            schema: { type: "string" },
+          },
+        ],
         responses: {
           "200": success("Lista de contatos.", {
             type: "array",
@@ -415,7 +421,8 @@ export const openApiDocument = {
         ],
         responses: {
           "200": {
-            description: "Leads encontrados, do mais recente para o mais antigo.",
+            description:
+              "Leads encontrados, do mais recente para o mais antigo.",
             content: {
               "application/json": {
                 schema: { type: "array", items: ref("Lead") },
@@ -491,10 +498,7 @@ export const openApiDocument = {
           content: jsonContent(ref("LeadConversionInput")),
         },
         responses: {
-          "201": success(
-            "Lead convertido.",
-            ref("LeadConversionResult"),
-          ),
+          "201": success("Lead convertido.", ref("LeadConversionResult")),
           "400": errorResponse(
             "Lead já Qualificado, contato sem nome ou e-mail válido, ou oportunidade inválida.",
           ),
@@ -525,7 +529,9 @@ export const openApiDocument = {
             },
           },
           "404": errorResponse("Lead não encontrado."),
-          "500": errorResponse("Não foi possível carregar o histórico do lead."),
+          "500": errorResponse(
+            "Não foi possível carregar o histórico do lead.",
+          ),
         },
       },
     },
@@ -571,15 +577,17 @@ export const openApiDocument = {
         operationId: "listOpportunities",
         tags: ["Oportunidades"],
         summary: "Lista oportunidades",
-        parameters: [qParameter, companyIdQueryParameter, opportunityStatusQueryParameter],
+        parameters: [
+          qParameter,
+          companyIdQueryParameter,
+          opportunityStatusQueryParameter,
+        ],
         responses: {
           "200": success("Lista de oportunidades.", {
             type: "array",
             items: ref("Opportunity"),
           }),
-          "503": errorResponse(
-            "Não foi possível carregar as oportunidades.",
-          ),
+          "503": errorResponse("Não foi possível carregar as oportunidades."),
         },
       },
       post: {
@@ -690,7 +698,7 @@ export const openApiDocument = {
         responses: {
           "201": success("Tarefa criada.", ref("Task")),
           "400": errorResponse(
-            "Corpo inválido, tipo/assunto/data inválidos, descrição muito longa ou empresa/contato não encontrados.",
+            "Corpo, tipo, assunto, data ou contexto inválido; descrição longa demais ou registro do contexto não encontrado.",
           ),
         },
       },
@@ -850,11 +858,11 @@ export const openApiDocument = {
         ],
         responses: {
           "200": success("Endereço encontrado.", ref("CepAddress")),
-          "400": errorResponse("CEP não informado ou fora do formato de 8 dígitos."),
-          "404": errorResponse("CEP não encontrado no ViaCEP."),
-          "502": errorResponse(
-            "Não foi possível consultar o CEP no ViaCEP.",
+          "400": errorResponse(
+            "CEP não informado ou fora do formato de 8 dígitos.",
           ),
+          "404": errorResponse("CEP não encontrado no ViaCEP."),
+          "502": errorResponse("Não foi possível consultar o CEP no ViaCEP."),
         },
       },
     },
@@ -870,14 +878,15 @@ export const openApiDocument = {
           content: jsonContent(ref("SiteLookupRequest")),
         },
         responses: {
-          "200": success("Dados cadastrais encontrados.", ref("CompanyProfile")),
+          "200": success(
+            "Dados cadastrais encontrados.",
+            ref("CompanyProfile"),
+          ),
           "400": errorResponse(
             "Site não informado, inválido ou endereço bloqueado.",
           ),
           "404": errorResponse("Nenhum dado cadastral encontrado no site."),
-          "502": errorResponse(
-            "Não foi possível acessar o site informado.",
-          ),
+          "502": errorResponse("Não foi possível acessar o site informado."),
         },
       },
     },
@@ -1033,7 +1042,13 @@ export const openApiDocument = {
       Company: {
         type: "object",
         description: "Empresa empresa do CRM.",
-        required: ["id", "company_name", "is_active", "created_at", "updated_at"],
+        required: [
+          "id",
+          "company_name",
+          "is_active",
+          "created_at",
+          "updated_at",
+        ],
         properties: {
           id: { type: "string", format: "uuid" },
           company_name: { type: "string" },
@@ -1127,7 +1142,10 @@ export const openApiDocument = {
           neighborhood: { type: "string" },
           city_id: { type: "string" },
           state: { type: "string", description: "Sigla da UF." },
-          postal_code: { type: "string", description: "CEP com ou sem máscara." },
+          postal_code: {
+            type: "string",
+            description: "CEP com ou sem máscara.",
+          },
           country_id: { type: "string" },
           website: nullableString(),
           description: nullableString(),
@@ -1160,10 +1178,20 @@ export const openApiDocument = {
           },
           expected_timeframe: {
             type: ["string", "null"],
-            enum: [null, "Imediato", "3 meses", "6 meses", "12 meses", "Sem Previsão"],
+            enum: [
+              null,
+              "Imediato",
+              "3 meses",
+              "6 meses",
+              "12 meses",
+              "Sem Previsão",
+            ],
           },
           budget: decimalInput("Budget em BRL."),
-          bant_budget: { type: ["string", "null"], enum: [null, "Sim", "Não", "Em Definição"] },
+          bant_budget: {
+            type: ["string", "null"],
+            enum: [null, "Sim", "Não", "Em Definição"],
+          },
           bant_authority: {
             type: ["string", "null"],
             enum: [null, "Sim", "Influenciador", "Usuário", "Compras", "Outro"],
@@ -1171,12 +1199,25 @@ export const openApiDocument = {
           bant_authority_other: nullableString(
             "Obrigatório quando o decisor é Outro.",
           ),
-          bant_need: { type: ["string", "null"], enum: [null, "Sim", "Parcial", "Não"] },
-          bant_timing: { type: ["string", "null"], enum: [null, "Curto", "Médio", "Longo"] },
+          bant_need: {
+            type: ["string", "null"],
+            enum: [null, "Sim", "Parcial", "Não"],
+          },
+          bant_timing: {
+            type: ["string", "null"],
+            enum: [null, "Curto", "Médio", "Longo"],
+          },
           contact_history: nullableString(),
           communication_type: {
             type: ["string", "null"],
-            enum: [null, "Ligação", "E-mail", "WhatsApp", "Reunião", "Demonstração"],
+            enum: [
+              null,
+              "Ligação",
+              "E-mail",
+              "WhatsApp",
+              "Reunião",
+              "Demonstração",
+            ],
           },
           next_interaction_date: nullableString("Data civil YYYY-MM-DD."),
           next_interaction_time: nullableString("Hora HH:MM."),
@@ -1301,10 +1342,17 @@ export const openApiDocument = {
           service_type: nullableString(),
           resources: nullableString(),
           budget: decimalInput("Se ausente, herda o budget do lead."),
-          budget_currency: { type: ["string", "null"], enum: [null, ...currencies] },
+          budget_currency: {
+            type: ["string", "null"],
+            enum: [null, ...currencies],
+          },
           notes: nullableString("Se ausente, herda o histórico do contato."),
-          customer_need: nullableString("Se ausente, herda a dor identificada."),
-          offered_solution: nullableString("Se ausente, herda a solução desejada."),
+          customer_need: nullableString(
+            "Se ausente, herda a dor identificada.",
+          ),
+          offered_solution: nullableString(
+            "Se ausente, herda a solução desejada.",
+          ),
           project_hours: decimalInput("Horas de projeto."),
           opened_at: nullableString("Data civil YYYY-MM-DD."),
           expected_close_at: nullableString("Data civil YYYY-MM-DD."),
@@ -1599,7 +1647,8 @@ export const openApiDocument = {
       },
       Opportunity: {
         type: "object",
-        description: "Oportunidade comercial vinculada a uma empresa e contato.",
+        description:
+          "Oportunidade comercial vinculada a uma empresa e contato.",
         required: [
           "id",
           "name",
@@ -1622,7 +1671,7 @@ export const openApiDocument = {
           },
           technology: nullableString("Tecnologia."),
           value: nullableString(
-            "Valor em decimal canônico (ex.: `\"1234.56\"`), não negativo.",
+            'Valor em decimal canônico (ex.: `"1234.56"`), não negativo.',
           ),
           currency: {
             type: "string",
@@ -1632,7 +1681,7 @@ export const openApiDocument = {
           service_type: nullableString("Tipo de serviço."),
           resources: nullableString("Recursos."),
           budget: nullableString(
-            "Budget em decimal canônico (ex.: `\"1234.56\"`), não negativo.",
+            'Budget em decimal canônico (ex.: `"1234.56"`), não negativo.',
           ),
           budget_currency: {
             anyOf: [{ type: "string", enum: currencies }, { type: "null" }],
@@ -1653,8 +1702,7 @@ export const openApiDocument = {
           expected_close_at: {
             type: ["string", "null"],
             format: "date",
-            description:
-              "Data civil prevista de fechamento (`YYYY-MM-DD`).",
+            description: "Data civil prevista de fechamento (`YYYY-MM-DD`).",
           },
           status: { type: "string", enum: statuses },
           loss_reason: {
@@ -1735,13 +1783,7 @@ export const openApiDocument = {
         type: "object",
         description:
           "Atualização completa da oportunidade. Status e moeda são obrigatórios nesta rota.",
-        required: [
-          "name",
-          "company_id",
-          "contact_id",
-          "status",
-          "currency",
-        ],
+        required: ["name", "company_id", "contact_id", "status", "currency"],
         properties: {
           name: { type: "string" },
           company_id: { type: "string", format: "uuid" },
@@ -1795,20 +1837,23 @@ export const openApiDocument = {
       },
       Task: {
         type: "object",
-        description: "Tarefa de acompanhamento vinculada a empresa e contato.",
+        description:
+          "Tarefa de acompanhamento vinculada a um contexto de empresa, contato, oportunidade ou lead.",
         required: [
           "id",
           "contact_type",
           "subject",
           "scheduled_at",
           "status",
-          "company_id",
-          "contact_id",
+          "context",
         ],
         properties: {
           id: { type: "string", format: "uuid" },
           contact_type: { type: "string", enum: taskContactTypes },
-          subject: { type: "string", description: "Assunto, até 200 caracteres." },
+          subject: {
+            type: "string",
+            description: "Assunto, até 200 caracteres.",
+          },
           description: nullableString("Descrição, até 5000 caracteres."),
           scheduled_at: {
             type: "string",
@@ -1817,16 +1862,25 @@ export const openApiDocument = {
               "Instante agendado em ISO-8601; persistido em UTC e exibido em `America/Sao_Paulo`.",
           },
           status: { type: "string", enum: taskStatuses },
-          company_id: { type: "string", format: "uuid" },
-          contact_id: {
-            type: "string",
+          context: ref("TaskContext"),
+          company_id: {
+            type: ["string", "null"],
             format: "uuid",
-            description: "Contato do mesma empresa da tarefa.",
+            description:
+              "Identificador legado da empresa; presente quando disponível.",
+          },
+          contact_id: {
+            type: ["string", "null"],
+            format: "uuid",
+            description:
+              "Identificador legado do contato relacionado; presente quando disponível.",
           },
           company_name: nullableString(
             "Nome da empresa; presente nas respostas de listagem.",
           ),
-          contact_name: nullableString("Nome do contato; presente na listagem."),
+          contact_name: nullableString(
+            "Nome do contato; presente na listagem.",
+          ),
           created_at: {
             type: "string",
             format: "date-time",
@@ -1841,26 +1895,115 @@ export const openApiDocument = {
           },
         },
       },
+      TaskContext: {
+        oneOf: [
+          {
+            type: "object",
+            required: ["type", "id"],
+            properties: {
+              type: { type: "string", enum: ["company"] },
+              id: { type: "string", format: "uuid" },
+            },
+            additionalProperties: false,
+          },
+          {
+            type: "object",
+            required: ["type", "id"],
+            properties: {
+              type: { type: "string", enum: ["contact"] },
+              id: { type: "string", format: "uuid" },
+            },
+            additionalProperties: false,
+          },
+          {
+            type: "object",
+            required: ["type", "id"],
+            properties: {
+              type: { type: "string", enum: ["opportunity"] },
+              id: { type: "string", format: "uuid" },
+            },
+            additionalProperties: false,
+          },
+          {
+            type: "object",
+            required: ["type", "id"],
+            properties: {
+              type: { type: "string", enum: ["lead"] },
+              id: { type: "string", format: "uuid" },
+            },
+            additionalProperties: false,
+          },
+        ],
+        description: "Contexto discriminado da tarefa.",
+      },
       TaskCreate: {
         type: "object",
-        required: [
-          "contact_type",
-          "subject",
-          "scheduled_at",
-          "company_id",
-          "contact_id",
+        required: ["contact_type", "subject", "scheduled_at"],
+        oneOf: [
+          {
+            required: ["context"],
+            not: {
+              anyOf: [
+                { required: ["company_id"] },
+                { required: ["contact_id"] },
+              ],
+            },
+          },
+          {
+            required: ["company_id"],
+            not: { required: ["context"] },
+          },
+        ],
+        allOf: [
+          {
+            if: {
+              required: ["context"],
+              properties: {
+                context: {
+                  properties: { type: { const: "company" } },
+                },
+              },
+            },
+            then: {},
+            else: {
+              properties: {
+                related_contact_id: { type: "string", format: "uuid" },
+              },
+              not: { required: ["related_contact_id"] },
+            },
+          },
         ],
         properties: {
           contact_type: { type: "string", enum: taskContactTypes },
-          subject: { type: "string", description: "Assunto, até 200 caracteres." },
+          subject: {
+            type: "string",
+            description: "Assunto, até 200 caracteres.",
+          },
           description: nullableString("Descrição, até 5000 caracteres."),
           scheduled_at: {
             type: "string",
             format: "date-time",
             description: "Instante agendado em ISO-8601.",
           },
-          company_id: { type: "string", format: "uuid" },
-          contact_id: { type: "string", format: "uuid" },
+          context: ref("TaskContext"),
+          company_id: {
+            type: "string",
+            format: "uuid",
+            description:
+              "Identificador da empresa, usado apenas no payload legado junto com `contact_id`.",
+          },
+          contact_id: {
+            type: "string",
+            format: "uuid",
+            description:
+              "Identificador opcional do contato no payload legado junto com `company_id`.",
+          },
+          related_contact_id: {
+            type: "string",
+            format: "uuid",
+            description:
+              "Identificador opcional de contato relacionado; permitido apenas com contexto explícito de empresa.",
+          },
         },
       },
       TaskStatusUpdate: {
@@ -1989,8 +2132,7 @@ export const openApiDocument = {
           occurred_at: {
             type: "string",
             format: "date",
-            description:
-              "Data civil (`YYYY-MM-DD`), não futura.",
+            description: "Data civil (`YYYY-MM-DD`), não futura.",
           },
         },
       },

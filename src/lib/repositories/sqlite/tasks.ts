@@ -1,50 +1,178 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
-import type { TasksRepository } from "../contracts";
+import { parseTaskContext } from "@/lib/task-validation";
+import type { CreateTaskInput, TaskContext, TasksRepository } from "../contracts";
+
+type TaskRow = Record<string, any> & {
+  context_type: TaskContext["type"];
+  entity_id: string;
+  company_id: string | null;
+  contact_id: string | null;
+};
+
+const taskSelect = `
+  SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at, t.status,
+    link.entity_type AS context_type, link.entity_id,
+    CASE
+      WHEN link.entity_type = 'company' THEN link.entity_id
+      WHEN link.entity_type = 'contact' THEN context_contact.company_id
+      WHEN link.entity_type = 'opportunity' THEN opportunity.company_id
+      ELSE NULL
+    END AS company_id,
+    CASE
+      WHEN link.entity_type = 'company' THEN association.contact_id
+      WHEN link.entity_type = 'contact' THEN link.entity_id
+      WHEN link.entity_type = 'opportunity' THEN opportunity.contact_id
+      ELSE association.contact_id
+    END AS contact_id,
+    COALESCE(
+      company.company_name,
+      contact_company.company_name,
+      opportunity_company.company_name,
+      lead.company_name
+    ) AS company_name,
+    COALESCE(
+      context_contact.full_name,
+      opportunity_contact.full_name,
+      NULLIF(trim(COALESCE(lead.contact_first_name, '') || ' ' || COALESCE(lead.contact_last_name, '')), ''),
+      associated_contact.full_name
+    ) AS contact_name
+  FROM tasks t
+  JOIN task_entity_links link ON link.task_id = t.id
+  LEFT JOIN task_contact_associations association ON association.task_id = t.id
+  LEFT JOIN companies company
+    ON link.entity_type = 'company' AND company.id = link.entity_id
+  LEFT JOIN contacts context_contact
+    ON link.entity_type = 'contact' AND context_contact.id = link.entity_id
+  LEFT JOIN companies contact_company ON contact_company.id = context_contact.company_id
+  LEFT JOIN opportunities opportunity
+    ON link.entity_type = 'opportunity' AND opportunity.id = link.entity_id
+  LEFT JOIN companies opportunity_company ON opportunity_company.id = opportunity.company_id
+  LEFT JOIN contacts opportunity_contact ON opportunity_contact.id = opportunity.contact_id
+  LEFT JOIN leads lead ON link.entity_type = 'lead' AND lead.id = link.entity_id
+  LEFT JOIN contacts associated_contact ON associated_contact.id = association.contact_id
+`;
+
+function withTaskContext(row: TaskRow) {
+  const { context_type, entity_id, ...task } = row;
+  const context: TaskContext = { type: context_type, id: entity_id };
+  return { ...task, context };
+}
+
+function isValidTarget(
+  context: TaskContext,
+  relatedContactId: string | null,
+): boolean {
+  const db = getDb();
+
+  switch (context.type) {
+    case "company": {
+      const company = db
+        .prepare("SELECT id FROM companies WHERE id = ? AND is_active = 1")
+        .get(context.id);
+      if (!company) return false;
+      if (relatedContactId === null) return true;
+      return Boolean(
+        db
+          .prepare(
+            `SELECT p.id FROM contacts p
+             JOIN companies c ON c.id = p.company_id
+             WHERE p.id = ? AND p.company_id = ? AND p.is_active = 1 AND c.is_active = 1`,
+          )
+          .get(relatedContactId, context.id),
+      );
+    }
+    case "contact":
+      return Boolean(
+        db
+          .prepare(
+            `SELECT p.id FROM contacts p
+             JOIN companies c ON c.id = p.company_id
+             WHERE p.id = ? AND p.is_active = 1 AND c.is_active = 1`,
+          )
+          .get(context.id),
+      );
+    case "opportunity":
+      return Boolean(
+        db.prepare("SELECT id FROM opportunities WHERE id = ?").get(context.id),
+      );
+    case "lead":
+      return Boolean(
+        db
+          .prepare("SELECT id FROM leads WHERE id = ? AND is_active = 1")
+          .get(context.id),
+      );
+  }
+}
 
 export async function listTasks(
   start: string | null,
   end: string | null,
   status: string | null,
 ): Promise<Record<string, any>[]> {
-  return getDb()
+  const rows = getDb()
     .prepare(
-      `SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at, t.status,
-        t.company_id, t.contact_id, c.company_name, p.full_name AS contact_name
-      FROM tasks t
-      JOIN companies c ON c.id = t.company_id
-      JOIN contacts p ON p.id = t.contact_id AND p.company_id = t.company_id
-      WHERE (@start IS NULL OR (t.scheduled_at >= @start AND t.scheduled_at < @end))
-        AND (@status IS NULL OR t.status = @status)
-      ORDER BY t.scheduled_at`,
+      `${taskSelect}
+       WHERE (@start IS NULL OR (t.scheduled_at >= @start AND t.scheduled_at < @end))
+         AND (@status IS NULL OR t.status = @status)
+       ORDER BY t.scheduled_at`,
     )
-    .all({ start, end, status }) as Record<string, any>[];
+    .all({ start, end, status }) as TaskRow[];
+  return rows.map(withTaskContext);
 }
 
 export async function createTask(
-  body: Record<string, unknown>,
+  body: CreateTaskInput,
 ): Promise<Record<string, any> | null> {
+  const parsed = parseTaskContext(body as unknown as Record<string, unknown>);
+  if (!parsed) return null;
+
   // Instantes são persistidos normalizados em UTC ISO-8601 ("...Z"), mantendo a
   // comparação lexicográfica equivalente à cronológica, como era com TIMESTAMPTZ.
   const scheduledAt = new Date(String(body.scheduled_at)).toISOString();
-  const row = getDb()
-    .prepare(
-      `INSERT INTO tasks (id, contact_type, subject, description, scheduled_at, company_id, contact_id)
-       SELECT @id, @contact_type, @subject, @description, @scheduled_at, @company_id, @contact_id
-       WHERE EXISTS (SELECT 1 FROM companies WHERE id = @company_id AND is_active)
-       AND EXISTS (SELECT 1 FROM contacts WHERE id = @contact_id AND company_id = @company_id)
-       RETURNING *`,
-    )
-    .get({
-      id: randomUUID(),
+  const db = getDb();
+
+  const create = db.transaction(() => {
+    if (!isValidTarget(parsed.context, parsed.relatedContactId)) return null;
+
+    const taskId = randomUUID();
+    db.prepare(
+      `INSERT INTO tasks (
+        id, contact_type, subject, description, scheduled_at
+      ) VALUES (
+        @id, @contact_type, @subject, @description, @scheduled_at
+      )`,
+    ).run({
+      id: taskId,
       contact_type: body.contact_type,
-      subject: (body.subject as string).trim(),
+      subject: body.subject.trim(),
       description: body.description || null,
       scheduled_at: scheduledAt,
-      company_id: body.company_id,
-      contact_id: body.contact_id,
-    }) as Record<string, any> | undefined;
-  return row ?? null;
+    });
+
+    db.prepare(
+      `INSERT INTO task_entity_links (task_id, entity_type, entity_id)
+       VALUES (@task_id, @entity_type, @entity_id)`,
+    ).run({
+      task_id: taskId,
+      entity_type: parsed.context.type,
+      entity_id: parsed.context.id,
+    });
+
+    if (parsed.relatedContactId !== null) {
+      db.prepare(
+        `INSERT INTO task_contact_associations (task_id, contact_id)
+         VALUES (@task_id, @contact_id)`,
+      ).run({ task_id: taskId, contact_id: parsed.relatedContactId });
+    }
+
+    const row = db
+      .prepare(`${taskSelect} WHERE t.id = ?`)
+      .get(taskId) as TaskRow | undefined;
+    return row ? withTaskContext(row) : null;
+  });
+
+  return create();
 }
 
 export async function updateTaskStatus(
