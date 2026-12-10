@@ -85,14 +85,32 @@ describe("POST /api/leads/[id]/convert", () => {
     expect(convertLead).not.toHaveBeenCalled();
   });
 
-  it("retorna 400 fora de Em contato/Qualificando", async () => {
-    getLead.mockResolvedValue({ ...convertibleLead, status: "Novo" });
+  it("retorna 400 para lead já Qualificado", async () => {
+    getLead.mockResolvedValue({ ...convertibleLead, status: "Qualificado" });
 
     const response = await POST(request({ name: "Oportunidade" }), params);
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
-      error: "Só é possível converter leads em Em contato ou Qualificando.",
+      error: "Só é possível converter leads que ainda não estejam Qualificados.",
+    });
+  });
+
+  it("aceita conversão atômica a partir de Desqualificado", async () => {
+    getLead.mockResolvedValue({
+      ...convertibleLead,
+      status: "Desqualificado",
+      disqualification_reason: "Prazo",
+    });
+
+    const response = await POST(
+      request({ name: "Oportunidade" }),
+      params,
+    );
+
+    expect(response.status).toBe(201);
+    expect(convertLead).toHaveBeenCalledWith("lead-1", {
+      name: "Oportunidade",
     });
   });
 

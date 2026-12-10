@@ -1,6 +1,9 @@
 import { getRepositories } from "./registry";
 import type { LeadReference, LeadReferenceType } from "@/lib/lead-references";
-import type { LeadConversionResult } from "./contracts";
+import type {
+  LeadConversionResult,
+  LeadStatusHistoryEntry,
+} from "./contracts";
 
 export function listLeads(
   search: string | null,
@@ -37,6 +40,12 @@ export function updateLead(
   body: Record<string, unknown>,
 ): Promise<Record<string, any> | null> {
   return getRepositories().leads.updateLead(id, body);
+}
+
+export function listLeadStatusHistory(
+  id: string,
+): Promise<LeadStatusHistoryEntry[] | null> {
+  return getRepositories().leads.listLeadStatusHistory(id);
 }
 
 export function convertLead(

@@ -142,6 +142,16 @@ export type LeadConversionResult = {
   opportunity_id: string;
 };
 
+export type LeadStatusHistoryEntry = {
+  id: string;
+  lead_id: string;
+  from_status: string | null;
+  to_status: string;
+  changed_at: string;
+  event_order: number;
+  disqualification_reason_snapshot: string | null;
+};
+
 export interface LeadsRepository {
   listLeads(
     search: string | null,
@@ -158,6 +168,9 @@ export interface LeadsRepository {
     id: string,
     body: Record<string, unknown>,
   ): Promise<Record<string, any> | null>;
+  listLeadStatusHistory(
+    id: string,
+  ): Promise<LeadStatusHistoryEntry[] | null>;
   convertLead(
     id: string,
     opportunity: Record<string, unknown>,

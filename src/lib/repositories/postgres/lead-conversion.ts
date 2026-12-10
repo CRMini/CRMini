@@ -2,8 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { LeadConversionResult } from "../contracts";
 import { getPostgresPool } from "./connection";
 
-const nowUtc = `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
-
 function opportunityValues(
   lead: Record<string, any>,
   body: Record<string, unknown>,
@@ -51,11 +49,13 @@ export async function convertLead(
     await client.query("BEGIN");
 
     const leadResult = await client.query(
-      "SELECT * FROM leads WHERE id = $1 AND is_active = 1",
+      "SELECT * FROM leads WHERE id = $1 AND is_active = 1 FOR UPDATE",
       [id],
     );
     const lead = leadResult.rows[0] as Record<string, any> | undefined;
     if (!lead) throw new Error("LEAD_NOT_FOUND");
+    if (lead.status === "Qualificado")
+      throw new Error("LEAD_NOT_CONVERTIBLE");
 
     const nameOf = async (
       table: string,
@@ -159,14 +159,32 @@ export async function convertLead(
       [opportunityId, ...columns.map((column) => values[column as keyof typeof values])],
     );
 
+    const changedAt = new Date().toISOString();
     const promoted = await client.query(
       `UPDATE leads
-       SET status = 'Qualificado', opportunity_id = $1, converted_at = ${nowUtc},
-         updated_at = ${nowUtc}
-       WHERE id = $2 AND status IN ('Em contato', 'Qualificando')`,
-      [opportunityId, id],
+       SET status = 'Qualificado', opportunity_id = $1, converted_at = $2,
+         disqualification_reason = NULL, updated_at = $2
+       WHERE id = $3 AND status <> 'Qualificado'`,
+      [opportunityId, changedAt, id],
     );
     if (promoted.rowCount === 0) throw new Error("LEAD_NOT_CONVERTIBLE");
+
+    const reasonSnapshot =
+      lead.status === "Desqualificado"
+        ? lead.disqualification_reason
+        : null;
+    await client.query(
+      `INSERT INTO lead_status_history
+        (id, lead_id, from_status, to_status, changed_at, event_order,
+         disqualification_reason_snapshot)
+       VALUES (
+         $1, $2, $3, 'Qualificado', $4,
+         (SELECT COALESCE(MAX(event_order), 0) + 1
+          FROM lead_status_history WHERE lead_id = $2),
+         $5
+       )`,
+      [randomUUID(), id, lead.status, changedAt, reasonSnapshot],
+    );
 
     await client.query("COMMIT");
     return {

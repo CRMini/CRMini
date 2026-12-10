@@ -5,7 +5,13 @@ vi.hoisted(() => {
 });
 
 import { getDb } from "@/lib/db";
-import { convertLead, createLead, getLead, updateLead } from "./leads";
+import {
+  convertLead,
+  createLead,
+  getLead,
+  listLeadStatusHistory,
+  updateLead,
+} from "./leads";
 
 const industryId = "industry-conversao";
 const segmentId = "segment-conversao";
@@ -163,25 +169,77 @@ describe("conversão do lead", () => {
     });
   });
 
-  it("devolve null e não cria nada quando o status não permite converter", async () => {
+  it("converte de Novo em uma única operação", async () => {
     const id = await leadIn("Novo");
-    const before = {
-      companies: getDb().prepare("SELECT count(*) c FROM companies").get().c,
-      opportunities: getDb()
-        .prepare("SELECT count(*) c FROM opportunities")
-        .get().c,
-    };
 
     const result = await convertLead(id, { name: "Oportunidade" });
 
-    expect(result).toBeNull();
-    expect(
-      getDb().prepare("SELECT count(*) c FROM companies").get().c,
-    ).toBe(before.companies);
-    expect(
-      getDb().prepare("SELECT count(*) c FROM opportunities").get().c,
-    ).toBe(before.opportunities);
-    expect((await getLead(id))?.status).toBe("Novo");
+    expect(result).not.toBeNull();
+    expect((await getLead(id))?.status).toBe("Qualificado");
+    const history = await listLeadStatusHistory(id);
+    expect(history?.map((event) => [event.from_status, event.to_status])).toEqual([
+      [null, "Novo"],
+      ["Novo", "Qualificado"],
+    ]);
+  });
+
+  it("preserva motivo histórico ao converter um lead Desqualificado", async () => {
+    const id = await leadIn("Desqualificado", {
+      disqualification_reason: "Prazo",
+    });
+
+    await convertLead(id, { name: "Oportunidade" });
+
+    expect((await getLead(id))?.disqualification_reason).toBeNull();
+    const history = await listLeadStatusHistory(id);
+    expect(history?.at(-1)).toMatchObject({
+      from_status: "Desqualificado",
+      to_status: "Qualificado",
+      disqualification_reason_snapshot: "Prazo",
+    });
+  });
+
+  it("não duplica a conversão nem o evento Qualificado", async () => {
+    const id = await leadIn("Em contato");
+
+    const first = await convertLead(id, { name: "Oportunidade" });
+    const second = await convertLead(id, { name: "Outra oportunidade" });
+
+    expect(first).not.toBeNull();
+    expect(second).toBeNull();
+    expect(getDb().prepare("SELECT count(*) c FROM companies").get()).toEqual({
+      c: 1,
+    });
+    expect(getDb().prepare("SELECT count(*) c FROM opportunities").get()).toEqual({
+      c: 1,
+    });
+    expect((await listLeadStatusHistory(id))?.filter(
+      (event) => event.to_status === "Qualificado",
+    )).toHaveLength(1);
+  });
+
+  it("faz rollback da conversão inteira se não puder gravar o histórico", async () => {
+    const id = await leadIn("Em contato");
+    getDb().exec(
+      `CREATE TRIGGER reject_conversion_history
+       BEFORE INSERT ON lead_status_history
+       WHEN NEW.to_status = 'Qualificado'
+       BEGIN SELECT RAISE(ABORT, 'history write rejected'); END`,
+    );
+
+    await expect(
+      convertLead(id, { name: "Oportunidade" }),
+    ).rejects.toThrow("history write rejected");
+
+    expect((await getLead(id))?.status).toBe("Em contato");
+    expect(getDb().prepare("SELECT count(*) c FROM companies").get()).toEqual({
+      c: 0,
+    });
+    expect(getDb().prepare("SELECT count(*) c FROM opportunities").get()).toEqual({
+      c: 0,
+    });
+    expect(await listLeadStatusHistory(id)).toHaveLength(2);
+    getDb().exec("DROP TRIGGER reject_conversion_history");
   });
 
   it("devolve null quando o lead não existe", async () => {

@@ -9,6 +9,7 @@ const { getLead, updateLead } = vi.hoisted(() => ({
 vi.mock("@/lib/repositories/leads", () => ({ getLead, updateLead }));
 
 import { GET, PUT } from "./route";
+import { LeadStatusTransitionConflictError } from "@/lib/repositories/errors";
 
 const params = { params: Promise.resolve({ id: "lead-1" }) };
 
@@ -110,6 +111,21 @@ describe("PUT /api/leads/[id]", () => {
     expect(updateLead).toHaveBeenCalledWith("lead-1", validBody);
   });
 
+  it("valida e encaminha uma atualização parcial sem exigir campos omitidos", async () => {
+    getLead.mockResolvedValue({
+      ...validBody,
+      id: "lead-1",
+      status: "Novo",
+      contact_same_address: 1,
+    });
+    const partial = { company_name: "Empresa Atualizada" };
+
+    const response = await PUT(putRequest(partial), params);
+
+    expect(response.status).toBe(200);
+    expect(updateLead).toHaveBeenCalledWith("lead-1", partial);
+  });
+
   it("retorna 404 quando o lead não existe", async () => {
     getLead.mockResolvedValue(null);
 
@@ -117,6 +133,20 @@ describe("PUT /api/leads/[id]", () => {
 
     expect(response.status).toBe(404);
     expect(updateLead).not.toHaveBeenCalled();
+  });
+
+  it("retorna 409 para conflito concorrente sem expor dados do lead", async () => {
+    updateLead.mockRejectedValue(new LeadStatusTransitionConflictError());
+
+    const response = await PUT(
+      putRequest({ ...validBody, status: "Em contato" }),
+      params,
+    );
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "O status do lead mudou. Atualize e tente novamente.",
+    });
   });
 
   it("retorna 400 para transição de status não permitida", async () => {

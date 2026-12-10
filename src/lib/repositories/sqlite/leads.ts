@@ -12,7 +12,15 @@ import {
   toLeadRecord,
   toLeadUpdateRecord,
 } from "@/lib/lead-validation";
-import type { LeadsRepository } from "../contracts";
+import {
+  canTransitionLeadStatus,
+  isLeadStatus,
+} from "@/lib/lead-status";
+import { LeadStatusTransitionConflictError } from "../errors";
+import type {
+  LeadStatusHistoryEntry,
+  LeadsRepository,
+} from "../contracts";
 import { convertLead } from "./lead-conversion";
 
 /**
@@ -97,16 +105,27 @@ export async function createLeadReference(
 export async function createLead(
   body: Record<string, unknown>,
 ): Promise<{ id: string } | null> {
+  const db = getDb();
   const record = toLeadRecord(randomUUID(), body);
   const columns = ["id", ...LEAD_WRITE_COLUMNS];
-  getDb()
-    .prepare(
-      `INSERT INTO leads (${columns.join(", ")}) VALUES (${columns
-        .map((column) => `@${column}`)
-        .join(", ")})`,
-    )
-    .run(record);
-  return { id: String(record.id) };
+  return db
+    .transaction(() => {
+      db.prepare(
+        `INSERT INTO leads (${columns.join(", ")}) VALUES (${columns
+          .map((column) => `@${column}`)
+          .join(", ")})`,
+      ).run(record);
+      const created = db
+        .prepare("SELECT created_at FROM leads WHERE id = ?")
+        .get(record.id) as { created_at: string };
+      db.prepare(
+        `INSERT INTO lead_status_history
+          (id, lead_id, from_status, to_status, changed_at, event_order)
+         VALUES (?, ?, NULL, 'Novo', ?, 1)`,
+      ).run(randomUUID(), record.id, created.created_at);
+      return { id: String(record.id) };
+    })
+    .immediate();
 }
 
 export async function getLead(
@@ -120,18 +139,105 @@ export async function updateLead(
   id: string,
   body: Record<string, unknown>,
 ): Promise<Record<string, any> | null> {
+  const db = getDb();
   const record = toLeadUpdateRecord(body);
   const columns = Object.keys(record) as Array<keyof typeof record>;
-  const result = getDb()
+  return db
+    .transaction(() => {
+      const current = db
+        .prepare(
+          "SELECT status, disqualification_reason FROM leads WHERE id = ?",
+        )
+        .get(id) as
+        | { status: string; disqualification_reason: string | null }
+        | undefined;
+      if (!current) return null;
+      if (columns.length === 0) {
+        return (
+          (db.prepare("SELECT * FROM leads WHERE id = ?").get(id) as
+            | Record<string, any>
+            | undefined) ?? null
+        );
+      }
+
+      const nextStatus =
+        typeof record.status === "string" ? record.status : current.status;
+      const changedStatus = nextStatus !== current.status;
+      if (
+        changedStatus &&
+        (!isLeadStatus(current.status) ||
+          !isLeadStatus(nextStatus) ||
+          !canTransitionLeadStatus(current.status, nextStatus))
+      ) {
+        throw new LeadStatusTransitionConflictError();
+      }
+
+      if (changedStatus && nextStatus !== "Desqualificado") {
+        record.disqualification_reason = null;
+      }
+      const updateColumns = Object.keys(record) as Array<keyof typeof record>;
+      const changedAt = new Date().toISOString();
+      db.prepare(
+        `UPDATE leads
+         SET ${updateColumns.map((column) => `${column} = @${column}`).join(", ")},
+           updated_at = @updated_at
+         WHERE id = @id`,
+      ).run({ ...record, id, updated_at: changedAt });
+
+      if (changedStatus) {
+        const reasonSnapshot =
+          nextStatus === "Desqualificado"
+            ? (record.disqualification_reason as string | null | undefined) ?? null
+            : nextStatus === "Qualificado" &&
+                current.status === "Desqualificado"
+              ? current.disqualification_reason
+              : null;
+        db.prepare(
+          `INSERT INTO lead_status_history
+            (id, lead_id, from_status, to_status, changed_at, event_order,
+             disqualification_reason_snapshot)
+           VALUES (
+             ?, ?, ?, ?, ?,
+             (SELECT COALESCE(MAX(event_order), 0) + 1
+              FROM lead_status_history WHERE lead_id = ?),
+             ?
+           )`,
+        ).run(
+          randomUUID(),
+          id,
+          current.status,
+          nextStatus,
+          changedAt,
+          id,
+          reasonSnapshot,
+        );
+      }
+
+      return (
+        (db.prepare("SELECT * FROM leads WHERE id = ?").get(id) as
+          | Record<string, any>
+          | undefined) ?? null
+      );
+    })
+    .immediate();
+}
+
+export async function listLeadStatusHistory(
+  id: string,
+): Promise<LeadStatusHistoryEntry[] | null> {
+  const db = getDb();
+  const lead = db.prepare("SELECT 1 FROM leads WHERE id = ?").get(id);
+  if (!lead) return null;
+
+  return db
     .prepare(
-      `UPDATE leads
-       SET ${columns.map((column) => `${column} = @${column}`).join(", ")},
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-       WHERE id = @id`,
+      `SELECT id, lead_id, from_status, to_status, changed_at, event_order,
+          disqualification_reason_snapshot
+       FROM lead_status_history
+       WHERE lead_id = ?
+       ORDER BY event_order ASC`,
     )
-    .run({ ...record, id });
-  if (result.changes === 0) return null;
-  return getLead(id);
+    .all(id) as LeadStatusHistoryEntry[];
 }
 
 export const sqliteLeadsRepository: LeadsRepository = {
@@ -141,5 +247,6 @@ export const sqliteLeadsRepository: LeadsRepository = {
   createLead,
   getLead,
   updateLead,
+  listLeadStatusHistory,
   convertLead,
 };

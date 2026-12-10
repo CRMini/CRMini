@@ -463,7 +463,7 @@ export const openApiDocument = {
         tags: ["Leads"],
         summary: "Edita um lead e seu status",
         description:
-          "O status só muda por transição permitida. Qualificado é consequência da conversão, não uma escolha. Desqualificado exige motivo e é terminal.",
+          "O corpo pode atualizar somente os campos informados. O status só muda por transição permitida. Qualificado é consequência da conversão, não uma escolha. Desqualificado exige motivo e é terminal para transições manuais.",
         requestBody: {
           required: true,
           content: jsonContent(ref("LeadUpdateInput")),
@@ -485,7 +485,7 @@ export const openApiDocument = {
         tags: ["Leads"],
         summary: "Converte o lead em empresa, contato e oportunidade",
         description:
-          "Exige status Em contato ou Qualificando e contato com nome e e-mail. Cria as três entidades na mesma transação e promove o lead para Qualificado.",
+          "Exige contato com nome e e-mail e aceita qualquer status ainda não Qualificado. Cria as três entidades e o evento de promoção na mesma transação.",
         requestBody: {
           required: true,
           content: jsonContent(ref("LeadConversionInput")),
@@ -496,11 +496,36 @@ export const openApiDocument = {
             ref("LeadConversionResult"),
           ),
           "400": errorResponse(
-            "Lead fora da janela de conversão, contato sem nome ou e-mail válido, ou oportunidade inválida.",
+            "Lead já Qualificado, contato sem nome ou e-mail válido, ou oportunidade inválida.",
           ),
           "404": errorResponse("Lead não encontrado."),
           "409": errorResponse("O lead não pode mais ser convertido."),
           "500": errorResponse("Não foi possível converter o lead."),
+        },
+      },
+    },
+    "/api/leads/{id}/history": {
+      parameters: [idParameter],
+      get: {
+        operationId: "listLeadStatusHistory",
+        tags: ["Leads"],
+        summary: "Consulta o histórico de status de um lead",
+        description:
+          "Retorna eventos em ordem temporal crescente. O primeiro evento marca o baseline (Novo na criação ou status corrente no instante da implantação).",
+        responses: {
+          "200": {
+            description: "Eventos do mais antigo para o mais recente.",
+            content: {
+              "application/json": {
+                schema: {
+                  type: "array",
+                  items: ref("LeadStatusHistoryEntry"),
+                },
+              },
+            },
+          },
+          "404": errorResponse("Lead não encontrado."),
+          "500": errorResponse("Não foi possível carregar o histórico do lead."),
         },
       },
     },
@@ -1072,26 +1097,9 @@ export const openApiDocument = {
           is_primary: { type: "boolean" },
         },
       },
-      LeadInput: {
+      LeadFields: {
         type: "object",
-        description: "Campos aceitos na criação do lead.",
-        required: [
-          "company_name",
-          "trade_name",
-          "tax_id",
-          "industry_id",
-          "segment_id",
-          "revenue_band",
-          "employee_band",
-          "street",
-          "street_number",
-          "neighborhood",
-          "city_id",
-          "state",
-          "postal_code",
-          "country_id",
-          "lead_source_id",
-        ],
+        description: "Campos editáveis do lead.",
         properties: {
           company_name: { type: "string" },
           trade_name: { type: "string" },
@@ -1174,12 +1182,36 @@ export const openApiDocument = {
           next_interaction_time: nullableString("Hora HH:MM."),
         },
       },
-      LeadUpdateInput: {
+      LeadInput: {
         allOf: [
-          ref("LeadInput"),
+          ref("LeadFields"),
           {
             type: "object",
-            required: ["status"],
+            required: [
+              "company_name",
+              "trade_name",
+              "tax_id",
+              "industry_id",
+              "segment_id",
+              "revenue_band",
+              "employee_band",
+              "street",
+              "street_number",
+              "neighborhood",
+              "city_id",
+              "state",
+              "postal_code",
+              "country_id",
+              "lead_source_id",
+            ],
+          },
+        ],
+      },
+      LeadUpdateInput: {
+        allOf: [
+          ref("LeadFields"),
+          {
+            type: "object",
             properties: {
               status: { type: "string", enum: LEAD_STATUSES },
               disqualification_reason: {
@@ -1290,6 +1322,33 @@ export const openApiDocument = {
           company_id: { type: "string", format: "uuid" },
           contact_id: { type: "string", format: "uuid" },
           opportunity_id: { type: "string", format: "uuid" },
+        },
+      },
+      LeadStatusHistoryEntry: {
+        type: "object",
+        required: [
+          "id",
+          "lead_id",
+          "from_status",
+          "to_status",
+          "changed_at",
+          "event_order",
+          "disqualification_reason_snapshot",
+        ],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          lead_id: { type: "string", format: "uuid" },
+          from_status: {
+            type: ["string", "null"],
+            enum: [null, ...LEAD_STATUSES],
+          },
+          to_status: { type: "string", enum: LEAD_STATUSES },
+          changed_at: { type: "string", format: "date-time" },
+          event_order: { type: "integer", minimum: 1 },
+          disqualification_reason_snapshot: {
+            type: ["string", "null"],
+            enum: [null, ...LEAD_DISQUALIFICATION_REASONS],
+          },
         },
       },
       LeadReference: {

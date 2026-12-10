@@ -380,6 +380,56 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
 
       expect(updated?.status).toBe("Desqualificado");
       expect(updated?.disqualification_reason).toBe("Prazo");
+      await expect(repo.listLeadStatusHistory(created!.id)).resolves.toMatchObject([
+        { to_status: "Novo", disqualification_reason_snapshot: null },
+        {
+          from_status: "Novo",
+          to_status: "Desqualificado",
+          disqualification_reason_snapshot: "Prazo",
+        },
+      ]);
+    });
+
+    it("aplica constraints de snapshot em transições e conversões", async () => {
+      const created = await repo.createLead(fullLead());
+      const insertHistory = (
+        fromStatus: string,
+        toStatus: string,
+        eventOrder: number,
+        snapshot: string | null,
+      ) =>
+        client.query(
+          `INSERT INTO lead_status_history
+             (id, lead_id, from_status, to_status, changed_at, event_order,
+              disqualification_reason_snapshot)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            randomUUID(),
+            created!.id,
+            fromStatus,
+            toStatus,
+            new Date().toISOString(),
+            eventOrder,
+            snapshot,
+          ],
+        );
+
+      await expect(
+        insertHistory("Novo", "Desqualificado", 2, null),
+      ).rejects.toMatchObject({ code: "23514" });
+      await expect(
+        insertHistory("Novo", "Em contato", 2, "Prazo"),
+      ).rejects.toMatchObject({ code: "23514" });
+      await expect(
+        insertHistory("Desqualificado", "Qualificado", 2, null),
+      ).rejects.toMatchObject({ code: "23514" });
+
+      await expect(
+        insertHistory("Novo", "Desqualificado", 2, "Prazo"),
+      ).resolves.toMatchObject({ rowCount: 1 });
+      await expect(
+        insertHistory("Desqualificado", "Qualificado", 3, "Prazo"),
+      ).resolves.toMatchObject({ rowCount: 1 });
     });
 
     it("devolve null para lead inexistente", async () => {
@@ -473,17 +523,20 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
       });
     });
 
-    it("não converte fora da janela e não deixa resíduo", async () => {
+    it("converte um lead Novo e registra o histórico sem resíduo", async () => {
       const id = await leadIn("Novo");
 
-      expect(await repo.convertLead(id, { name: "Oportunidade" })).toBeNull();
+      const conversion = await repo.convertLead(id, {
+        name: "Oportunidade",
+      });
 
-      const counts = await client.query(
-        "SELECT (SELECT count(*) FROM companies) AS companies, (SELECT count(*) FROM opportunities) AS opportunities",
-      );
-      expect(Number(counts.rows[0].companies)).toBe(0);
-      expect(Number(counts.rows[0].opportunities)).toBe(0);
-      expect((await repo.getLead(id))?.status).toBe("Novo");
+      expect(conversion).toBeTruthy();
+      expect((await repo.getLead(id))?.status).toBe("Qualificado");
+      const history = await repo.listLeadStatusHistory(id);
+      expect(history?.map((event) => [event.from_status, event.to_status])).toEqual([
+        [null, "Novo"],
+        ["Novo", "Qualificado"],
+      ]);
     });
   });
 });

@@ -59,6 +59,8 @@ export async function convertLead(
       .prepare("SELECT * FROM leads WHERE id = ? AND is_active = 1")
       .get(id) as Record<string, any> | undefined;
     if (!lead) throw new Error("LEAD_NOT_FOUND");
+    if (lead.status === "Qualificado")
+      throw new Error("LEAD_NOT_CONVERTIBLE");
 
     const nameOf = (table: string, reference: unknown): string | null => {
       if (!reference) return null;
@@ -165,17 +167,41 @@ export async function convertLead(
          @expected_close_at, @status, @loss_reason)`,
     ).run({ id: opportunityId, ...values });
 
+    const changedAt = new Date().toISOString();
     const promoted = db
       .prepare(
         `UPDATE leads
          SET status = 'Qualificado', opportunity_id = ?,
-           converted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+           disqualification_reason = NULL,
+           converted_at = ?, updated_at = ?
          WHERE id = ?
-           AND status IN ('Em contato', 'Qualificando')`,
+           AND status <> 'Qualificado'`,
       )
-      .run(opportunityId, id);
+      .run(opportunityId, changedAt, changedAt, id);
     if (promoted.changes === 0) throw new Error("LEAD_NOT_CONVERTIBLE");
+
+    const reasonSnapshot =
+      lead.status === "Desqualificado"
+        ? lead.disqualification_reason
+        : null;
+    db.prepare(
+      `INSERT INTO lead_status_history
+        (id, lead_id, from_status, to_status, changed_at, event_order,
+         disqualification_reason_snapshot)
+       VALUES (
+         ?, ?, ?, 'Qualificado', ?,
+         (SELECT COALESCE(MAX(event_order), 0) + 1
+          FROM lead_status_history WHERE lead_id = ?),
+         ?
+       )`,
+    ).run(
+      randomUUID(),
+      id,
+      lead.status,
+      changedAt,
+      id,
+      reasonSnapshot,
+    );
 
     return {
       company_id: companyId,
@@ -185,7 +211,7 @@ export async function convertLead(
   });
 
   try {
-    return run();
+    return run.immediate();
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     if (message === "LEAD_NOT_FOUND" || message === "LEAD_NOT_CONVERTIBLE")

@@ -10,6 +10,7 @@ import {
   createLead,
   createLeadReference,
   getLead,
+  listLeadStatusHistory,
   listLeadReferences,
   listLeads,
   updateLead,
@@ -385,6 +386,15 @@ describe("createLead", () => {
       status: "Novo",
       tax_id: "11222333000181",
     });
+    const history = await listLeadStatusHistory(created!.id);
+    expect(history).toHaveLength(1);
+    expect(history?.[0]).toMatchObject({
+      from_status: null,
+      to_status: "Novo",
+      event_order: 1,
+      changed_at: (await getLead(created!.id))?.created_at,
+      disqualification_reason_snapshot: null,
+    });
   });
 
   it("persiste os campos opcionais informados", async () => {
@@ -470,6 +480,99 @@ describe("updateLead", () => {
 
     expect(updated?.status).toBe("Desqualificado");
     expect(updated?.disqualification_reason).toBe("Prazo");
+    const history = await listLeadStatusHistory(created!.id);
+    expect(history).toHaveLength(2);
+    expect(history?.[1]).toMatchObject({
+      from_status: "Novo",
+      to_status: "Desqualificado",
+      disqualification_reason_snapshot: "Prazo",
+    });
+  });
+
+  it("preserva campos omitidos em atualização parcial sem criar transição", async () => {
+    const created = await createLead(
+      validLead({
+        description: "Descrição preservada",
+        contact_phone: "(11) 99999-0000",
+      }),
+    );
+
+    await updateLead(created!.id, { company_name: "Nome atualizado" });
+
+    const updated = await getLead(created!.id);
+    expect(updated).toMatchObject({
+      company_name: "Nome atualizado",
+      description: "Descrição preservada",
+      contact_phone: "(11) 99999-0000",
+      status: "Novo",
+    });
+    expect(await listLeadStatusHistory(created!.id)).toHaveLength(1);
+  });
+
+  it("devolve o lead sem alterar o histórico quando não há campos para editar", async () => {
+    const created = await createLead(validLead());
+
+    await expect(updateLead(created!.id, {})).resolves.toMatchObject({
+      id: created!.id,
+      status: "Novo",
+    });
+    expect(await listLeadStatusHistory(created!.id)).toHaveLength(1);
+  });
+
+  it("lança conflito para transição de status não permitida", async () => {
+    const created = await createLead(validLead());
+
+    await expect(
+      updateLead(created!.id, { status: "Qualificado" }),
+    ).rejects.toMatchObject({ name: "LeadStatusTransitionConflictError" });
+    expect((await getLead(created!.id))?.status).toBe("Novo");
+    expect(await listLeadStatusHistory(created!.id)).toHaveLength(1);
+  });
+
+  it("não duplica evento quando o status é repetido", async () => {
+    const created = await createLead(validLead());
+
+    await updateLead(created!.id, { status: "Novo" });
+
+    expect(await listLeadStatusHistory(created!.id)).toHaveLength(1);
+  });
+
+  it("mantém a sequência por evento quando o relógio do sistema recua", async () => {
+    const created = await createLead(validLead());
+    await updateLead(created!.id, { status: "Em contato" });
+    await updateLead(created!.id, { status: "Qualificando" });
+
+    getDb()
+      .prepare(
+        `UPDATE lead_status_history
+         SET changed_at = '2020-01-01T00:00:00.000Z'
+         WHERE lead_id = ? AND event_order = 3`,
+      )
+      .run(created!.id);
+
+    const history = await listLeadStatusHistory(created!.id);
+    expect(history?.map(({ event_order }) => event_order)).toEqual([1, 2, 3]);
+    expect(Date.parse(history![2].changed_at)).toBeLessThan(
+      Date.parse(history![1].changed_at),
+    );
+  });
+
+  it("faz rollback do status quando não consegue gravar o evento", async () => {
+    const created = await createLead(validLead());
+    getDb().exec(
+      `CREATE TRIGGER reject_lead_history
+       BEFORE INSERT ON lead_status_history
+       WHEN NEW.to_status = 'Em contato'
+       BEGIN SELECT RAISE(ABORT, 'history write rejected'); END`,
+    );
+
+    await expect(
+      updateLead(created!.id, { status: "Em contato" }),
+    ).rejects.toThrow("history write rejected");
+
+    expect((await getLead(created!.id))?.status).toBe("Novo");
+    expect(await listLeadStatusHistory(created!.id)).toHaveLength(1);
+    getDb().exec("DROP TRIGGER reject_lead_history");
   });
 
   it("devolve null quando o lead não existe", async () => {

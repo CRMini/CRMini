@@ -403,16 +403,17 @@ export function validateLeadUpdate(
 }
 
 /**
- * Pré-condições da conversão (D-09/D-10): o lead precisa estar em contato ou
- * em qualificação e ter nome e e-mail de contato, porque `contacts.full_name`
- * é obrigatório. A oportunidade é validada como na criação direta.
+ * Pré-condições da conversão: qualquer Lead ainda não qualificado pode ser
+ * convertido atomicamente, desde que tenha nome e e-mail de contato porque
+ * `contacts.full_name` é obrigatório. A oportunidade é validada como na criação
+ * direta.
  */
 export function validateLeadConversion(
   lead: Record<string, unknown>,
   opportunity: Record<string, unknown>,
 ): string | null {
-  if (lead.status !== "Em contato" && lead.status !== "Qualificando")
-    return "Só é possível converter leads em Em contato ou Qualificando.";
+  if (typeof lead.status !== "string" || lead.status === "Qualificado")
+    return "Só é possível converter leads que ainda não estejam Qualificados.";
   if (!text(lead.contact_first_name))
     return "Informe o nome do contato antes de converter.";
   const email = text(lead.contact_email);
@@ -439,12 +440,18 @@ export function toLeadRecord(
  */
 export function toLeadUpdateRecord(
   body: Record<string, unknown>,
-): Record<LeadWriteColumn | "disqualification_reason", unknown> {
-  return {
-    ...toLeadFields(body),
-    status: body.status,
-    disqualification_reason: text(body.disqualification_reason),
-  };
+): Record<string, unknown> {
+  const fields = toLeadFields(body);
+  const record: Record<string, unknown> = {};
+
+  for (const column of LEAD_WRITE_COLUMNS) {
+    if (Object.hasOwn(body, column)) record[column] = fields[column];
+  }
+  if (Object.hasOwn(body, "disqualification_reason")) {
+    record.disqualification_reason = text(body.disqualification_reason);
+  }
+
+  return record;
 }
 
 function toLeadFields(

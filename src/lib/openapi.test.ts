@@ -57,6 +57,7 @@ const expectedPaths = [
   "/api/leads",
   "/api/leads/{id}",
   "/api/leads/{id}/convert",
+  "/api/leads/{id}/history",
   "/api/leads/references",
   "/api/opportunities",
   "/api/opportunities/{id}",
@@ -122,11 +123,11 @@ describe("Documento OpenAPI", () => {
     expect(document.servers).toEqual([{ url: "/" }]);
   });
 
-  it("cobre exatamente as 21 rotas documentadas", () => {
+  it("cobre exatamente as 22 rotas documentadas", () => {
     expect(Object.keys(document.paths).sort()).toEqual(
       [...expectedPaths].sort(),
     );
-    expect(Object.keys(document.paths)).toHaveLength(21);
+    expect(Object.keys(document.paths)).toHaveLength(22);
   });
 
   it("usa tags válidas em todas as operações", () => {
@@ -229,9 +230,52 @@ describe("Documento OpenAPI", () => {
       "null",
     ]);
 
-    function walk(value: unknown, path: string): void {
+    function composedPropertyNames(
+      value: unknown,
+      visitedRefs = new Set<string>(),
+    ): Set<string> {
       if (Array.isArray(value)) {
-        value.forEach((item, index) => walk(item, `${path}[${index}]`));
+        return new Set(
+          value.flatMap((item) => [...composedPropertyNames(item, visitedRefs)]),
+        );
+      }
+      if (typeof value !== "object" || value === null) return new Set();
+
+      const node = value as Record<string, unknown>;
+      const properties =
+        typeof node.properties === "object" && node.properties !== null
+          ? Object.keys(node.properties)
+          : [];
+      const names = new Set(properties);
+
+      if (typeof node.$ref === "string") {
+        const prefix = "#/components/schemas/";
+        if (node.$ref.startsWith(prefix) && !visitedRefs.has(node.$ref)) {
+          visitedRefs.add(node.$ref);
+          const referenced = document.components.schemas[node.$ref.slice(prefix.length)];
+          for (const name of composedPropertyNames(referenced, visitedRefs)) {
+            names.add(name);
+          }
+        }
+      }
+
+      if (Array.isArray(node.allOf)) {
+        for (const name of composedPropertyNames(node.allOf, visitedRefs)) {
+          names.add(name);
+        }
+      }
+      return names;
+    }
+
+    function walk(
+      value: unknown,
+      path: string,
+      inheritedProperties = new Set<string>(),
+    ): void {
+      if (Array.isArray(value)) {
+        value.forEach((item, index) =>
+          walk(item, `${path}[${index}]`, inheritedProperties),
+        );
         return;
       }
       if (typeof value !== "object" || value === null) return;
@@ -257,19 +301,24 @@ describe("Documento OpenAPI", () => {
       }
 
       if (Array.isArray(node.required)) {
-        expect(node.properties, `${path}.required sem properties`).toBeDefined();
-        const properties = Object.keys(
-          (node.properties as Record<string, unknown>) ?? {},
-        );
+        const properties = new Set([
+          ...inheritedProperties,
+          ...composedPropertyNames(node),
+        ]);
         for (const name of node.required) {
-          expect(properties, `${path}.required contém ${String(name)}`).toContain(
-            name,
-          );
+          expect(
+            properties.has(String(name)),
+            `${path}.required contém ${String(name)} sem propriedade declarada na composição`,
+          ).toBe(true);
         }
       }
 
       for (const [key, child] of Object.entries(node)) {
-        walk(child, `${path}.${key}`);
+        if (key === "allOf") {
+          walk(child, `${path}.${key}`, composedPropertyNames(node));
+        } else {
+          walk(child, `${path}.${key}`);
+        }
       }
     }
 

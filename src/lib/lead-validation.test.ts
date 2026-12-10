@@ -346,13 +346,28 @@ describe("validateLeadConversion", () => {
     ).toBeNull();
   });
 
-  it("rejeita status fora da janela de conversão", () => {
+  it("aceita qualquer status não Qualificado para conversão atômica", () => {
     expect(
       validateLeadConversion(
         { ...convertibleLead, status: "Novo" },
         { name: "Oportunidade" },
       ),
-    ).toBe("Só é possível converter leads em Em contato ou Qualificando.");
+    ).toBeNull();
+    expect(
+      validateLeadConversion(
+        { ...convertibleLead, status: "Desqualificado" },
+        { name: "Oportunidade" },
+      ),
+    ).toBeNull();
+  });
+
+  it("impede converter um lead que já está Qualificado", () => {
+    expect(
+      validateLeadConversion(
+        { ...convertibleLead, status: "Qualificado" },
+        { name: "Oportunidade" },
+      ),
+    ).toBe("Só é possível converter leads que ainda não estejam Qualificados.");
   });
 
   it("exige nome do contato", () => {

@@ -39,6 +39,7 @@ describe("GET /api/openapi", () => {
         "/api/leads",
         "/api/leads/{id}",
         "/api/leads/{id}/convert",
+        "/api/leads/{id}/history",
         "/api/leads/references",
         "/api/opportunities",
         "/api/opportunities/{id}",

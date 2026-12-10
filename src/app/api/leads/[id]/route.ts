@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
 import { isLeadStatus } from "@/lib/lead-status";
 import { validateLeadUpdate } from "@/lib/lead-validation";
+import { LeadStatusTransitionConflictError } from "@/lib/repositories/errors";
 import { getLead, updateLead } from "@/lib/repositories/leads";
 
 export const runtime = "nodejs";
@@ -64,7 +65,7 @@ export async function PUT(
 
     const error = validateLeadUpdate(
       { status: current.status },
-      parsed.body,
+      { ...current, ...parsed.body },
     );
     if (error) return NextResponse.json({ error }, { status: 400 });
 
@@ -76,6 +77,11 @@ export async function PUT(
       );
     return NextResponse.json(updated);
   } catch (reason) {
+    if (reason instanceof LeadStatusTransitionConflictError)
+      return NextResponse.json(
+        { error: "O status do lead mudou. Atualize e tente novamente." },
+        { status: 409 },
+      );
     if (isConstraintViolation(reason))
       return NextResponse.json(
         { error: "Dados inválidos para o lead." },
