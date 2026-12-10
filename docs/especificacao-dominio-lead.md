@@ -1,12 +1,15 @@
 # Especificação de domínio — Lead e agregados
 
-> Status: decisões D-01..D-10 aplicadas em 23/11/2026 — nenhum código, schema ou migration
-> foi alterado; questões abertas restantes em §10.2 e nenhuma delas bloqueia o schema ou a
-> conversão.
-> Fonte: transcrição do pedido do usuário (23/11/2026) em `/tmp/opencode/lead-form-source.md`.
+> Status: atualizado em 09/12/2026. A atualização mais recente do usuário é a fonte de
+> verdade desta feature e substitui decisões históricas conflitantes. Esta atualização
+> é documental; nenhum código, schema ou migration foi alterado.
+> Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
+> especificação anterior de 23/11/2026 foi preservado.
 > Escopo: modelo de domínio do Lead (entidades, value objects, campos, enumerações,
-> estados, invariantes, conversão e fronteiras de agregado). Fora de escopo: UI/UX,
-> componentes, CSS, plano por arquivo, SQL executável, migrations, testes e cronograma.
+> estados, invariantes, conversão e fronteiras de agregado), mais o contrato funcional
+> de mudança para `Qualificado` e conversão. Apresentação detalhada, CSS, plano por
+> arquivo, SQL executável, migrations, testes e cronograma ficam fora deste documento;
+> ver `docs/plano-funcionalidades-leads.md`.
 
 ---
 
@@ -51,12 +54,15 @@ Lead (raiz)
 ├── Contato do lead            (value object snapshot, 1:1 — materializado em contacts na conversão)
 ├── Qualificação comercial     (value object — BANT, prioridade, prazo, budget; exclusivo do Lead)
 ├── Comunicação                (value object — histórico, tipo, próxima interação; parcialmente levado à oportunidade)
-└── Estado do lead             (enum de status + motivo de desqualificação + vínculo de conversão)
+├── Estado do lead             (enum de status + motivo de desqualificação + vínculo de conversão)
+└── Histórico de status        (requisito de transições/duração; persistência e cardinalidade a definir)
 ```
 
-- **Entidades internas do Lead:** nenhuma com identidade própria. Empresa, contato,
-  qualificação e comunicação são **value objects** que só ganham identidade (tornam-se linhas
-  em `clients`, `contacts`, `opportunities`) **no momento da conversão**.
+- **Entidades internas do Lead:** Empresa, contato, qualificação e comunicação são
+  **value objects** que só ganham identidade (tornam-se linhas em `clients`, `contacts`,
+  `opportunities`) **no momento da conversão**. O histórico de status é um requisito
+  adicional para registrar transições e calcular duração; se terá identidade/tabela
+  própria e como se relaciona ao agregado ainda precisa de desenho técnico.
 - **Cópia materializada na conversão:** Empresa → `clients`; Contato → `contacts`;
   parte da Comunicação → `opportunities` (e/ou `tasks`). Os value objects **não são**
   linhas pré-existentes em `clients`/`contacts`; são cópias feitas na transação de conversão.
@@ -168,8 +174,8 @@ O contato do Lead **não** mapeia 1:1 para `contacts`: `contacts` hoje não tem 
 
 | Campo de negócio | Nome técnico | Tipo físico | Obrig. | Domínio/enumeração | Card. | Observação |
 |---|---|---|---|---|---|---|
-| Status do Lead | `status` | TEXT | sim | enum fechado (6) | 1 | default `Novo`; `Qualificado` só via conversão (§5) |
-| Motivo de desqualificação | `disqualification_reason` | TEXT | cond. | enum fechado (7) | 0..1 | exigido iff `Desqualificado` (§6) |
+| Status do Lead | `status` | TEXT | sim | enum fechado (6) | 1 | default `Novo`; pedido de mudança para `Qualificado` abre conversão (§5) |
+| Motivo de desqualificação | `disqualification_reason` | TEXT | cond. | enum fechado (7) | 0..1 | exigido no status `Desqualificado`; em conversão a partir dele, preservar o motivo no histórico do Lead (§5–7) |
 | Oportunidade vinculada | `opportunity_id` | TEXT → `opportunities(id)` | cond. | única | 0..1 | bicondicional com `status = Qualificado` (§6) |
 | Convertido em | `converted_at` | TEXT ISO-8601 UTC | cond. | instante | 0..1 | bicondicional com `status = Qualificado` (§6) |
 | Ativo | `is_active` | INTEGER 0/1 | sim | booleano, default 1 | 1 | soft delete, convenção do repositório — a fonte não trata desativação de Lead (QA-20) |
@@ -243,15 +249,28 @@ Estados: `Novo`, `Em contato`, `Qualificando`, `Qualificado`, `Reunião agendada
 `Desqualificado`.
 
 - **Estado inicial:** `Novo` (quando o Lead é criado).
-- **`Qualificado` não é um status manual.** É consequência da conversão bem-sucedida (D-04);
-  essa decisão substitui a fonte, que descrevia "alterado manualmente". Não existe transição
-  manual para `Qualificado`.
-- **Estados terminais:** `Qualificado` (após conversão) e `Desqualificado` (com motivo). Nenhum
-  deles aceita transição de saída.
-- **Demais transições:** manuais (o usuário altera o status). Não há transição automática por
-  data.
+- `Qualificado` é uma mudança de status **solicitada pelo usuário**. Selecioná-lo
+  inicia a conversão da Lead em empresa, contato e oportunidade; o status só é
+  persistido como `Qualificado` quando a conversão é concluída com sucesso.
+- A solicitação para `Qualificado` é permitida a partir de qualquer status
+  anterior diferente de `Qualificado`, incluindo `Desqualificado`. Essa regra
+  substitui a limitação histórica a `Em contato` e `Qualificando`.
+- `Qualificado` é terminal após a conversão bem-sucedida e a conversão é
+  idempotente. `Desqualificado` permanece um status de origem elegível para
+  solicitar `Qualificado`; isso não autoriza por si só outras transições de
+  saída de `Desqualificado`.
+- A mudança para `Qualificado` pode ser solicitada no dropdown da grid ou na
+  régua horizontal segmentada no topo do formulário do Lead. A escolha abre um
+  modal com o formulário de criação da oportunidade; não há ação de conversão
+  no rodapé da ficha.
+- Cancelar o modal fecha-o e restaura o status anterior sem persistir
+  `Qualificado` nem criar empresa, contato ou oportunidade. Erro de validação
+  mantém o modal e os dados informados para correção.
+- As transições entre os demais status seguem as regras abaixo; histórico e
+  duração por fase devem ser registrados, mas o modelo de persistência e as
+  regras de cálculo ainda precisam de definição.
 
-Tabela de transições **manuais** (não inclui `Qualificado`, alcançado apenas por conversão):
+Tabela das transições manuais conhecidas:
 
 | De → Para | Permitida | Gatilho | Guarda/efeito |
 |---|---|---|---|
@@ -269,21 +288,16 @@ Tabela de transições **manuais** (não inclui `Qualificado`, alcançado apenas
 | Reunião agendada → Em contato | sim | manual | — |
 | Reunião agendada → Qualificando | sim | manual | — |
 | Reunião agendada → Desqualificado | sim | manual | exige motivo |
-| Qualificado → * | **não** | — | terminal (imutável) |
-| Desqualificado → * | **não** | — | terminal |
+| Novo / Em contato / Qualificando / Reunião agendada / Desqualificado → Qualificado | sim | usuário solicita no dropdown ou régua; modal de conversão | origem permitida; status só muda no sucesso |
+| Qualificado → * | **não** | — | terminal após conversão |
 
-**Conversão (efeito, não status manual).** A ação "Criar Oportunidade" dispara a conversão
-(§7). No sucesso, o Lead **muda para `Qualificado`** na mesma transação e `opportunity_id`/
-`converted_at` são gravados. Desistir ou cancelar mantém o status anterior inalterado (D-02).
-A conversão só pode ser disparada de `Em contato` ou `Qualificando` (D-09). Consequência: um
-Lead em `Reunião agendada` precisa voltar a `Qualificando` ou `Em contato` antes de converter;
-um Lead `Novo` precisa avançar ao menos até `Em contato`.
-
-**Não definido pelo requisito (registrar como QA, não decidir em silêncio):**
-
-| Caso em aberto | QA |
-|---|---|
-| Voltar de `Desqualificado` (reabrir Lead)? | QA-05 |
+**Motivo de desqualificação na conversão.** Cancelar a conversão originada em
+`Desqualificado` restaura o status e o motivo anteriores. Após sucesso, o motivo
+deve continuar disponível como histórico do Lead; não deve ser descartado.
+Como o contrato legado do campo corrente exige motivo somente enquanto o status
+é `Desqualificado`, a recomendação é gravar um snapshot do motivo no registro
+histórico da transição para `Qualificado`, na mesma transação da conversão. A
+representação física exata do histórico permanece decisão de implementação.
 
 ---
 
@@ -292,15 +306,20 @@ um Lead `Novo` precisa avançar ao menos até `Em contato`.
 Regras no nível do domínio (não de UI), expressas de forma testável:
 
 1. `status` é sempre um dos 6 valores; `Novo` é o estado inicial.
-2. `Desqualificado` **exige** `disqualification_reason`; qualquer outro status **proíbe**
-   `disqualification_reason` (espelha o par `status`/`loss_reason` de `opportunities`).
+2. `Desqualificado` **exige** `disqualification_reason`. Em conversão iniciada nesse status,
+   preservar o motivo como dado histórico associado ao Lead; o campo corrente pode ser limpo
+   para satisfazer a constraint legada, desde que o snapshot histórico seja persistido na mesma
+   transação.
 3. **Bicondicional de conversão:** `status = Qualificado` **se e somente se**
    `opportunity_id IS NOT NULL` e `converted_at IS NOT NULL`.
 4. `Qualificado` é terminal e imutável: uma vez alcançado, `status`, `opportunity_id` e
    `converted_at` não podem mais ser alterados (conversão idempotente).
 5. **Atomicidade:** a conversão cria empresa + contato + oportunidade e grava `Qualificado`,
-   `converted_at` e `opportunity_id` na mesma transação. Falha ou cancelamento ⇒ zero linhas
-   criadas e zero alterações (nem status, nem `converted_at`, nem `opportunity_id`).
+    `converted_at` e `opportunity_id` na mesma transação. Falha ou cancelamento ⇒ zero linhas
+    criadas e nenhum status/vínculo de conversão alterado. Em cancelamento, restaura-se o status
+    anterior no formulário; se a origem era `Desqualificado`, também se preserva seu motivo.
+    No sucesso originado de `Desqualificado`, copiar o motivo para o histórico do Lead antes de
+    limpar o campo corrente exigido pela constraint antiga.
 6. `budget` ≥ 0 quando presente (espelha `opportunity_nonnegative_values`).
 7. `tax_id` deve ter CNPJ válido no formato (14 posições, dígitos verificadores) quando
    presente — **sem** unicidade (QA-07).
@@ -317,18 +336,23 @@ Regras no nível do domínio (não de UI), expressas de forma testável:
 13. Contato é opcional para persistir o Lead (D-05), **mas** a conversão exige
     `contact_first_name` não vazio e `contact_email` válido, porque `contacts.full_name` é
     NOT NULL (D-10). Sobrenome continua opcional; `full_name` é composto com o que houver.
-14. A conversão só é permitida quando `status` é `Em contato` ou `Qualificando` (D-09).
+14. O usuário pode solicitar `Qualificado` a partir de qualquer status diferente de
+    `Qualificado`, inclusive `Desqualificado`; a mudança só se efetiva com conversão bem-sucedida.
 
 ---
 
 ## 7. Conversão do Lead — contrato de fronteira
 
-A conversão acontece quando o usuário dispara "Criar Oportunidade" e confirma o cadastro. É
-**atômica** e **tudo ou nada** (D-02).
+A conversão é solicitada quando o usuário escolhe `Qualificado` no dropdown da grid
+ou na régua horizontal segmentada do topo do formulário. A escolha abre um modal
+com o formulário de criação da oportunidade; não há ação de conversão no rodapé
+da ficha. É **atômica** e **tudo ou nada** (D-02).
 
-**Pré-condições (D-09, D-10):** o Lead deve estar em `Em contato` ou `Qualificando`; e
-`contact_first_name` não vazio e `contact_email` válido devem estar preenchidos. O Lead pode
-ter sido salvo sem contato (D-05), mas não pode ser convertido sem esses dois campos.
+**Status de origem e pré-condições:** a solicitação é permitida a partir de
+qualquer status diferente de `Qualificado`, inclusive `Desqualificado`. Mantêm-se
+as pré-condições de contato definidas em D-10: `contact_first_name` não vazio e
+`contact_email` válido. O Lead pode ter sido salvo sem contato (D-05), mas não
+pode ser convertido sem esses campos.
 
 **Ordem efetiva da transação:** empresa → contato → oportunidade, para respeitar as FKs de
 `opportunities` (`client_id` + `contact_id` obrigatórios). A tela pode apresentar o cadastro da
@@ -340,7 +364,8 @@ oportunidade.
 | 1 | `clients` (empresa) | snapshot da Empresa do Lead (§3.1) |
 | 2 | `contacts` (contato) | snapshot do Contato do Lead (§3.2) |
 | 3 | `opportunities` | dados da qualificação levados (§3.3/§3.4) |
-| 4 | promoção do Lead | `status = Qualificado` + `opportunity_id` + `converted_at` |
+| 4 | histórico da transição | status anterior → `Qualificado`; incluir snapshot de `disqualification_reason` quando a origem for `Desqualificado` |
+| 5 | promoção do Lead | `status = Qualificado` + `opportunity_id` + `converted_at`; limpar o campo corrente de motivo se necessário para a constraint |
 
 | Destino | Fonte (Lead) → campo de destino |
 |---|---|
@@ -348,28 +373,34 @@ oportunidade.
 | `contacts` | `contact_first_name` + `contact_last_name` → `full_name` (composição; QA-10); `contact_job_title_id` → `job_title` (nome resolvido em `job_titles`); `contact_email` → `email`; `contact_phone` → `phone` (e/ou `mobile`); endereço do contato → colunas novas de endereço em `contacts` (D-07, ainda não implementado) |
 | `opportunities` | `desired_solution` → `offered_solution`; `identified_pain` → `customer_need`; `budget` → `budget`/`value` (a confirmar); Comunicação → parcial (QA-08) |
 
-**O que permanece exclusivo do Lead (não é copiado):** `priority`, `expected_timeframe`, o
-bloco BANT completo, `disqualification_reason`, `contact_history` e a maior parte da
-Comunicação. Esses dados descrevem a **qualificação**, não a conta.
+**O que permanece exclusivo do Lead (não é copiado para empresa/contato/oportunidade):**
+`priority`, `expected_timeframe`, o bloco BANT completo, o histórico do motivo de
+desqualificação, `contact_history` e a maior parte da Comunicação. Esses dados descrevem a
+**qualificação**, não a conta.
 
 **Atomicidade e tudo ou nada.** Empresa + contato + oportunidade + promoção do Lead
 (`Qualificado` + `opportunity_id` + `converted_at`) ocorrem na **mesma transação**, com rollback
-total em qualquer falha. Se o usuário desistir ("não" ou cancelar o cadastro da oportunidade),
-**nada** é persistido: nem empresa, nem contato, nem oportunidade, nem mudança de status (D-02).
+total em qualquer falha. Erro de validação mantém o modal aberto e os dados para correção.
+Se o usuário cancelar, o modal fecha, o status anterior é restaurado e **nada** da conversão é
+persistido: nem empresa, nem contato, nem oportunidade, nem vínculo ou timestamp de conversão
+(D-02). Se a origem era `Desqualificado`, o motivo anterior também permanece no cancelamento.
 
 **Idempotência.** Um Lead converte **no máximo uma vez**: `Qualificado` é terminal (imutável) e
 `opportunity_id` é único. Nova tentativa em Lead já `Qualificado` é rejeitada.
 
-**Não existe outro caminho para `Qualificado`.** O único meio de o Lead chegar a `Qualificado` é
-a conversão bem-sucedida (D-03, D-04). Não há status manual "Qualificado".
+**Não existe gravação direta de `Qualificado`.** O usuário pode solicitá-lo a partir de qualquer
+status anterior diferente de `Qualificado`; o único caminho que persiste o estado é a conversão
+bem-sucedida. A escolha de status abre o modal e não modifica a persistência enquanto estiver
+pendente.
 
 **Depois da conversão.** O Lead permanece `Qualificado` (sem estado "Convertido" — D-03) e
 continua existindo como histórico da qualificação, referenciando a oportunidade. Se ficar
 readonly/arquivado na listagem é decisão de produto, não de domínio.
 
-**Nota histórica.** A fonte descrevia a criação da oportunidade antes de empresa/contato e
-tratava `Qualificado` como status manual. Essas duas premissas foram substituídas pelas decisões
-D-02 e D-04.
+**Nota sobre o comportamento atual.** O código ainda mostra a conversão como seção abaixo do
+formulário e restringe sua origem a `Em contato` ou `Qualificando`. A atualização do usuário de
+09/12/2026 substitui esse comportamento desejado: a solicitação deve partir do dropdown da grid
+ou da régua no topo da ficha e abrir o modal, com origem em qualquer status anterior.
 
 ---
 
@@ -420,28 +451,29 @@ este documento.
 
 ## 10. Decisões e questões abertas
 
-### 10.1 Decisões tomadas (23/11/2026)
+### 10.1 Decisões ativas
 
 | # | Decisão | QAs resolvidas | Consequência no modelo |
 |---|---|---|---|
-| D-01 | Complemento, Site da Empresa e Descrição da Empresa são **opcionais**; Bairro permanece **obrigatório** | QA-01 | §3.1: Complemento/Site/Descrição nullable; Bairro segue obrigatório junto com Endereço, Número, Cidade, Estado, CEP e País |
-| D-02 | Conversão **atômica**, ordem empresa → contato → oportunidade; cancelar/desistir não persiste **nada** | QA-02, QA-04 | §7: tudo ou nada; desistir mantém o status anterior inalterado |
-| D-03 | Após converter, o Lead permanece `Qualificado` (sem estado "Convertido") | QA-03 | §5, §6: `Qualificado` + `converted_at`/`opportunity_id` preenchidos |
-| D-04 | `Qualificado` deixa de ser status manual e passa a ser **consequência da conversão** bem-sucedida | QA-02 (status), QA-04 (status), QA-15 | §5, §6: máquina de estados invertida; `Qualificado` terminal e só alcançável pela conversão |
-| D-05 | Bloco `contact_*` inteiro é **opcional** no Lead | QA-16 | §3.2: todos nullable; `contact_same_address` default sugerido `1`, não decidido |
-| D-06 | Qualificação Comercial e Comunicação são **opcionais** | QA-18 | §3.3, §3.4: todos nullable |
-| D-07 | `contacts` será **expandido** com endereço | QA-09 | §11.2: colunas novas de endereço em `contacts` (decidido, ainda não implementado) |
-| D-08 | Sem `UNIQUE` em e-mail; validar formato e, no máximo, avisar duplicidade na consulta/UI | QA-06 | §6.8: `contact_email` sem unicidade |
-| D-09 | A conversão pode ser disparada de `Em contato` e `Qualificando` | QA-21 | §5, §6.14: guarda de estado `status IN ('Em contato','Qualificando')` |
-| D-10 | A conversão exige `contact_first_name` e `contact_email` válido, ainda que o Lead possa ser salvo sem contato | QA-22 | §6.13, §7: pré-condição da transação; sobrenome opcional na composição de `full_name` |
+| D-01 | Complemento, Site da Empresa e Descrição da Empresa são **opcionais**; Bairro permanece **obrigatório** (23/11/2026) | QA-01 | §3.1: Complemento/Site/Descrição nullable; Bairro segue obrigatório junto com Endereço, Número, Cidade, Estado, CEP e País |
+| D-02 | Conversão **atômica**, ordem empresa → contato → oportunidade; cancelar restaura o status anterior e não persiste registros parciais (23/11/2026, complementada em 09/12/2026) | QA-02, QA-04 | §5, §7: tudo ou nada; UI restaura status e motivo anterior; conversão cancelada não cria histórico de transição |
+| D-03 | Após converter, o Lead permanece `Qualificado` (sem estado "Convertido") (23/11/2026) | QA-03 | §5, §6: `Qualificado` + `converted_at`/`opportunity_id` preenchidos |
+| D-05 | Bloco `contact_*` inteiro é **opcional** no Lead (23/11/2026) | QA-16 | §3.2: todos nullable; `contact_same_address` default sugerido `1`, não decidido |
+| D-06 | Qualificação Comercial e Comunicação são **opcionais** (23/11/2026) | QA-18 | §3.3, §3.4: todos nullable |
+| D-07 | `contacts` será **expandido** com endereço (23/11/2026) | QA-09 | §11.2: colunas novas de endereço em `contacts` (decidido, ainda não implementado) |
+| D-08 | Sem `UNIQUE` em e-mail; validar formato e, no máximo, avisar duplicidade na consulta/UI (23/11/2026) | QA-06 | §6.8: `contact_email` sem unicidade |
+| D-10 | A conversão exige `contact_first_name` e `contact_email` válido, ainda que o Lead possa ser salvo sem contato (23/11/2026) | QA-22 | §6.13, §7: pré-condição da transação; sobrenome opcional na composição de `full_name` |
+| D-11 | Usuário pode solicitar `Qualificado` a partir de qualquer status diferente de `Qualificado`, inclusive `Desqualificado` (09/12/2026) | — | §5–7: conversão abre ao selecionar o status na grid ou régua do topo; só efetiva no sucesso |
+| D-12 | A seleção de `Qualificado` abre modal de conversão; cancelar restaura o status anterior, erro de validação mantém modal e dados, sem ação no rodapé (09/12/2026) | — | §5, §7: modal iniciado pela mudança de status; campos permanecem para correção; cancelamento não persiste a conversão |
+| D-13 | Ao converter de `Desqualificado`, preservar o motivo como histórico no próprio Lead (09/12/2026) | — | §5–7: snapshot do motivo é gravado no histórico de transição, na mesma transação; o campo corrente pode ser limpo para respeitar a constraint legado |
+| D-14 | O Lead deve manter histórico de transições e dados para duração em cada status (09/12/2026) | — | §2, §5, §7: requisito confirmado; formato físico, cardinalidade e regra de contagem ficam para desenho técnico |
 
 ### 10.2 Questões abertas
 
 | # | Pergunta | Por que importa | Recomendação | Classificação | Se a resposta for outra |
 |---|---|---|---|---|---|
-| QA-05 | É possível voltar de `Desqualificado` (reabrir um Lead desqualificado)? | Define terminalidade e validações | Manter `Desqualificado` terminal; reabertura só via novo Lead | Não bloqueia (validação de aplicação) | Se permitir reabrir, remover terminalidade e decidir se o motivo é limpo |
 | QA-07 | CNPJ do Lead deve ser único? | AGENTS.md proíbe inventar unicidade | **Não**; apenas validar formato | Não bloqueia | Se único, verificar duplicados existentes antes do índice |
-| QA-08 | Como a Comunicação do Lead é levada à oportunidade ("se possível")? `Tipo de Integração` não mapeia 1:1 para `tasks.contact_type` | Afeta o que é copiado e onde | Copiar `contact_history` para `notes` da oportunidade; `Data/Hora Próxima Interação` geram tarefa (`compromisso`) quando houver; não forçar o mapeamento de tipo | Não bloqueia (default: copiar histórico para `notes`; tipo de interação fica no Lead) | Se não levar nada, a Comunicação permanece exclusiva do Lead |
+| QA-08 | Como a Comunicação do Lead é levada à oportunidade ("se possível")? `Tipo de Interação` não mapeia 1:1 para `tasks.contact_type` | Afeta o que é copiado e onde | Decidir o que copiar e se próxima interação cria tarefa; não presumir envio ou criação automática | Não bloqueia enquanto a decisão estiver explícita no fluxo implementado | Se não levar nada, a Comunicação permanece exclusiva do Lead |
 | QA-10 | Lead pede Nome/Sobrenome separados; `contacts` usa `full_name` | Define a composição na conversão | Compor `full_name = contact_first_name + " " + contact_last_name`; se o CRM evoluir para Nome/Sobrenome, reavaliar `contacts` | Não bloqueia | Se separar em `contacts`, migration e migração de dados |
 | QA-11 | O Lead tem exatamente um contato, ou pode ter vários? (contato agora é opcional) | Afeta a cardinalidade do value object e a conversão | Exatamente um quando houver (a fonte só descreve um) | Não bloqueia | Se N contatos, modelo passa a tabela filha e a conversão cria N linhas |
 | QA-12 | "Origem do Lead" e "Origem do Contato" usam a mesma lista — é a mesma tabela de referência? | Evita duas listas duplicadas | Compartilhar uma lista de origem entre Lead e Contato | Não bloqueia | Se distintas, duas tabelas de referência |
@@ -450,6 +482,7 @@ este documento.
 | QA-17 | "Hora da Próxima Interação" é hora civil (HH:MM) sem fuso? A "próxima interação" pode ser data passada? | Define tipo e validação | Hora civil `HH:MM`; data pode ser hoje ou futura (é agenda, não histórico) | Não bloqueia | Se exigir instante, armazenar ISO-8601 com fuso |
 | QA-19 | "Tipo de Integração" é o canal da próxima interação (Ligação/E-mail/WhatsApp/Reunião/Demonstração) ou uma integração de sistema? | O rótulo sugere integração, mas os valores são canais de contato | Tratar como canal da próxima interação; rótulo "Tipo de Interação" | Não bloqueia | Se for integração de sistema, é outro conceito e outro campo |
 | QA-20 | O Lead tem desativação (soft delete) como `clients`/`contacts`, ou só sai de cena por `Desqualificado`? | Define `is_active` e o filtro padrão das listagens | Manter `is_active` por consistência com o repositório, com `Desqualificado` como estado de negócio distinto | Não bloqueia | Se não houver desativação, remover `is_active` e ajustar listagem/filtros |
+| QA-23 | Qual a representação física do histórico de status/duração e do snapshot do motivo de desqualificação? | Define a persistência sem perder o motivo ao converter de `Desqualificado` | Registro de transição associado ao Lead, contendo status de origem/destino, instante e motivo anterior quando aplicável; persistir na mesma transação | Decisão técnica de implementação; requisito de preservar o motivo não está em aberto | Outra forma é aceitável se mantiver o motivo no histórico do Lead e permitir calcular duração sem inventar datas |
 
 ---
 
