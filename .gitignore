@@ -19,3 +19,4 @@ database/assets/
 
 coverage/
 dist/
+/.opencode/opencode.json
