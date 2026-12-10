@@ -52,6 +52,8 @@ type FakePostgresState = {
   insertedVersions: string[];
   createdMigrationTable: boolean;
   rolledBack: boolean;
+  taskEntityLinksMigrationApplied: boolean;
+  initInstalledTaskLinkTriggers: boolean;
   leadHistoryColumnsPresent: boolean;
   leads: Array<{
     id: string;
@@ -116,6 +118,24 @@ function fakePostgresClient(state: FakePostgresState) {
         state.insertedVersions.push(String(values[0]));
         return { rows: [] };
       }
+      if (
+        sql.includes("CREATE TABLE task_entity_links") &&
+        sql.includes("INSERT INTO task_entity_links")
+      ) {
+        state.taskEntityLinksMigrationApplied = true;
+        return { rows: [] };
+      }
+      if (
+        sql.includes("CREATE TABLE IF NOT EXISTS leads") &&
+        sql.includes("CREATE OR REPLACE FUNCTION task_entity_link_validate") &&
+        sql.includes(
+          "CREATE OR REPLACE FUNCTION task_contact_association_validate",
+        )
+      ) {
+        state.tables.push("leads");
+        state.initInstalledTaskLinkTriggers = true;
+        return { rows: [] };
+      }
       if (sql.includes("CREATE TABLE lead_status_history (")) {
         if (state.tables.includes("lead_status_history")) {
           throw new Error('relation "lead_status_history" already exists');
@@ -164,6 +184,8 @@ function fakeState(
     insertedVersions: [],
     createdMigrationTable: false,
     rolledBack: false,
+    taskEntityLinksMigrationApplied: false,
+    initInstalledTaskLinkTriggers: false,
     leadHistoryColumnsPresent: false,
     leads: [],
     leadStatusHistory: [],
@@ -248,9 +270,9 @@ describe("guardas do migrador PostgreSQL", () => {
     expect(summary).toEqual({
       isNew: true,
       applied: [],
-      adopted: ["001", "002"],
+      adopted: ["001", "002", "003"],
     });
-    expect(state.insertedVersions).toEqual(["001", "002"]);
+    expect(state.insertedVersions).toEqual(["001", "002", "003"]);
     expect(state.leadStatusHistory).toEqual([]);
     expect(
       state.queries.some((sql) =>
@@ -318,8 +340,8 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(canonical),
     );
     expect(adopted.adopted).toEqual(["001"]);
-    expect(adopted.applied).toEqual(["002"]);
-    expect(canonical.insertedVersions).toEqual(["001", "002"]);
+    expect(adopted.applied).toEqual(["002", "003"]);
+    expect(canonical.insertedVersions).toEqual(["001", "002", "003"]);
 
     const partial = fakeState({
       tables: ["companies", "contacts", "opportunities", "tasks", "events"],
@@ -382,9 +404,25 @@ describe("guardas do migrador PostgreSQL", () => {
       },
     ];
     const state = fakeState({
-      tables: ["companies", "leads", "schema_migrations"],
+      tables: [
+        "companies",
+        "contacts",
+        "opportunities",
+        "tasks",
+        "events",
+        "leads",
+        "schema_migrations",
+      ],
       versions: ["001"],
-      publicRelations: ["companies", "leads", "schema_migrations"],
+      publicRelations: [
+        "companies",
+        "contacts",
+        "opportunities",
+        "tasks",
+        "events",
+        "leads",
+        "schema_migrations",
+      ],
       leads: existingLeads,
     });
 
@@ -393,9 +431,9 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["002"]);
+    expect(summary.applied).toEqual(["002", "003"]);
     expect(summary.adopted).toEqual([]);
-    expect(state.insertedVersions).toEqual(["002"]);
+    expect(state.insertedVersions).toEqual(["002", "003"]);
     expect(state.leads).toEqual(existingLeads);
     expect(state.leadStatusHistory).toEqual([
       {
@@ -443,6 +481,56 @@ describe("guardas do migrador PostgreSQL", () => {
           existingLeads.find((lead) => lead.id === entry.leadId)?.createdAt,
       ),
     ).toBe(true);
+  });
+
+  it("roda 003 sem Leads e deixa init.sql criar leads e triggers depois", async () => {
+    const state = fakeState({
+      tables: [
+        "companies",
+        "contacts",
+        "opportunities",
+        "tasks",
+        "events",
+        "schema_migrations",
+      ],
+      versions: ["001", "002"],
+      publicRelations: [
+        "companies",
+        "contacts",
+        "opportunities",
+        "tasks",
+        "events",
+        "schema_migrations",
+      ],
+    });
+
+    const summary = await migrate(
+      "postgres://unused",
+      fakePostgresClient(state),
+    );
+
+    expect(summary.applied).toEqual(["003"]);
+    // A migration 003 cria task_entity_links/task_contact_associations e faz o
+    // backfill dos vínculos antigos, sem depender de leads.
+    expect(state.taskEntityLinksMigrationApplied).toBe(true);
+    // O init.sql, aplicado depois das migrations, cria leads e instala os
+    // triggers de validação/guarda dos vínculos.
+    expect(state.initInstalledTaskLinkTriggers).toBe(true);
+    expect(state.tables).toContain("leads");
+
+    const migrationIndex = state.queries.findIndex((sql) =>
+      sql.includes("INSERT INTO task_entity_links"),
+    );
+    const initIndex = state.queries.findIndex(
+      (sql) =>
+        sql.includes("CREATE TABLE IF NOT EXISTS leads") &&
+        sql.includes("CREATE OR REPLACE FUNCTION task_entity_link_validate") &&
+        sql.includes(
+          "CREATE OR REPLACE FUNCTION task_contact_association_validate",
+        ),
+    );
+    expect(migrationIndex).toBeGreaterThan(-1);
+    expect(initIndex).toBeGreaterThan(migrationIndex);
   });
 });
 
@@ -538,7 +626,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001", "002"]);
+      expect(summary.applied).toEqual(["001", "002", "003"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -592,7 +680,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001", "002"]);
+      expect(summary.applied).toEqual(["001", "002", "003"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -620,7 +708,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       const summary = await migrate(testUrl as string);
       expect(summary.isNew).toBe(true);
       expect(summary.applied).toEqual([]);
-      expect(summary.adopted).toEqual(["001", "002"]);
+      expect(summary.adopted).toEqual(["001", "002", "003"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -630,6 +718,90 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       const names = tables.rows.map((row) => row.table_name);
       expect(names).toContain("companies");
       expect(names).not.toContain("clients");
+      await verify.end();
+    });
+
+    it("preserva e valida a empresa da associação de contato legado", async () => {
+      const client = new Client({ connectionString: testUrl });
+      await client.connect();
+      await dropCrmTables(client);
+      await client.query(LEGACY_SCHEMA);
+      await client.query(`
+        INSERT INTO clients (id, company_name) VALUES ('company-1', 'Teste 1');
+        INSERT INTO clients (id, company_name) VALUES ('company-2', 'Teste 2');
+        INSERT INTO contacts (id, client_id, full_name)
+          VALUES ('contact-1', 'company-1', 'Contato 1'),
+                 ('contact-2', 'company-2', 'Contato 2');
+        INSERT INTO tasks
+          (id, contact_type, subject, scheduled_at, client_id, contact_id)
+          VALUES ('task-legacy', 'email', 'Legada',
+                  '2026-12-10T12:00:00.000Z', 'company-1', 'contact-1');
+      `);
+      await client.end();
+
+      const summary = await migrate(testUrl as string);
+      expect(summary.applied).toEqual(["001", "002", "003"]);
+
+      const verify = new Client({ connectionString: testUrl });
+      await verify.connect();
+      const backfilled = await verify.query(
+        `SELECT association.contact_id, link.entity_type, link.entity_id
+         FROM task_contact_associations association
+         JOIN task_entity_links link ON link.task_id = association.task_id
+         WHERE association.task_id = 'task-legacy'`,
+      );
+      expect(backfilled.rows).toEqual([
+        {
+          contact_id: "contact-1",
+          entity_type: "company",
+          entity_id: "company-1",
+        },
+      ]);
+
+      await verify.query(`
+        INSERT INTO tasks (id, contact_type, subject, scheduled_at)
+          VALUES ('task-valid', 'email', 'Valida', '2026-12-10T12:00:00.000Z'),
+                 ('task-no-contact', 'email', 'Sem contato', '2026-12-10T12:00:00.000Z'),
+                 ('task-mismatch', 'email', 'Incompatível', '2026-12-10T12:00:00.000Z');
+        INSERT INTO task_entity_links (task_id, entity_type, entity_id)
+          VALUES ('task-valid', 'company', 'company-1'),
+                 ('task-no-contact', 'company', 'company-2'),
+                 ('task-mismatch', 'company', 'company-2');
+        INSERT INTO task_contact_associations (task_id, contact_id)
+          VALUES ('task-valid', 'contact-1');
+      `);
+
+      await expect(
+        verify.query(
+          `INSERT INTO task_contact_associations (task_id, contact_id)
+           VALUES ('task-mismatch', 'contact-1')`,
+        ),
+      ).rejects.toThrow(/must match task company context/i);
+      await expect(
+        verify.query(
+          "UPDATE task_contact_associations SET contact_id = 'contact-2' WHERE task_id = 'task-valid'",
+        ),
+      ).rejects.toThrow(/must match task company context/i);
+      await expect(
+        verify.query(
+          "UPDATE task_entity_links SET entity_id = 'company-2' WHERE task_id = 'task-valid'",
+        ),
+      ).rejects.toThrow(/conflicts with associated contact company/i);
+      await expect(
+        verify.query(
+          "UPDATE task_entity_links SET entity_type = 'contact', entity_id = 'contact-1' WHERE task_id = 'task-valid'",
+        ),
+      ).rejects.toThrow(/conflicts with associated contact company/i);
+      await expect(
+        verify.query(
+          "UPDATE contacts SET company_id = 'company-2' WHERE id = 'contact-1'",
+        ),
+      ).rejects.toThrow(/contact company conflicts with task association/i);
+
+      const companyContextWithoutAssociation = await verify.query(
+        "SELECT COUNT(*)::int AS total FROM task_contact_associations WHERE task_id = 'task-no-contact'",
+      );
+      expect(companyContextWithoutAssociation.rows).toEqual([{ total: 0 }]);
       await verify.end();
     });
   },

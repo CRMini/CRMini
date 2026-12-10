@@ -159,3 +159,45 @@ completos. Se houver uma tabela de histórico criada manualmente, faça backup e
 reconcilie o schema antes de executar o runner. SQLite cria backup
 automaticamente antes de migrations pendentes; no PostgreSQL, o operador deve
 garantir backup antes da execução.
+
+## Contextos de tarefas
+
+A ampliação de tarefas é aplicada depois das migrations de histórico de Leads:
+
+1. SQLite: `001`–`008`, depois `009_task_contexts.sql`.
+2. PostgreSQL: `001_rename_clients_to_companies.sql`,
+    `002_lead_status_history.sql`, depois
+    `003_task_contexts.sql`.
+
+O contexto fica separado dos dados da tarefa:
+
+- `tasks` guarda assunto, tipo, descrição, agendamento e status;
+- `task_entity_links` relaciona cada tarefa a um único contexto por meio de
+  `task_id`, `entity_type` e `entity_id`;
+- `task_contact_associations` preserva, opcionalmente, o contato associado às
+  tarefas antigas. Uma tarefa nova vinculada a uma empresa não precisa de
+  contato.
+
+A PK/FK `task_entity_links.task_id` impede mais de um vínculo por tarefa, e a FK
+para `tasks` remove o vínculo junto com a tarefa. Como `entity_id` pode apontar
+para tabelas diferentes, não há uma FK SQL polimórfica: triggers SQLite e
+PostgreSQL validam tipo/alvo e impedem excluir ou trocar o ID de uma entidade
+referenciada. O repositório cria a tarefa e seu vínculo na mesma transação; a
+obrigatoriedade de haver um vínculo é, portanto, garantida pelo fluxo da
+aplicação, não por uma FK adiada da tabela `tasks`.
+
+Na migration SQLite, `tasks` é reconstruída. Cada tarefa antiga vira um contexto
+`company` com o ID da empresa, e o contato antigo é preservado em
+`task_contact_associations`. No PostgreSQL, a migration `003` faz o mesmo
+backfill e remove as antigas colunas de contexto de `tasks`.
+
+O PostgreSQL pode aplicar `003` antes de existir a tabela `leads`; a migration
+não depende dela. O runner reaplica `init.sql` depois das migrations, criando
+`leads` se necessário e instalando os triggers após a criação das quatro
+entidades-alvo. Em banco novo, os runners aplicam o schema atual e registram as
+migrations como baseline, sem executar os DDL históricos.
+
+Adicionar um tipo de entidade não exige coluna nova em `tasks` nem reconstruir
+essa tabela. Ainda requer registrar o tipo na validação/resolução da aplicação
+e atualizar os triggers de validação e proteção contra órfãos nos dois bancos;
+essa atualização é uma migration pequena.

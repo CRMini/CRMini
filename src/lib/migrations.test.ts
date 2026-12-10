@@ -129,6 +129,79 @@ function backupFiles(dir: string) {
   return fs.readdirSync(dir).filter((file) => file.includes(".bak-"));
 }
 
+function createLegacyTasksDatabase(db: SqliteDatabase) {
+  db.pragma("foreign_keys = ON");
+  db.exec(`
+    CREATE TABLE companies (id TEXT PRIMARY KEY, is_active INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE contacts (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      UNIQUE (id, company_id)
+    );
+    CREATE TABLE opportunities (id TEXT PRIMARY KEY);
+    CREATE TABLE leads (id TEXT PRIMARY KEY, is_active INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE tasks (
+      id TEXT PRIMARY KEY,
+      contact_type TEXT NOT NULL CHECK (contact_type IN ('email','telefone','compromisso')),
+      subject TEXT NOT NULL CHECK (length(trim(subject)) > 0),
+      description TEXT,
+      scheduled_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'Aberto' CHECK (status IN ('Aberto','Concluído')),
+      company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
+      contact_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      CONSTRAINT task_contact_client_fk
+        FOREIGN KEY (contact_id, company_id)
+        REFERENCES contacts(id, company_id) ON DELETE RESTRICT
+    );
+    CREATE INDEX tasks_scheduled_at_idx ON tasks(scheduled_at);
+    CREATE INDEX tasks_company_id_idx ON tasks(company_id);
+    INSERT INTO companies (id) VALUES ('company-1'), ('company-2');
+    INSERT INTO contacts (id, company_id)
+    VALUES ('contact-1', 'company-1'), ('contact-2', 'company-2');
+    INSERT INTO opportunities (id) VALUES ('opportunity-1');
+    INSERT INTO leads (id) VALUES ('lead-1');
+  `);
+}
+
+function applyTaskContextsMigration(db: SqliteDatabase) {
+  const migrationsDir = path.join(root, "task-context-migrations");
+  writeMigration(
+    migrationsDir,
+    "009_task_contexts.sql",
+    fs.readFileSync(
+      path.join(process.cwd(), "database/migrations/009_task_contexts.sql"),
+      "utf8",
+    ),
+  );
+  return migrateDatabase(db, {
+    databasePath: ":memory:",
+    migrationsDir,
+    schemaFile: writeSchema(),
+  });
+}
+
+function insertTask(db: SqliteDatabase, id: string) {
+  db.prepare(
+    `INSERT INTO tasks (id, contact_type, subject, scheduled_at)
+     VALUES (?, 'email', ?, '2026-12-10T12:00:00.000Z')`,
+  ).run(id, `Task ${id}`);
+}
+
+function insertTaskEntityLink(
+  db: SqliteDatabase,
+  taskId: string,
+  entityType: string,
+  entityId: string,
+) {
+  db.prepare(
+    `INSERT INTO task_entity_links (task_id, entity_type, entity_id)
+     VALUES (?, ?, ?)`,
+  ).run(taskId, entityType, entityId);
+}
+
 describe("readAppliedIf", () => {
   it("extrai a SQL do marcador sem o ponto e vírgula final", () => {
     const sql = `-- @applied-if: ${SOFT_DELETE_APPLIED_IF};\nALTER TABLE contacts ADD COLUMN is_active INTEGER;\n`;
@@ -525,10 +598,30 @@ describe("migration 007: adoção do schema companies", () => {
       const columns = [];
       if (table !== missingCompanyId) columns.push("company_id TEXT");
       if (table === legacyClientId) columns.push("client_id TEXT");
-      db.exec(
-        `CREATE TABLE ${table} (id TEXT PRIMARY KEY${columns.length ? `, ${columns.join(", ")}` : ""})`,
-      );
+      if (table === "tasks") {
+        db.exec(`
+          CREATE TABLE tasks (
+            id TEXT PRIMARY KEY,
+            contact_type TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            description TEXT,
+            scheduled_at TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'Aberto',
+            company_id TEXT NOT NULL,
+            contact_id TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00.000Z',
+            updated_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00.000Z'
+          )
+        `);
+      } else {
+        db.exec(
+          `CREATE TABLE ${table} (id TEXT PRIMARY KEY${columns.length ? `, ${columns.join(", ")}` : ""})`,
+        );
+      }
     }
+    db.exec(
+      "CREATE UNIQUE INDEX contacts_id_company_id_uidx ON contacts(id, company_id)",
+    );
     db.exec(
       "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, name TEXT NOT NULL)",
     );
@@ -541,6 +634,7 @@ describe("migration 007: adoção do schema companies", () => {
     for (let version = 1; version <= 6; version += 1) {
       insert.run(String(version).padStart(3, "0"), `migration_${version}`);
     }
+    insert.run("008", "lead_status_history");
   }
 
   it("adota 007 quando a tabela e todas as colunas estão no estado canônico", () => {
@@ -792,6 +886,399 @@ describe("migration 008: histórico de status dos leads", () => {
   });
 });
 
+describe("migration 009: contextos de tarefas", () => {
+  it("preserva todos os dados e vínculos legados ao reconstruir tasks", () => {
+    const db = new Database(":memory:");
+    createLegacyTasksDatabase(db);
+    db.prepare(
+      `INSERT INTO tasks
+         (id, contact_type, subject, description, scheduled_at, status,
+          company_id, contact_id, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      "task-existing",
+      "telefone",
+      "Retorno comercial",
+      "Detalhes legados",
+      "2024-01-02T03:04:05.000Z",
+      "Concluído",
+      "company-1",
+      "contact-1",
+      "2023-01-02T03:04:05.000Z",
+      "2023-02-03T04:05:06.000Z",
+    );
+
+    const summary = applyTaskContextsMigration(db);
+
+    expect(summary.applied).toEqual(["009"]);
+    expect(
+      db
+        .prepare(
+          `SELECT id, contact_type, subject, description, scheduled_at, status,
+                  created_at, updated_at
+           FROM tasks WHERE id = 'task-existing'`,
+        )
+        .get(),
+    ).toEqual({
+      id: "task-existing",
+      contact_type: "telefone",
+      subject: "Retorno comercial",
+      description: "Detalhes legados",
+      scheduled_at: "2024-01-02T03:04:05.000Z",
+      status: "Concluído",
+      created_at: "2023-01-02T03:04:05.000Z",
+      updated_at: "2023-02-03T04:05:06.000Z",
+    });
+
+    expect(
+      db
+        .prepare("SELECT task_id, entity_type, entity_id FROM task_entity_links")
+        .all(),
+    ).toEqual([
+      {
+        task_id: "task-existing",
+        entity_type: "company",
+        entity_id: "company-1",
+      },
+    ]);
+    expect(
+      db
+        .prepare(
+          "SELECT task_id, contact_id FROM task_contact_associations",
+        )
+        .all(),
+    ).toEqual([{ task_id: "task-existing", contact_id: "contact-1" }]);
+
+    const taskColumns = db
+      .prepare("SELECT name FROM pragma_table_info('tasks') ORDER BY cid")
+      .all()
+      .map((row) => (row as { name: string }).name);
+    expect(taskColumns).toEqual([
+      "id",
+      "contact_type",
+      "subject",
+      "description",
+      "scheduled_at",
+      "status",
+      "created_at",
+      "updated_at",
+    ]);
+
+    const indexes = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('tasks', 'task_entity_links', 'task_contact_associations')",
+      )
+      .all()
+      .map((row) => (row as { name: string }).name);
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        "tasks_scheduled_at_idx",
+        "task_entity_links_entity_idx",
+        "task_contact_associations_contact_id_idx",
+      ]),
+    );
+
+    expect(db.pragma("foreign_key_list(tasks)")).toEqual([]);
+    expect(
+      db.pragma("foreign_key_list(task_entity_links)").map((row) => ({
+        table: (row as { table: string }).table,
+        from: (row as { from: string }).from,
+        to: (row as { to: string }).to,
+        on_delete: (row as { on_delete: string }).on_delete,
+      })),
+    ).toEqual([
+      { table: "tasks", from: "task_id", to: "id", on_delete: "CASCADE" },
+    ]);
+    expect(
+      db.pragma("foreign_key_list(task_contact_associations)").map((row) => ({
+        table: (row as { table: string }).table,
+        from: (row as { from: string }).from,
+        to: (row as { to: string }).to,
+        on_delete: (row as { on_delete: string }).on_delete,
+      })),
+    ).toEqual(
+      expect.arrayContaining([
+        { table: "tasks", from: "task_id", to: "id", on_delete: "CASCADE" },
+        {
+          table: "contacts",
+          from: "contact_id",
+          to: "id",
+          on_delete: "RESTRICT",
+        },
+      ]),
+    );
+    db.close();
+  });
+
+  it("valida tipos e alvos dos quatro contextos, sem exigir contato em tarefa de empresa", () => {
+    const db = new Database(":memory:");
+    createLegacyTasksDatabase(db);
+    applyTaskContextsMigration(db);
+
+    for (const id of [
+      "task-company",
+      "task-company-no-contact",
+      "task-contact",
+      "task-opportunity",
+      "task-lead",
+      "task-no-link",
+      "task-invalid-1",
+      "task-invalid-2",
+      "task-invalid-3",
+      "task-invalid-4",
+      "task-invalid-5",
+      "task-invalid-6",
+      "task-invalid-7",
+      "task-invalid-8",
+      "task-invalid-9",
+    ]) {
+      insertTask(db, id);
+    }
+
+    insertTaskEntityLink(db, "task-company", "company", "company-1");
+    insertTaskEntityLink(
+      db,
+      "task-company-no-contact",
+      "company",
+      "company-2",
+    );
+    insertTaskEntityLink(db, "task-contact", "contact", "contact-1");
+    insertTaskEntityLink(
+      db,
+      "task-opportunity",
+      "opportunity",
+      "opportunity-1",
+    );
+    insertTaskEntityLink(db, "task-lead", "lead", "lead-1");
+    expect(
+      db
+        .prepare(
+          "SELECT task_id, entity_type FROM task_entity_links ORDER BY task_id",
+        )
+        .all(),
+    ).toEqual([
+      { task_id: "task-company", entity_type: "company" },
+      { task_id: "task-company-no-contact", entity_type: "company" },
+      { task_id: "task-contact", entity_type: "contact" },
+      { task_id: "task-lead", entity_type: "lead" },
+      { task_id: "task-opportunity", entity_type: "opportunity" },
+    ]);
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS total FROM task_entity_links WHERE task_id = 'task-no-link'")
+        .get(),
+    ).toEqual({ total: 0 });
+
+    const invalidLinks = [
+      ["task-invalid-1", "company", "missing"],
+      ["task-invalid-2", "contact", "missing"],
+      ["task-invalid-3", "opportunity", "missing"],
+      ["task-invalid-4", "lead", "missing"],
+      ["task-invalid-5", "company", "inactive-company"],
+      ["task-invalid-6", "contact", "inactive-contact"],
+      ["task-invalid-7", "lead", "inactive-lead"],
+      ["task-invalid-8", "account", "company-1"],
+      ["task-invalid-9", "contact", "inactive-company-contact"],
+    ];
+    db.exec(`
+      INSERT INTO companies (id, is_active) VALUES ('inactive-company', 0);
+      INSERT INTO contacts (id, company_id, is_active)
+        VALUES ('inactive-contact', 'company-1', 0);
+      INSERT INTO contacts (id, company_id, is_active)
+        VALUES ('inactive-company-contact', 'inactive-company', 1);
+      INSERT INTO leads (id, is_active) VALUES ('inactive-lead', 0);
+    `);
+    for (const [taskId, entityType, entityId] of invalidLinks) {
+      expect(() =>
+        insertTaskEntityLink(db, taskId, entityType, entityId),
+      ).toThrow(/task .*target|invalid task entity type/i);
+    }
+
+    expect(() =>
+      db
+        .prepare(
+          "UPDATE task_entity_links SET entity_id = 'missing' WHERE task_id = 'task-company'",
+        )
+        .run(),
+    ).toThrow(/task company target is missing or inactive/i);
+    expect(() =>
+      insertTaskEntityLink(db, "task-contact", "company", "company-1"),
+    ).toThrow(/UNIQUE constraint failed/i);
+
+    db.close();
+  });
+
+  it("mantém a associação legada consistente com a empresa do contexto", () => {
+    const db = new Database(":memory:");
+    createLegacyTasksDatabase(db);
+    applyTaskContextsMigration(db);
+
+    for (const id of [
+      "task-associated",
+      "task-company-without-contact",
+      "task-company-mismatch",
+    ]) {
+      insertTask(db, id);
+    }
+
+    insertTaskEntityLink(db, "task-associated", "company", "company-1");
+    insertTaskEntityLink(
+      db,
+      "task-company-without-contact",
+      "company",
+      "company-2",
+    );
+    insertTaskEntityLink(db, "task-company-mismatch", "company", "company-2");
+    db.prepare(
+      `INSERT INTO task_contact_associations (task_id, contact_id)
+       VALUES ('task-associated', 'contact-1')`,
+    ).run();
+
+    expect(
+      db
+        .prepare(
+          "SELECT task_id FROM task_contact_associations WHERE task_id = 'task-company-without-contact'",
+        )
+        .get(),
+    ).toBeUndefined();
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO task_contact_associations (task_id, contact_id)
+           VALUES ('task-company-mismatch', 'contact-1')`,
+        )
+        .run(),
+    ).toThrow(/must match task company context/i);
+    expect(() =>
+      db
+        .prepare(
+          "UPDATE task_contact_associations SET contact_id = 'contact-2' WHERE task_id = 'task-associated'",
+        )
+        .run(),
+    ).toThrow(/must match task company context/i);
+    expect(() =>
+      db
+        .prepare(
+          "UPDATE task_entity_links SET entity_id = 'company-2' WHERE task_id = 'task-associated'",
+        )
+        .run(),
+    ).toThrow(/conflicts with associated contact company/i);
+    expect(() =>
+      db
+        .prepare(
+          "UPDATE task_entity_links SET entity_type = 'contact', entity_id = 'contact-1' WHERE task_id = 'task-associated'",
+        )
+        .run(),
+    ).toThrow(/conflicts with associated contact company/i);
+    expect(() =>
+      db
+        .prepare(
+          "UPDATE contacts SET company_id = 'company-2' WHERE id = 'contact-1'",
+        )
+        .run(),
+    ).toThrow(/contact company conflicts with task association/i);
+
+    db.close();
+  });
+
+  it("protege entidades referenciadas e remove vínculos ao excluir a tarefa", () => {
+    const db = new Database(":memory:");
+    createLegacyTasksDatabase(db);
+    db.prepare(
+      `INSERT INTO tasks
+         (id, contact_type, subject, scheduled_at, company_id, contact_id)
+       VALUES ('task-legacy', 'email', 'Legada', '2026-12-10T12:00:00.000Z',
+               'company-1', 'contact-1')`,
+    ).run();
+    applyTaskContextsMigration(db);
+
+    for (const [taskId, entityType, entityId] of [
+      ["task-contact", "contact", "contact-1"],
+      ["task-opportunity", "opportunity", "opportunity-1"],
+      ["task-lead", "lead", "lead-1"],
+    ]) {
+      insertTask(db, taskId);
+      insertTaskEntityLink(db, taskId, entityType, entityId);
+    }
+
+    expect(
+      db
+        .prepare(
+          "SELECT task_id, entity_type, entity_id FROM task_entity_links ORDER BY task_id",
+        )
+        .all(),
+    ).toEqual([
+      {
+        task_id: "task-contact",
+        entity_type: "contact",
+        entity_id: "contact-1",
+      },
+      {
+        task_id: "task-lead",
+        entity_type: "lead",
+        entity_id: "lead-1",
+      },
+      {
+        task_id: "task-legacy",
+        entity_type: "company",
+        entity_id: "company-1",
+      },
+      {
+        task_id: "task-opportunity",
+        entity_type: "opportunity",
+        entity_id: "opportunity-1",
+      },
+    ]);
+
+    for (const [table, id] of [
+      ["companies", "company-1"],
+      ["contacts", "contact-1"],
+      ["opportunities", "opportunity-1"],
+      ["leads", "lead-1"],
+    ]) {
+      expect(
+        () => db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id),
+        `delete ${table}`,
+      ).toThrow(/linked to a task/i);
+      expect(
+        () =>
+          db.prepare(`UPDATE ${table} SET id = 'changed' WHERE id = ?`).run(id),
+        `update ${table}`,
+      ).toThrow(/linked to a task/i);
+    }
+
+    expect(
+      db
+        .prepare(
+          "SELECT task_id, contact_id FROM task_contact_associations WHERE task_id = 'task-legacy'",
+        )
+        .get(),
+    ).toEqual({ task_id: "task-legacy", contact_id: "contact-1" });
+    expect(() =>
+      db.prepare("DELETE FROM contacts WHERE id = 'contact-1'").run(),
+    ).toThrow(/linked to a task/i);
+
+    db.prepare("DELETE FROM tasks WHERE id = 'task-legacy'").run();
+    expect(
+      db.prepare("SELECT COUNT(*) AS total FROM task_entity_links").get(),
+    ).toEqual({ total: 3 });
+    expect(
+      db
+        .prepare("SELECT COUNT(*) AS total FROM task_contact_associations")
+        .get(),
+    ).toEqual({ total: 0 });
+
+    db.prepare("DELETE FROM tasks").run();
+    expect(
+      db.prepare("SELECT COUNT(*) AS total FROM task_entity_links").get(),
+    ).toEqual({ total: 0 });
+    db.prepare("DELETE FROM companies WHERE id = 'company-1'").run();
+    db.prepare("DELETE FROM opportunities WHERE id = 'opportunity-1'").run();
+    db.prepare("DELETE FROM leads WHERE id = 'lead-1'").run();
+    db.close();
+  });
+});
+
 describe("runMigrationsFile", () => {
   it("cria o diretório pai, retorna o resumo e fecha a conexão", () => {
     const databasePath = path.join(root, "aninhado", "profundo", "crm.sqlite");
@@ -852,6 +1339,7 @@ describe("CLI de migrations", () => {
       { version: "006" },
       { version: "007" },
       { version: "008" },
+      { version: "009" },
     ]);
     expect(tableExists(db, "app_settings")).toBe(true);
     expect(tableExists(db, "events")).toBe(true);

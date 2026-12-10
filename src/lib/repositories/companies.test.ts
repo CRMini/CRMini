@@ -216,14 +216,22 @@ describe("updateCompany", () => {
   it.each([
     [
       "tarefa",
-      (companyId: string, contactId: string) =>
-        getDb()
-          .prepare(
-            `INSERT INTO tasks (id, contact_type, subject, scheduled_at, company_id, contact_id)
-             VALUES ('task-1', 'email', 'Retorno', '2026-10-25T12:00:00.000Z', ?, ?)`,
-          )
-          .run(companyId, contactId),
-      "SELECT contact_id FROM tasks WHERE id = 'task-1'",
+      (companyId: string, contactId: string) => {
+        const db = getDb();
+        db.prepare(
+          `INSERT INTO tasks (id, contact_type, subject, scheduled_at)
+           VALUES ('task-1', 'email', 'Retorno', '2026-10-25T12:00:00.000Z')`,
+        ).run();
+        db.prepare(
+          `INSERT INTO task_entity_links (task_id, entity_type, entity_id)
+           VALUES ('task-1', 'company', ?)`,
+        ).run(companyId);
+        db.prepare(
+          `INSERT INTO task_contact_associations (task_id, contact_id)
+           VALUES ('task-1', ?)`,
+        ).run(contactId);
+      },
+      "SELECT contact_id FROM task_contact_associations WHERE task_id = 'task-1'",
     ],
     [
       "oportunidade",

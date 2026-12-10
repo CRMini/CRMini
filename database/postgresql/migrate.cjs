@@ -53,6 +53,42 @@ function readAppliedIf(sql) {
   return appliedIf;
 }
 
+function readInitMetadata(sql) {
+  const metadata = { initSupersedes: [], initChecks: [] };
+  const lines = sql.replace(/^\uFEFF/, "").split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    if (!line.startsWith("--")) break;
+
+    const supersedesMatch = /^-- @init-supersedes:[ \t]*(.*)$/.exec(line);
+    if (supersedesMatch) {
+      const versions = supersedesMatch[1]
+        .split(",")
+        .map((version) => version.trim());
+      if (
+        versions.some((version) => !/^\d{3}$/.test(version)) ||
+        new Set(versions).size !== versions.length
+      ) {
+        throw new Error(
+          "@init-supersedes deve conter versões de migration de três dígitos, separadas por vírgula.",
+        );
+      }
+      metadata.initSupersedes.push(...versions);
+      continue;
+    }
+
+    const checkMatch = /^-- @init-check:[ \t]*(.*)$/.exec(line);
+    if (checkMatch) {
+      const initCheck = checkMatch[1].trim().replace(/;\s*$/, "").trim();
+      if (!/^(select|with)\b/i.test(initCheck)) {
+        throw new Error("@init-check deve começar com SELECT ou WITH.");
+      }
+      metadata.initChecks.push(initCheck);
+    }
+  }
+  return metadata;
+}
+
 function listMigrations(dir) {
   if (!fs.existsSync(dir)) return [];
   const migrations = [];
@@ -69,13 +105,21 @@ function listMigrations(dir) {
     }
     seen.set(version, file.name);
     const sql = fs.readFileSync(path.join(dir, file.name), "utf8");
-    migrations.push({
-      version,
-      name,
-      filename: file.name,
-      sql,
-      appliedIf: readAppliedIf(sql),
-    });
+    try {
+      migrations.push({
+        version,
+        name,
+        filename: file.name,
+        sql,
+        appliedIf: readAppliedIf(sql),
+        ...readInitMetadata(sql),
+      });
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`migration ${version} (${file.name}): ${detail}`, {
+        cause: error,
+      });
+    }
   }
   return migrations.sort((a, b) => a.version.localeCompare(b.version));
 }
@@ -110,6 +154,19 @@ async function readPublicRelations(client) {
 async function appliedIfHolds(client, appliedIf) {
   const result = await client.query(appliedIf);
   return result.rows.length > 0;
+}
+
+async function initCheckHolds(client, migration, initCheck) {
+  try {
+    const result = await client.query(initCheck);
+    return result.rows.length > 0;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `migration ${migration.version} (${migration.filename}): ${detail}`,
+      { cause: error },
+    );
+  }
 }
 
 async function migrate(connectionString, ClientClass = Client) {
@@ -159,15 +216,27 @@ async function migrate(connectionString, ClientClass = Client) {
       await client.query("BEGIN");
       try {
         await client.query(schema);
+        const initSupersedes = new Set(
+          migrations.flatMap((migration) => migration.initSupersedes),
+        );
         for (const migration of migrations) {
           if (
             migration.appliedIf &&
+            !initSupersedes.has(migration.version) &&
             !(await appliedIfHolds(client, migration.appliedIf))
           ) {
             throw new Error(
               `database/postgresql/init.sql está desatualizado em relação à migration ${migration.version} ` +
-                `(${migration.filename}).`,
+              `(${migration.filename}).`,
             );
+          }
+          for (const initCheck of migration.initChecks) {
+            if (!(await initCheckHolds(client, migration, initCheck))) {
+              throw new Error(
+                `database/postgresql/init.sql não satisfaz @init-check da migration ${migration.version} ` +
+                  `(${migration.filename}).`,
+              );
+            }
           }
         }
         for (const migration of migrations) {
@@ -271,4 +340,10 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { MIGRATION_PATTERN, listMigrations, readAppliedIf, migrate };
+module.exports = {
+  MIGRATION_PATTERN,
+  listMigrations,
+  readAppliedIf,
+  readInitMetadata,
+  migrate,
+};

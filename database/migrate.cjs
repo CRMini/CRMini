@@ -32,6 +32,42 @@ function readAppliedIf(sql) {
   return appliedIf;
 }
 
+function readInitMetadata(sql) {
+  const metadata = { initSupersedes: [], initChecks: [] };
+  const lines = sql.replace(/^\uFEFF/, "").split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    if (!line.startsWith("--")) break;
+
+    const supersedesMatch = /^-- @init-supersedes:[ \t]*(.*)$/.exec(line);
+    if (supersedesMatch) {
+      const versions = supersedesMatch[1]
+        .split(",")
+        .map((version) => version.trim());
+      if (
+        versions.some((version) => !/^\d{3}$/.test(version)) ||
+        new Set(versions).size !== versions.length
+      ) {
+        throw new Error(
+          "@init-supersedes deve conter versões de migration de três dígitos, separadas por vírgula.",
+        );
+      }
+      metadata.initSupersedes.push(...versions);
+      continue;
+    }
+
+    const checkMatch = /^-- @init-check:[ \t]*(.*)$/.exec(line);
+    if (checkMatch) {
+      const initCheck = checkMatch[1].trim().replace(/;\s*$/, "").trim();
+      if (!/^(select|with)\b/i.test(initCheck)) {
+        throw new Error("@init-check deve começar com SELECT ou WITH.");
+      }
+      metadata.initChecks.push(initCheck);
+    }
+  }
+  return metadata;
+}
+
 function listMigrations(migrationsDir) {
   const files = fs.readdirSync(migrationsDir, { withFileTypes: true });
   const migrations = [];
@@ -51,8 +87,10 @@ function listMigrations(migrationsDir) {
     seen.set(version, file.name);
     const sql = fs.readFileSync(path.join(migrationsDir, file.name), "utf8");
     let appliedIf;
+    let initMetadata;
     try {
       appliedIf = readAppliedIf(sql);
+      initMetadata = readInitMetadata(sql);
     } catch (error) {
       throw migrationError(version, file.name, error);
     }
@@ -62,6 +100,7 @@ function listMigrations(migrationsDir) {
       filename: file.name,
       sql,
       appliedIf,
+      ...initMetadata,
     });
   }
 
@@ -99,6 +138,14 @@ function hasRow(db, sql) {
 function appliedIfHolds(db, migration) {
   try {
     return hasRow(db, migration.appliedIf);
+  } catch (error) {
+    throw migrationError(migration.version, migration.filename, error);
+  }
+}
+
+function initCheckHolds(db, migration, initCheck) {
+  try {
+    return hasRow(db, initCheck);
   } catch (error) {
     throw migrationError(migration.version, migration.filename, error);
   }
@@ -195,12 +242,27 @@ function migrateDatabase(
     db.transaction(() => {
       db.exec(SCHEMA_MIGRATIONS_SQL);
       db.exec(fs.readFileSync(schemaFile, "utf8"));
+      const initSupersedes = new Set(
+        migrations.flatMap((migration) => migration.initSupersedes),
+      );
       for (const migration of migrations) {
-        if (migration.appliedIf && !appliedIfHolds(db, migration)) {
+        if (
+          migration.appliedIf &&
+          !initSupersedes.has(migration.version) &&
+          !appliedIfHolds(db, migration)
+        ) {
           throw new Error(
             `database/init.sql está desatualizado em relação à migration ${migration.version} ` +
               `(${migration.filename}).`,
           );
+        }
+        for (const initCheck of migration.initChecks) {
+          if (!initCheckHolds(db, migration, initCheck)) {
+            throw new Error(
+              `database/init.sql não satisfaz @init-check da migration ${migration.version} ` +
+                `(${migration.filename}).`,
+            );
+          }
         }
       }
       const insert = db.prepare(
@@ -352,6 +414,7 @@ module.exports = {
   MIGRATION_PATTERN,
   listMigrations,
   readAppliedIf,
+  readInitMetadata,
   backupPathFor,
   migrateDatabase,
   runMigrationsFile,

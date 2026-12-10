@@ -117,6 +117,8 @@ describe("getDb com CRM_RESOURCES_DIR", () => {
       "opportunities",
       "schema_migrations",
       "segments",
+      "task_contact_associations",
+      "task_entity_links",
       "tasks",
     ]);
   });

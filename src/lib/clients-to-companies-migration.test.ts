@@ -86,10 +86,13 @@ function legacySchemaSql(): string {
       id TEXT PRIMARY KEY,
       contact_type TEXT NOT NULL,
       subject TEXT NOT NULL,
+      description TEXT,
       scheduled_at TEXT NOT NULL,
       status TEXT NOT NULL,
       client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,
       contact_id TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00.000Z',
+      updated_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00.000Z',
       CONSTRAINT task_contact_client_fk FOREIGN KEY (contact_id, client_id)
         REFERENCES contacts(id, client_id) ON DELETE RESTRICT
     );
@@ -124,7 +127,8 @@ function legacySchemaSql(): string {
       status TEXT NOT NULL,
       disqualification_reason TEXT,
       updated_at TEXT,
-      opportunity_id TEXT
+      opportunity_id TEXT,
+      is_active INTEGER NOT NULL DEFAULT 1
     );
 
     CREATE TABLE schema_migrations (
@@ -218,15 +222,17 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
     const summary = runMigration(db, file);
 
     expect(summary.isNew).toBe(false);
-    expect(summary.applied).toEqual(["007", "008"]);
+    expect(summary.applied).toEqual(["007", "008", "009"]);
 
     // Tabela/colunas canônicas.
     expect(tableExists(db, "companies")).toBe(true);
     expect(tableExists(db, "clients")).toBe(false);
-    for (const table of ["contacts", "opportunities", "tasks", "events"]) {
+    for (const table of ["contacts", "opportunities", "events"]) {
       expect(columnExists(db, table, "company_id")).toBe(true);
       expect(columnExists(db, table, "client_id")).toBe(false);
     }
+    expect(columnExists(db, "tasks", "company_id")).toBe(false);
+    expect(columnExists(db, "tasks", "contact_id")).toBe(false);
 
     // Dados preservados (IDs e valores).
     const companies = db
@@ -268,10 +274,26 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
     expect(opportunity.contact_id).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1");
 
     const task = db
-      .prepare("SELECT subject, company_id FROM tasks WHERE id = ?")
+      .prepare("SELECT subject FROM tasks WHERE id = ?")
       .get("tttttttt-tttt-4ttt-8ttt-tttttttttttt") as Record<string, string>;
     expect(task.subject).toBe("Enviar proposta");
-    expect(task.company_id).toBe("11111111-1111-4111-8111-111111111111");
+    expect(
+      db
+        .prepare(
+          "SELECT entity_type, entity_id FROM task_entity_links WHERE task_id = ?",
+        )
+        .get("tttttttt-tttt-4ttt-8ttt-tttttttttttt"),
+    ).toEqual({
+      entity_type: "company",
+      entity_id: "11111111-1111-4111-8111-111111111111",
+    });
+    expect(
+      db
+        .prepare(
+          "SELECT contact_id FROM task_contact_associations WHERE task_id = ?",
+        )
+        .get("tttttttt-tttt-4ttt-8ttt-tttttttttttt"),
+    ).toEqual({ contact_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1" });
 
     const event = db
       .prepare("SELECT title, company_id, opportunity_id FROM events WHERE id = ?")
@@ -287,7 +309,9 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
       "contacts_id_company_id_uidx",
       "opportunities_company_id_idx",
       "opportunities_id_company_id_uidx",
-      "tasks_company_id_idx",
+      "tasks_scheduled_at_idx",
+      "task_entity_links_entity_idx",
+      "task_contact_associations_contact_id_idx",
       "events_company_id_idx",
     ]) {
       expect(indexExists(db, name)).toBe(true);
@@ -298,7 +322,6 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
       "contacts_id_client_id_uidx",
       "opportunities_client_id_idx",
       "opportunities_id_client_id_uidx",
-      "tasks_client_id_idx",
       "events_client_id_idx",
     ]) {
       expect(indexExists(db, name)).toBe(false);
@@ -350,6 +373,7 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
       "006",
       "007",
       "008",
+      "009",
     ]);
     db.close();
   });
@@ -370,7 +394,7 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
     expect(tableExists(db, "companies")).toBe(true);
     expect(
       db.prepare("SELECT COUNT(*) AS total FROM schema_migrations").get(),
-    ).toEqual({ total: 8 });
+    ).toEqual({ total: 9 });
     expect(tableExists(db, "lead_status_history")).toBe(true);
     expect(db.pragma("foreign_key_check")).toEqual([]);
     db.close();

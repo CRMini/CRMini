@@ -102,8 +102,8 @@ ALTER TABLE contacts ADD COLUMN IF NOT EXISTS country TEXT;
 CREATE INDEX IF NOT EXISTS contacts_company_id_idx ON contacts(company_id);
 CREATE INDEX IF NOT EXISTS companies_company_name_idx ON companies(company_name);
 
--- Fecha o par (contato, empresa) usado pelas FKs compostas de opportunities,
--- tasks e events. O PostgreSQL aceita um índice único como alvo de FK.
+-- Fecha o par (contato, empresa) usado pelas FKs compostas de opportunities e
+-- events. O PostgreSQL aceita um índice único como alvo de FK.
 CREATE UNIQUE INDEX IF NOT EXISTS contacts_id_company_id_uidx ON contacts(id, company_id);
 
 CREATE TABLE IF NOT EXISTS opportunities (
@@ -153,15 +153,33 @@ CREATE TABLE IF NOT EXISTS tasks (
   description TEXT,
   scheduled_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'Aberto' CHECK (status IN ('Aberto','Concluído')),
-  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE RESTRICT,
-  contact_id TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-  updated_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
-  CONSTRAINT task_contact_client_fk FOREIGN KEY (contact_id, company_id) REFERENCES contacts(id, company_id) ON DELETE RESTRICT
+  updated_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );
 
 CREATE INDEX IF NOT EXISTS tasks_scheduled_at_idx ON tasks(scheduled_at);
-CREATE INDEX IF NOT EXISTS tasks_company_id_idx ON tasks(company_id);
+
+-- A tarefa guarda apenas os próprios dados; o vínculo polimórfico aponta para
+-- uma das entidades-alvo (company/contact/opportunity/lead). Não há CHECK de
+-- tipo em entity_type: a allowlist vive nos triggers (abaixo) e na camada de
+-- serviço, para que um novo tipo não exija DDL (apenas trigger + validação).
+CREATE TABLE IF NOT EXISTS task_entity_links (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL
+);
+
+-- Compatibilidade: guarda o contato legado opcionalmente, independente do
+-- contexto principal. Uma tarefa de empresa não exige contato.
+CREATE TABLE IF NOT EXISTS task_contact_associations (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  contact_id TEXT NOT NULL REFERENCES contacts(id) ON DELETE RESTRICT
+);
+
+CREATE INDEX IF NOT EXISTS task_entity_links_entity_idx
+  ON task_entity_links(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS task_contact_associations_contact_id_idx
+  ON task_contact_associations(contact_id);
 
 -- Histórico: eventos são fatos passados do relacionamento, com vínculo opcional
 -- a uma oportunidade e a um contato da mesma empresa.
@@ -413,3 +431,260 @@ CREATE OR REPLACE FUNCTION crm_phone_digits(value TEXT) RETURNS TEXT
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
   SELECT regexp_replace(COALESCE(value, ''), '\D', '', 'g')
 $$;
+
+-- ============================================================================
+-- Guards dos vínculos de tarefas (task_entity_links). Instalados somente depois
+-- que as quatro tabelas-alvo (companies, contacts, opportunities, leads)
+-- existem. São idempotentes (DROP TRIGGER IF EXISTS + CREATE e
+-- CREATE OR REPLACE FUNCTION), pois o runner reaplica este init.sql.
+--
+-- - Validação INSERT/UPDATE: allowlist de entity_type e alvo existente/ativo.
+--   O dispatch é literal por tipo (não deriva identificador SQL de
+--   entity_type). Usa FOR KEY SHARE para impedir a corrida entre a checagem e
+--   uma exclusão concorrente do alvo.
+-- - Guarda de exclusão/renomeação: BEFORE DELETE e UPDATE OF id nos alvos
+--   bloqueia órfãos enquanto houver um vínculo apontando para eles. A FK
+--   task_entity_links.task_id ON DELETE CASCADE já remove o vínculo quando a
+--   tarefa é excluída; task_contact_associations preserva o contato legado.
+-- ============================================================================
+
+CREATE OR REPLACE FUNCTION task_entity_link_validate() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.entity_type = 'company' THEN
+    PERFORM 1 FROM companies WHERE id = NEW.entity_id AND is_active = 1
+      FOR KEY SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'task company target is missing or inactive';
+    END IF;
+  ELSIF NEW.entity_type = 'contact' THEN
+    PERFORM 1
+    FROM contacts p
+    JOIN companies c ON c.id = p.company_id
+    WHERE p.id = NEW.entity_id AND p.is_active = 1 AND c.is_active = 1
+      FOR KEY SHARE OF p, c;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'task contact target is missing or inactive';
+    END IF;
+  ELSIF NEW.entity_type = 'opportunity' THEN
+    PERFORM 1 FROM opportunities WHERE id = NEW.entity_id
+      FOR KEY SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'task opportunity target is missing';
+    END IF;
+  ELSIF NEW.entity_type = 'lead' THEN
+    PERFORM 1 FROM leads WHERE id = NEW.entity_id AND is_active = 1
+      FOR KEY SHARE;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'task lead target is missing or inactive';
+    END IF;
+  ELSE
+    RAISE EXCEPTION 'invalid task entity type';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_entity_links_validate ON task_entity_links;
+CREATE TRIGGER task_entity_links_validate
+  BEFORE INSERT OR UPDATE ON task_entity_links
+  FOR EACH ROW EXECUTE FUNCTION task_entity_link_validate();
+
+-- The optional legacy contact must belong to the company context of its task.
+-- Validate after the migration backfill, so historical rows remain untouched.
+CREATE OR REPLACE FUNCTION task_contact_association_validate() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  -- Serialize against concurrent changes to either side of the invariant.
+  PERFORM 1 FROM contacts WHERE id = NEW.contact_id FOR SHARE;
+  PERFORM 1 FROM task_entity_links WHERE task_id = NEW.task_id FOR SHARE;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM task_entity_links link
+    JOIN contacts contact ON contact.id = NEW.contact_id
+    WHERE link.task_id = NEW.task_id
+      AND link.entity_type = 'company'
+      AND link.entity_id = contact.company_id
+  ) THEN
+    RAISE EXCEPTION 'task contact association must match task company context';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_contact_associations_validate
+  ON task_contact_associations;
+CREATE TRIGGER task_contact_associations_validate
+  BEFORE INSERT OR UPDATE ON task_contact_associations
+  FOR EACH ROW EXECUTE FUNCTION task_contact_association_validate();
+
+CREATE OR REPLACE FUNCTION task_entity_link_preserve_contact_company()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM task_contact_associations association
+    JOIN contacts contact ON contact.id = association.contact_id
+    WHERE association.task_id = OLD.task_id
+      AND (
+        NEW.entity_type <> 'company'
+        OR NEW.entity_id <> contact.company_id
+      )
+  ) THEN
+    RAISE EXCEPTION 'task entity link conflicts with associated contact company';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_entity_links_preserve_contact_company
+  ON task_entity_links;
+CREATE TRIGGER task_entity_links_preserve_contact_company
+  BEFORE UPDATE OF entity_type, entity_id ON task_entity_links
+  FOR EACH ROW EXECUTE FUNCTION task_entity_link_preserve_contact_company();
+
+CREATE OR REPLACE FUNCTION task_contact_preserve_association_company()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.company_id IS DISTINCT FROM OLD.company_id AND EXISTS (
+    SELECT 1
+    FROM task_contact_associations association
+    LEFT JOIN task_entity_links link ON link.task_id = association.task_id
+    WHERE association.contact_id = OLD.id
+      AND (
+        link.task_id IS NULL
+        OR link.entity_type <> 'company'
+        OR link.entity_id <> NEW.company_id
+      )
+  ) THEN
+    RAISE EXCEPTION 'contact company conflicts with task association';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_contact_preserve_association_company
+  ON contacts;
+CREATE TRIGGER task_contact_preserve_association_company
+  BEFORE UPDATE OF company_id ON contacts
+  FOR EACH ROW EXECUTE FUNCTION task_contact_preserve_association_company();
+
+-- Empresa vinculada a uma tarefa não pode ser excluída nem ter o id alterado.
+CREATE OR REPLACE FUNCTION task_company_block_link() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM task_entity_links
+    WHERE entity_type = 'company' AND entity_id = OLD.id
+  ) THEN
+    RAISE EXCEPTION 'company is linked to a task';
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_company_block_delete ON companies;
+CREATE TRIGGER task_company_block_delete
+  BEFORE DELETE ON companies
+  FOR EACH ROW EXECUTE FUNCTION task_company_block_link();
+
+DROP TRIGGER IF EXISTS task_company_block_id_update ON companies;
+CREATE TRIGGER task_company_block_id_update
+  BEFORE UPDATE OF id ON companies
+  FOR EACH ROW
+  WHEN (OLD.id IS DISTINCT FROM NEW.id)
+  EXECUTE FUNCTION task_company_block_link();
+
+-- Contato vinculado (como contexto ou como associação legada) não pode ser
+-- excluído nem ter o id alterado.
+CREATE OR REPLACE FUNCTION task_contact_block_link() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM task_entity_links
+    WHERE entity_type = 'contact' AND entity_id = OLD.id
+  ) OR EXISTS (
+    SELECT 1 FROM task_contact_associations WHERE contact_id = OLD.id
+  ) THEN
+    RAISE EXCEPTION 'contact is linked to a task';
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_contact_block_delete ON contacts;
+CREATE TRIGGER task_contact_block_delete
+  BEFORE DELETE ON contacts
+  FOR EACH ROW EXECUTE FUNCTION task_contact_block_link();
+
+DROP TRIGGER IF EXISTS task_contact_block_id_update ON contacts;
+CREATE TRIGGER task_contact_block_id_update
+  BEFORE UPDATE OF id ON contacts
+  FOR EACH ROW
+  WHEN (OLD.id IS DISTINCT FROM NEW.id)
+  EXECUTE FUNCTION task_contact_block_link();
+
+-- Oportunidade vinculada a uma tarefa não pode ser excluída nem ter o id alterado.
+CREATE OR REPLACE FUNCTION task_opportunity_block_link() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM task_entity_links
+    WHERE entity_type = 'opportunity' AND entity_id = OLD.id
+  ) THEN
+    RAISE EXCEPTION 'opportunity is linked to a task';
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_opportunity_block_delete ON opportunities;
+CREATE TRIGGER task_opportunity_block_delete
+  BEFORE DELETE ON opportunities
+  FOR EACH ROW EXECUTE FUNCTION task_opportunity_block_link();
+
+DROP TRIGGER IF EXISTS task_opportunity_block_id_update ON opportunities;
+CREATE TRIGGER task_opportunity_block_id_update
+  BEFORE UPDATE OF id ON opportunities
+  FOR EACH ROW
+  WHEN (OLD.id IS DISTINCT FROM NEW.id)
+  EXECUTE FUNCTION task_opportunity_block_link();
+
+-- Lead vinculado a uma tarefa não pode ser excluído nem ter o id alterado.
+CREATE OR REPLACE FUNCTION task_lead_block_link() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM task_entity_links
+    WHERE entity_type = 'lead' AND entity_id = OLD.id
+  ) THEN
+    RAISE EXCEPTION 'lead is linked to a task';
+  END IF;
+  IF TG_OP = 'DELETE' THEN
+    RETURN OLD;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS task_lead_block_delete ON leads;
+CREATE TRIGGER task_lead_block_delete
+  BEFORE DELETE ON leads
+  FOR EACH ROW EXECUTE FUNCTION task_lead_block_link();
+
+DROP TRIGGER IF EXISTS task_lead_block_id_update ON leads;
+CREATE TRIGGER task_lead_block_id_update
+  BEFORE UPDATE OF id ON leads
+  FOR EACH ROW
+  WHEN (OLD.id IS DISTINCT FROM NEW.id)
+  EXECUTE FUNCTION task_lead_block_link();
