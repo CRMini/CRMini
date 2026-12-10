@@ -1,13 +1,31 @@
 import type { TaskContext } from "@/lib/repositories/contracts";
 
-const types = ["email", "telefone", "compromisso"] as const;
+// Tipos de atividade aceitos em entrada nova. Os tipos legados
+// (email/telefone/compromisso) continuam válidos no schema para as linhas
+// históricas, mas não são aceitos em cadastro ou edição.
+const types = ["Tarefa", "Ligar", "Reunião", "Almoço", "Visita", "WhatsApp"] as const;
 const contextTypes = ["company", "contact", "opportunity", "lead"] as const;
 const isoTimestampPattern =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+/** Status persistidos de tarefa. `Atrasada` nunca é gravada. */
+export const TASK_STATUSES = ["Agendada", "Concluída", "Cancelada"] as const;
+/** Status persistidos mais o estado derivado `Atrasada`. */
+export const TASK_DISPLAY_STATUSES = [
+  "Agendada",
+  "Concluída",
+  "Cancelada",
+  "Atrasada",
+] as const;
+
 export type TaskContactType = (typeof types)[number];
 export type TaskContextType = (typeof contextTypes)[number];
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+export type TaskDisplayStatus = (typeof TASK_DISPLAY_STATUSES)[number];
 export type TaskValidationInput = Record<string, unknown>;
+
+/** Tipos novos aceitos pela API, na ordem exibida na interface. */
+export const TASK_CONTACT_TYPES = types;
 
 /** Resultado da leitura do contexto e do contato relacionado opcional. */
 export type ParsedTaskContext = {
@@ -103,11 +121,32 @@ function isValidTimestamp(value: unknown): value is string {
   return Number.isFinite(timestamp);
 }
 
-export function validateTask(body: TaskValidationInput): string | null {
+/**
+ * A duração é opcional; quando informada precisa ser um inteiro de minutos
+ * maior que zero. Ausência, `null` e string vazia significam "sem duração".
+ */
+function isValidDuration(value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  if (typeof value === "string" && value.trim() === "") return true;
+
+  const minutes = typeof value === "string" ? Number(value.trim()) : value;
+
+  return (
+    typeof minutes === "number" &&
+    Number.isFinite(minutes) &&
+    Number.isInteger(minutes) &&
+    minutes > 0
+  );
+}
+
+function validateContactType(body: TaskValidationInput): string | null {
   if (!types.includes(String(body.contact_type) as TaskContactType)) {
     return "Tipo de contato inválido.";
   }
+  return null;
+}
 
+function validateSubject(body: TaskValidationInput): string | null {
   if (
     typeof body.subject !== "string" ||
     !body.subject.trim() ||
@@ -115,17 +154,17 @@ export function validateTask(body: TaskValidationInput): string | null {
   ) {
     return "Informe um assunto (até 200 caracteres).";
   }
+  return null;
+}
 
-  if (!parseTaskContext(body)) {
-    return hasOwn(body, "context")
-      ? "Informe um contexto válido."
-      : "Informe empresa e contato.";
-  }
-
+function validateSchedule(body: TaskValidationInput): string | null {
   if (!isValidTimestamp(body.scheduled_at)) {
     return "Informe uma data e hora válidas.";
   }
+  return null;
+}
 
+function validateDescription(body: TaskValidationInput): string | null {
   if (body.description != null && typeof body.description !== "string") {
     return "Descrição inválida.";
   }
@@ -135,4 +174,40 @@ export function validateTask(body: TaskValidationInput): string | null {
   }
 
   return null;
+}
+
+function validateDuration(body: TaskValidationInput): string | null {
+  if (!isValidDuration(body.duration_minutes)) {
+    return "Duração inválida.";
+  }
+  return null;
+}
+
+export function validateTask(body: TaskValidationInput): string | null {
+  return (
+    validateContactType(body) ??
+    validateSubject(body) ??
+    (parseTaskContext(body)
+      ? null
+      : hasOwn(body, "context")
+        ? "Informe um contexto válido."
+        : "Informe empresa e contato.") ??
+    validateSchedule(body) ??
+    validateDescription(body) ??
+    validateDuration(body)
+  );
+}
+
+/**
+ * Valida os campos editáveis de uma tarefa existente. O contexto não faz parte
+ * da edição: ele é preservado pelo repositório e por isso não é exigido aqui.
+ */
+export function validateTaskUpdate(body: TaskValidationInput): string | null {
+  return (
+    validateContactType(body) ??
+    validateSubject(body) ??
+    validateSchedule(body) ??
+    validateDescription(body) ??
+    validateDuration(body)
+  );
 }

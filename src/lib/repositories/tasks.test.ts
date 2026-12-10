@@ -11,7 +11,7 @@ import {
   deactivateCompany,
 } from "./sqlite/companies";
 import { createOpportunity } from "./sqlite/opportunities";
-import { createTask, listTasks, updateTaskStatus } from "./sqlite/tasks";
+import { createTask, getTask, listTasks, updateTask, updateTaskStatus } from "./sqlite/tasks";
 import type { TaskContext } from "./contracts";
 
 function cleanTables() {
@@ -94,7 +94,7 @@ beforeEach(async () => {
 });
 
 const baseTask = () => ({
-  contact_type: "email",
+  contact_type: "Tarefa",
   subject: "  Retornar proposta  ",
   description: null,
   scheduled_at: "2026-10-12T09:00:00-03:00",
@@ -103,7 +103,7 @@ const baseTask = () => ({
 });
 
 const taskWithContext = (context: TaskContext) => ({
-  contact_type: "email",
+  contact_type: "Tarefa",
   subject: "Retornar proposta",
   description: null,
   scheduled_at: "2026-10-12T09:00:00-03:00",
@@ -117,7 +117,25 @@ describe("createTask", () => {
     expect(created.id).toMatch(/^[0-9a-f-]{36}$/);
     expect(created.subject).toBe("Retornar proposta");
     expect(created.scheduled_at).toBe("2026-10-12T12:00:00.000Z");
-    expect(created.status).toBe("Aberto");
+    expect(created.status).toBe("Agendada");
+    // O agendamento do caso é anterior ao relógio atual, então o estado
+    // derivado exibido é `Atrasada` sem alterar o status persistido.
+    expect(created.display_status).toBe("Atrasada");
+    expect(created.duration_minutes).toBeNull();
+  });
+
+  it("persiste a duração estimada quando informada", async () => {
+    const created = (await createTask({
+      ...baseTask(),
+      duration_minutes: 45,
+    })) as Record<string, unknown>;
+
+    expect(created.duration_minutes).toBe(45);
+    expect(
+      getDb()
+        .prepare("SELECT duration_minutes FROM tasks WHERE id = ?")
+        .get(created.id),
+    ).toEqual({ duration_minutes: 45 });
   });
 
   it("mantém o contexto company recebido no payload legado", async () => {
@@ -380,8 +398,40 @@ describe("listTasks", () => {
     expect(all).toHaveLength(4);
 
     const { start, end } = saoPauloDayRange("2026-10-12");
-    const done = (await listTasks(start, end, "Concluído")) as unknown[];
+    const done = (await listTasks(start, end, "Concluída")) as unknown[];
     expect(done).toHaveLength(0);
+  });
+
+  it("filtra atrasadas sem persistir o estado derivado", async () => {
+    getDb().exec("DELETE FROM tasks");
+    await createTask({
+      ...baseTask(),
+      subject: "Vencida",
+      scheduled_at: "2020-01-01T00:00:00.000Z",
+    });
+    await createTask({
+      ...baseTask(),
+      subject: "Futura",
+      scheduled_at: "2999-01-01T00:00:00.000Z",
+    });
+
+    const overdue = (await listTasks(null, null, "Atrasada")) as Record<
+      string,
+      unknown
+    >[];
+    expect(overdue.map((task) => task.subject)).toEqual(["Vencida"]);
+    expect(overdue[0].display_status).toBe("Atrasada");
+    expect(
+      getDb()
+        .prepare("SELECT status FROM tasks WHERE subject = 'Vencida'")
+        .get(),
+    ).toEqual({ status: "Agendada" });
+
+    const pending = (await listTasks(null, null, "Agendada")) as Record<
+      string,
+      unknown
+    >[];
+    expect(pending.map((task) => task.subject)).toEqual(["Futura"]);
   });
 
   it("retorna dados do cliente e do contato vinculados", async () => {
@@ -398,15 +448,93 @@ describe("listTasks", () => {
   });
 });
 
+describe("getTask e updateTask", () => {
+  it("consulta uma tarefa existente e devolve null para inexistente", async () => {
+    const created = (await createTask(baseTask())) as Record<string, any>;
+
+    await expect(getTask(created.id)).resolves.toMatchObject({
+      id: created.id,
+      subject: "Retornar proposta",
+      context: { type: "company", id: companyId },
+      related_contact_id: contactId,
+      context_name: "Empresa de Tarefas Ltda.",
+    });
+    await expect(
+      getTask("00000000-0000-4000-8000-000000000000"),
+    ).resolves.toBeNull();
+  });
+
+  it("substitui os campos editáveis e preserva o contexto", async () => {
+    const created = (await createTask(baseTask())) as Record<string, any>;
+
+    const updated = (await updateTask(created.id, {
+      contact_type: "WhatsApp",
+      subject: "  Retornar proposta agora  ",
+      scheduled_at: "2026-10-13T10:00:00-03:00",
+      duration_minutes: 30,
+    })) as Record<string, any>;
+
+    expect(updated).toMatchObject({
+      id: created.id,
+      contact_type: "WhatsApp",
+      subject: "Retornar proposta agora",
+      scheduled_at: "2026-10-13T13:00:00.000Z",
+      duration_minutes: 30,
+      status: "Agendada",
+      context: { type: "company", id: companyId },
+      related_contact_id: contactId,
+    });
+    expect(updated.description).toBeNull();
+    expect(
+      getDb()
+        .prepare("SELECT entity_type, entity_id FROM task_entity_links WHERE task_id = ?")
+        .get(created.id),
+    ).toEqual({ entity_type: "company", entity_id: companyId });
+    expect(
+      getDb()
+        .prepare("SELECT contact_id FROM task_contact_associations WHERE task_id = ?")
+        .get(created.id),
+    ).toEqual({ contact_id: contactId });
+  });
+
+  it("limpa descrição e duração quando omitidas no PUT", async () => {
+    const created = (await createTask({
+      ...baseTask(),
+      description: "Detalhes antigos",
+      duration_minutes: 60,
+    })) as Record<string, any>;
+
+    const updated = (await updateTask(created.id, {
+      contact_type: "Tarefa",
+      subject: "Retornar proposta",
+      scheduled_at: "2026-10-12T09:00:00-03:00",
+    })) as Record<string, any>;
+
+    expect(updated.description).toBeNull();
+    expect(updated.duration_minutes).toBeNull();
+    expect(updated.context).toEqual({ type: "company", id: companyId });
+  });
+
+  it("devolve null para id inexistente", async () => {
+    await expect(
+      updateTask("00000000-0000-4000-8000-000000000000", {
+        contact_type: "Tarefa",
+        subject: "Sem tarefa",
+        scheduled_at: "2026-10-12T09:00:00-03:00",
+      }),
+    ).resolves.toBeNull();
+  });
+});
+
 describe("updateTaskStatus", () => {
   it("alterna o status e retorna null para inexistente", async () => {
     const created = (await createTask(baseTask())) as Record<string, unknown>;
 
-    const updated = await updateTaskStatus(created.id as string, "Concluído");
-    expect(updated).toEqual({ id: created.id, status: "Concluído" });
+    const updated = await updateTaskStatus(created.id as string, "Concluída");
+    expect(updated).toMatchObject({ id: created.id, status: "Concluída" });
 
     expect(
-      await updateTaskStatus("00000000-0000-4000-8000-000000000000", "Aberto"),
+      await updateTaskStatus("00000000-0000-4000-8000-000000000000", "Cancelada"),
     ).toBeNull();
   });
 });

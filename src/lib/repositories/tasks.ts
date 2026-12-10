@@ -1,5 +1,5 @@
 import { getRepositories } from "./registry";
-import type { CreateTaskInput } from "./contracts";
+import type { CreateTaskInput, UpdateTaskInput } from "./contracts";
 
 export function listTasks(
   start: string | null,
@@ -9,10 +9,21 @@ export function listTasks(
   return getRepositories().tasks.listTasks(start, end, status);
 }
 
+export function getTask(id: string): Promise<Record<string, any> | null> {
+  return getRepositories().tasks.getTask(id);
+}
+
 export function createTask(
   body: CreateTaskInput,
 ): Promise<Record<string, any> | null> {
   return getRepositories().tasks.createTask(body);
+}
+
+export function updateTask(
+  id: string,
+  body: UpdateTaskInput,
+): Promise<Record<string, any> | null> {
+  return getRepositories().tasks.updateTask(id, body);
 }
 
 export function updateTaskStatus(

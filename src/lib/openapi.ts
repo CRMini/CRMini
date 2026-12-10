@@ -7,6 +7,11 @@
 import { COMPANY_PROFILE_FIELDS } from "./company-profile";
 import { eventTypes } from "./event-validation";
 import { LEAD_DISQUALIFICATION_REASONS, LEAD_STATUSES } from "./lead-status";
+import {
+  TASK_CONTACT_TYPES,
+  TASK_DISPLAY_STATUSES,
+  TASK_STATUSES,
+} from "./task-validation";
 
 const statuses = [
   "Em andamento",
@@ -19,8 +24,20 @@ const statuses = [
 
 const lossReasons = ["Preço", "Prazo", "Tecnologia", "Solução"];
 const currencies = ["BRL", "USD", "EUR", "PES"];
-const taskContactTypes = ["email", "telefone", "compromisso"];
-const taskStatuses = ["Aberto", "Concluído"];
+// Tipos novos aceitos pela API em cadastro e edição.
+const taskContactTypes = [...TASK_CONTACT_TYPES];
+// Tarefas históricas podem continuar retornando os tipos legados, que a API
+// não aceita mais em entrada nova.
+const taskStoredContactTypes = [
+  ...TASK_CONTACT_TYPES,
+  "email",
+  "telefone",
+  "compromisso",
+];
+const taskStatuses = [...TASK_STATUSES];
+const taskDisplayStatuses = [...TASK_DISPLAY_STATUSES];
+// `Agendada` não é aceito no PATCH para impedir reabrir tarefa encerrada.
+const taskStatusPatchStatuses = ["Concluída", "Cancelada"];
 
 type JsonSchema = Record<string, unknown>;
 
@@ -145,8 +162,9 @@ const taskStatusQueryParameter: JsonSchema = {
   name: "status",
   in: "query",
   required: false,
-  description: "Filtra tarefas pelo status.",
-  schema: { type: "string", enum: taskStatuses },
+  description:
+    "Filtra tarefas pelo status. `Atrasada` é um estado derivado de `Agendada` com agendamento vencido e nunca é persistido.",
+  schema: { type: "string", enum: taskDisplayStatuses },
 };
 
 const eventTypeQueryParameter: JsonSchema = {
@@ -705,23 +723,46 @@ export const openApiDocument = {
     },
     "/api/tasks/{id}": {
       parameters: [idParameter],
+      get: {
+        operationId: "getTask",
+        tags: ["Tarefas"],
+        summary: "Consulta uma tarefa",
+        responses: {
+          "200": success("Tarefa encontrada.", ref("Task")),
+          "400": errorResponse("Falha ao carregar a tarefa."),
+          "404": errorResponse("Tarefa não encontrada."),
+        },
+      },
+      put: {
+        operationId: "replaceTask",
+        tags: ["Tarefas"],
+        summary: "Substitui os campos editáveis de uma tarefa",
+        description:
+          "Substitui tipo, assunto, descrição, duração e agendamento. O contexto da tarefa não é alterado; campos de descrição e duração omitidos são limpos.",
+        requestBody: {
+          required: true,
+          content: jsonContent(ref("TaskUpdate")),
+        },
+        responses: {
+          "200": success("Tarefa atualizada.", ref("Task")),
+          "400": errorResponse(
+            "Corpo, tipo, assunto, data ou duração inválidos; descrição longa demais ou falha ao atualizar.",
+          ),
+          "404": errorResponse("Tarefa não encontrada."),
+        },
+      },
       patch: {
         operationId: "updateTaskStatus",
         tags: ["Tarefas"],
         summary: "Altera o status de uma tarefa",
+        description:
+          "Aceita apenas `Concluída` e `Cancelada`: tarefas agendadas não são reabertas por aqui.",
         requestBody: {
           required: true,
           content: jsonContent(ref("TaskStatusUpdate")),
         },
         responses: {
-          "200": success("Status da tarefa alterado.", {
-            type: "object",
-            required: ["id", "status"],
-            properties: {
-              id: { type: "string", format: "uuid" },
-              status: { type: "string", enum: taskStatuses },
-            },
-          }),
+          "200": success("Status da tarefa alterado.", ref("Task")),
           "400": errorResponse("Status inválido."),
           "404": errorResponse("Tarefa não encontrada."),
         },
@@ -1849,7 +1890,7 @@ export const openApiDocument = {
         ],
         properties: {
           id: { type: "string", format: "uuid" },
-          contact_type: { type: "string", enum: taskContactTypes },
+          contact_type: { type: "string", enum: taskStoredContactTypes },
           subject: {
             type: "string",
             description: "Assunto, até 200 caracteres.",
@@ -1861,8 +1902,29 @@ export const openApiDocument = {
             description:
               "Instante agendado em ISO-8601; persistido em UTC e exibido em `America/Sao_Paulo`.",
           },
+          duration_minutes: {
+            type: ["integer", "null"],
+            minimum: 1,
+            description:
+              "Duração estimada da atividade em minutos; opcional e nunca negativa.",
+          },
           status: { type: "string", enum: taskStatuses },
+          display_status: {
+            type: "string",
+            enum: taskDisplayStatuses,
+            description:
+              "Status exibido: `Atrasada` quando uma tarefa `Agendada` já venceu. Nunca é persistido.",
+          },
           context: ref("TaskContext"),
+          context_name: nullableString(
+            "Nome do contexto da tarefa (empresa, contato, oportunidade ou lead).",
+          ),
+          related_contact_id: {
+            type: ["string", "null"],
+            format: "uuid",
+            description:
+              "Contato relacionado opcional; presente apenas em contexto de empresa.",
+          },
           company_id: {
             type: ["string", "null"],
             format: "uuid",
@@ -1985,6 +2047,12 @@ export const openApiDocument = {
             format: "date-time",
             description: "Instante agendado em ISO-8601.",
           },
+          duration_minutes: {
+            type: ["integer", "null"],
+            minimum: 1,
+            description:
+              "Duração estimada da atividade em minutos; opcional e maior que zero.",
+          },
           context: ref("TaskContext"),
           company_id: {
             type: "string",
@@ -2006,11 +2074,38 @@ export const openApiDocument = {
           },
         },
       },
+      TaskUpdate: {
+        type: "object",
+        description:
+          "Substituição dos campos editáveis de uma tarefa existente. O contexto não faz parte da edição.",
+        required: ["contact_type", "subject", "scheduled_at"],
+        properties: {
+          contact_type: { type: "string", enum: taskContactTypes },
+          subject: {
+            type: "string",
+            description: "Assunto, até 200 caracteres.",
+          },
+          description: nullableString(
+            "Descrição, até 5000 caracteres; omitida limpa o valor atual.",
+          ),
+          scheduled_at: {
+            type: "string",
+            format: "date-time",
+            description: "Instante agendado em ISO-8601.",
+          },
+          duration_minutes: {
+            type: ["integer", "null"],
+            minimum: 1,
+            description:
+              "Duração estimada da atividade em minutos; omitida limpa o valor atual.",
+          },
+        },
+      },
       TaskStatusUpdate: {
         type: "object",
         required: ["status"],
         properties: {
-          status: { type: "string", enum: taskStatuses },
+          status: { type: "string", enum: taskStatusPatchStatuses },
         },
       },
       Event: {

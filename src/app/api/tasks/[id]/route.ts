@@ -1,8 +1,64 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
-import { updateTaskStatus } from "@/lib/repositories/tasks";
+import type { UpdateTaskInput } from "@/lib/repositories/contracts";
+import { getTask, updateTask, updateTaskStatus } from "@/lib/repositories/tasks";
 import { toCompanyFields } from "@/lib/repositories/client-compat";
+import { validateTaskUpdate } from "@/lib/task-validation";
+
 export const runtime = "nodejs";
+
+export async function GET(
+  _request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const { id } = await params;
+  try {
+    const task = await getTask(id);
+    if (!task)
+      return NextResponse.json(
+        { error: "Tarefa não encontrada." },
+        { status: 404 },
+      );
+    return NextResponse.json(toCompanyFields(task));
+  } catch {
+    return NextResponse.json(
+      { error: "Não foi possível carregar a tarefa." },
+      { status: 400 },
+    );
+  }
+}
+
+export async function PUT(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const parsed = await readJsonObject<Record<string, unknown>>(request, {
+    error: "Corpo JSON inválido.",
+    shapeError: "Dados inválidos.",
+  });
+  if (!parsed.ok) return parsed.response;
+
+  const error = validateTaskUpdate(parsed.body);
+  if (error) return NextResponse.json({ error }, { status: 400 });
+
+  const { id } = await params;
+  try {
+    // O PUT substitui os campos editáveis; o contexto da tarefa não muda.
+    const updated = await updateTask(id, parsed.body as UpdateTaskInput);
+    if (!updated)
+      return NextResponse.json(
+        { error: "Tarefa não encontrada." },
+        { status: 404 },
+      );
+    return NextResponse.json(toCompanyFields(updated));
+  } catch {
+    return NextResponse.json(
+      { error: "Não foi possível atualizar a tarefa." },
+      { status: 400 },
+    );
+  }
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -13,7 +69,7 @@ export async function PATCH(
   });
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
-  if (!body || !["Aberto", "Concluído"].includes(String(body.status)))
+  if (!body || !["Concluída", "Cancelada"].includes(String(body.status)))
     return NextResponse.json({ error: "Status inválido." }, { status: 400 });
   const { id } = await params;
   try {

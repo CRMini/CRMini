@@ -7,22 +7,32 @@ import {
   type RecentOpportunity,
 } from "./recent-opportunities";
 import { saoPauloDayRange } from "./task-date";
-import { validateTask } from "./task-validation";
+import { TASK_CONTACT_TYPES, validateTask } from "./task-validation";
 
 const anaNameSuffixPattern = /, Ana$/;
 
 describe("regras de tarefas", () => {
   const validTask = {
-    contact_type: "email",
+    contact_type: "Tarefa",
     subject: "Retornar proposta",
     scheduled_at: "2026-10-09T14:00:00-03:00",
     company_id: "client-id",
     contact_id: "contact-id",
   };
 
-  it("aceita os três tipos permitidos e descrição opcional", () => {
-    for (const contact_type of ["email", "telefone", "compromisso"]) {
+  it("aceita os tipos novos e a duração opcional", () => {
+    for (const contact_type of TASK_CONTACT_TYPES) {
       expect(validateTask({ ...validTask, contact_type })).toBeNull();
+    }
+    expect(validateTask(validTask)).toBeNull();
+    expect(validateTask({ ...validTask, duration_minutes: 30 })).toBeNull();
+  });
+
+  it("rejeita os tipos legados em entrada nova", () => {
+    for (const contact_type of ["email", "telefone", "compromisso"]) {
+      expect(validateTask({ ...validTask, contact_type })).toBe(
+        "Tipo de contato inválido.",
+      );
     }
   });
 
@@ -33,6 +43,9 @@ describe("regras de tarefas", () => {
     ["cliente ausente", { company_id: null }],
     ["contato ausente", { contact_id: undefined }],
     ["descrição acima do limite", { description: "x".repeat(5001) }],
+    ["duração zero", { duration_minutes: 0 }],
+    ["duração negativa", { duration_minutes: -10 }],
+    ["duração fracionária", { duration_minutes: 2.5 }],
   ])("rejeita %s", (_reason, change) => {
     expect(validateTask({ ...validTask, ...change })).not.toBeNull();
   });

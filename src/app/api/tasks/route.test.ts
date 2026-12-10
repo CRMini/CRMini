@@ -27,7 +27,7 @@ function rawPostRequest(body: string) {
 }
 
 const validTask = () => ({
-  contact_type: "email",
+  contact_type: "Tarefa",
   subject: "Retornar proposta",
   scheduled_at: "2026-10-12T09:00:00-03:00",
   company_id: "client-1",
@@ -35,13 +35,16 @@ const validTask = () => ({
 });
 
 const validTaskFields = () => ({
-  contact_type: "email",
+  contact_type: "Tarefa",
   subject: "Retornar proposta",
   scheduled_at: "2026-10-12T09:00:00-03:00",
 });
 
 describe("GET /api/tasks", () => {
-  beforeEach(() => listTasks.mockReset().mockResolvedValue([]));
+  beforeEach(() => {
+    listTasks.mockReset();
+    listTasks.mockResolvedValue([]);
+  });
 
   it("requests tasks without a date range when date is omitted", async () => {
     listTasks.mockResolvedValue([
@@ -55,26 +58,51 @@ describe("GET /api/tasks", () => {
     expect(listTasks).toHaveBeenCalledWith(null, null, null);
   });
 
-  it("applies the requested day and status filters", async () => {
+  it.each(["Agendada", "Concluída", "Cancelada", "Atrasada"])(
+    "aceita o filtro de status %s",
+    async (status) => {
+      const response = await GET(
+        new NextRequest(`http://localhost/api/tasks?status=${status}`),
+      );
+      expect(response.status).toBe(200);
+      expect(listTasks).toHaveBeenCalledWith(null, null, status);
+    },
+  );
+
+  it("aplica o filtro de status junto do dia civil", async () => {
     const response = await GET(
       new NextRequest(
-        "http://localhost/api/tasks?date=2026-10-14&status=Aberto",
+        "http://localhost/api/tasks?date=2026-10-14&status=Atrasada",
       ),
     );
     expect(response.status).toBe(200);
     expect(listTasks).toHaveBeenCalledWith(
       "2026-10-14T03:00:00.000Z",
       "2026-10-15T03:00:00.000Z",
-      "Aberto",
+      "Atrasada",
     );
   });
 
-  it("rejects an unsupported status", async () => {
+  it("rejeita um status não suportado", async () => {
     const response = await GET(
       new NextRequest("http://localhost/api/tasks?status=Inválido"),
     );
     expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Status inválido.",
+    });
     expect(listTasks).not.toHaveBeenCalled();
+  });
+
+  it("retorna 400 quando o repositório lança exceção", async () => {
+    listTasks.mockRejectedValue(new Error("database is locked"));
+
+    const response = await GET(new NextRequest("http://localhost/api/tasks"));
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Não foi possível carregar as tarefas.",
+    });
   });
 });
 
@@ -130,12 +158,42 @@ describe("POST /api/tasks", () => {
       { ...validTask(), scheduled_at: "não é data" },
       "Informe uma data e hora válidas.",
     ],
+    [
+      "duração inválida",
+      { ...validTask(), duration_minutes: 0 },
+      "Duração inválida.",
+    ],
   ])("retorna 400 para %s", async (_label, body, message) => {
     const response = await POST(postRequest(body));
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({ error: message });
     expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it.each(["email", "telefone", "compromisso"])(
+    "rejeita o tipo legado %s em cadastro novo",
+    async (contact_type) => {
+      const response = await POST(
+        postRequest({ ...validTask(), contact_type }),
+      );
+
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toEqual({
+        error: "Tipo de contato inválido.",
+      });
+      expect(createTask).not.toHaveBeenCalled();
+    },
+  );
+
+  it("envia o tipo novo e a duração ao repositório", async () => {
+    const payload = { ...validTask(), duration_minutes: 45 };
+    createTask.mockResolvedValue({ id: "task-1", ...payload });
+
+    const response = await POST(postRequest(payload));
+
+    expect(response.status).toBe(201);
+    expect(createTask).toHaveBeenCalledWith(payload);
   });
 
   it.each([

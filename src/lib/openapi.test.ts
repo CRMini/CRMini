@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { eventTypes } from "./event-validation";
 import { openApiDocument } from "./openapi";
+import {
+  TASK_CONTACT_TYPES,
+  TASK_DISPLAY_STATUSES,
+  TASK_STATUSES,
+} from "./task-validation";
 
 type JsonObject = Record<string, unknown>;
 
@@ -377,20 +382,74 @@ describe("Documento OpenAPI", () => {
 
   it("usa os enums reais de tarefas", () => {
     expect(propertyEnum("Task", "contact_type")).toEqual([
+      ...TASK_CONTACT_TYPES,
       "email",
       "telefone",
       "compromisso",
     ]);
-    expect(propertyEnum("Task", "status")).toEqual(["Aberto", "Concluído"]);
+    expect(propertyEnum("Task", "status")).toEqual([...TASK_STATUSES]);
+    expect(propertyEnum("Task", "display_status")).toEqual([
+      ...TASK_DISPLAY_STATUSES,
+    ]);
     expect(propertyEnum("TaskCreate", "contact_type")).toEqual([
-      "email",
-      "telefone",
-      "compromisso",
+      ...TASK_CONTACT_TYPES,
+    ]);
+    expect(propertyEnum("TaskUpdate", "contact_type")).toEqual([
+      ...TASK_CONTACT_TYPES,
     ]);
     expect(propertyEnum("TaskStatusUpdate", "status")).toEqual([
-      "Aberto",
-      "Concluído",
+      "Concluída",
+      "Cancelada",
     ]);
+    expect(
+      document.paths["/api/tasks"].get?.parameters?.find(
+        (parameter) => parameter.name === "status",
+      )?.schema?.enum,
+    ).toEqual([...TASK_DISPLAY_STATUSES]);
+  });
+
+  it("documenta a duração e o estado derivado nas respostas de tarefa", () => {
+    const task = document.components.schemas.Task;
+    expect(task.properties?.duration_minutes?.type).toEqual([
+      "integer",
+      "null",
+    ]);
+    expect(task.properties?.duration_minutes?.minimum).toBe(1);
+    expect(task.properties?.display_status?.enum).toEqual([
+      ...TASK_DISPLAY_STATUSES,
+    ]);
+    expect(task.properties?.related_contact_id?.type).toEqual([
+      "string",
+      "null",
+    ]);
+    expect(task.properties?.context_name?.type).toEqual(["string", "null"]);
+
+    const create = document.components.schemas.TaskCreate;
+    expect(create.properties?.duration_minutes?.minimum).toBe(1);
+    expect(create.required).not.toContain("duration_minutes");
+  });
+
+  it("documenta a consulta, a substituição e o status de uma tarefa", () => {
+    const item = document.paths["/api/tasks/{id}"];
+
+    expect(item.get?.operationId).toBe("getTask");
+    expect(item.get?.responses?.["200"]?.content?.["application/json"]?.schema).toEqual(
+      { $ref: "#/components/schemas/Task" },
+    );
+    expect(item.get?.responses?.["404"]).toBeDefined();
+
+    expect(item.put?.operationId).toBe("replaceTask");
+    expect(
+      item.put?.requestBody?.content?.["application/json"]?.schema,
+    ).toEqual({ $ref: "#/components/schemas/TaskUpdate" });
+    expect(item.put?.responses?.["200"]?.content?.["application/json"]?.schema).toEqual(
+      { $ref: "#/components/schemas/Task" },
+    );
+    expect(item.put?.responses?.["404"]).toBeDefined();
+
+    expect(item.patch?.responses?.["200"]?.content?.["application/json"]?.schema).toEqual(
+      { $ref: "#/components/schemas/Task" },
+    );
   });
 
   it("documenta os contextos e o contrato HTTP de criação de tarefa", () => {

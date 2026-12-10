@@ -3,7 +3,7 @@ import { readJsonObject } from "@/lib/api-json";
 import type { CreateTaskInput } from "@/lib/repositories/contracts";
 import { createTask, listTasks } from "@/lib/repositories/tasks";
 import { saoPauloDayRange } from "@/lib/task-date";
-import { validateTask } from "@/lib/task-validation";
+import { TASK_DISPLAY_STATUSES, validateTask } from "@/lib/task-validation";
 import {
   hasAmbiguousClientFields,
   toCompanyFields,
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     const day = params.get("date");
     const range = day ? saoPauloDayRange(day) : null;
     const status = params.get("status");
-    if (status && !["Aberto", "Concluído"].includes(status))
+    if (status && !(TASK_DISPLAY_STATUSES as readonly string[]).includes(status))
       return NextResponse.json({ error: "Status inválido." }, { status: 400 });
     return NextResponse.json(
       toCompanyFields(

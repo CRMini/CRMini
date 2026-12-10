@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
+import { taskDisplayStatus } from "@/lib/task-status";
 import { parseTaskContext } from "@/lib/task-validation";
-import type { CreateTaskInput, TaskContext, TasksRepository } from "../contracts";
+import type {
+  CreateTaskInput,
+  TaskContext,
+  TasksRepository,
+  UpdateTaskInput,
+} from "../contracts";
 
 type TaskRow = Record<string, any> & {
   context_type: TaskContext["type"];
@@ -11,8 +17,10 @@ type TaskRow = Record<string, any> & {
 };
 
 const taskSelect = `
-  SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at, t.status,
+  SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at,
+    t.duration_minutes, t.status,
     link.entity_type AS context_type, link.entity_id,
+    association.contact_id AS related_contact_id,
     CASE
       WHEN link.entity_type = 'company' THEN link.entity_id
       WHEN link.entity_type = 'contact' THEN context_contact.company_id
@@ -25,6 +33,12 @@ const taskSelect = `
       WHEN link.entity_type = 'opportunity' THEN opportunity.contact_id
       ELSE association.contact_id
     END AS contact_id,
+    CASE link.entity_type
+      WHEN 'company' THEN company.company_name
+      WHEN 'contact' THEN context_contact.full_name
+      WHEN 'opportunity' THEN opportunity.name
+      ELSE lead.company_name
+    END AS context_name,
     COALESCE(
       company.company_name,
       contact_company.company_name,
@@ -56,7 +70,27 @@ const taskSelect = `
 function withTaskContext(row: TaskRow) {
   const { context_type, entity_id, ...task } = row;
   const context: TaskContext = { type: context_type, id: entity_id };
-  return { ...task, context };
+  return {
+    ...task,
+    context,
+    display_status: taskDisplayStatus({
+      status: String(task.status),
+      scheduled_at: String(task.scheduled_at),
+    }),
+  };
+}
+
+/**
+ * Normaliza a duração enviada pela API. Ausência e string vazia viram `NULL`;
+ * valores válidos já foram conferidos pela validação antes de chegar aqui.
+ */
+function normalizeDuration(value: number | string | null | undefined) {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    if (value.trim() === "") return null;
+    return Number(value.trim());
+  }
+  return value;
 }
 
 function isValidTarget(
@@ -110,15 +144,34 @@ export async function listTasks(
   end: string | null,
   status: string | null,
 ): Promise<Record<string, any>[]> {
+  // `Atrasada` é o único estado derivado: corresponde a `Agendada` com
+  // agendamento já vencido, e `Agendada` no filtro exclui essas tarefas. O
+  // "agora" é um instante UTC, o mesmo formato persistido em `scheduled_at`,
+  // então a comparação é lexicográfica.
+  const now = new Date().toISOString();
   const rows = getDb()
     .prepare(
       `${taskSelect}
        WHERE (@start IS NULL OR (t.scheduled_at >= @start AND t.scheduled_at < @end))
-         AND (@status IS NULL OR t.status = @status)
+         AND (
+           @status IS NULL
+           OR (@status = 'Atrasada' AND t.status = 'Agendada' AND t.scheduled_at < @now)
+           OR (@status = 'Agendada' AND t.status = 'Agendada' AND t.scheduled_at >= @now)
+           OR (@status NOT IN ('Atrasada', 'Agendada') AND t.status = @status)
+         )
        ORDER BY t.scheduled_at`,
     )
-    .all({ start, end, status }) as TaskRow[];
+    .all({ start, end, status, now }) as TaskRow[];
   return rows.map(withTaskContext);
+}
+
+export async function getTask(
+  id: string,
+): Promise<Record<string, any> | null> {
+  const row = getDb().prepare(`${taskSelect} WHERE t.id = ?`).get(id) as
+    | TaskRow
+    | undefined;
+  return row ? withTaskContext(row) : null;
 }
 
 export async function createTask(
@@ -138,9 +191,9 @@ export async function createTask(
     const taskId = randomUUID();
     db.prepare(
       `INSERT INTO tasks (
-        id, contact_type, subject, description, scheduled_at
+        id, contact_type, subject, description, scheduled_at, duration_minutes
       ) VALUES (
-        @id, @contact_type, @subject, @description, @scheduled_at
+        @id, @contact_type, @subject, @description, @scheduled_at, @duration_minutes
       )`,
     ).run({
       id: taskId,
@@ -148,6 +201,7 @@ export async function createTask(
       subject: body.subject.trim(),
       description: body.description || null,
       scheduled_at: scheduledAt,
+      duration_minutes: normalizeDuration(body.duration_minutes),
     });
 
     db.prepare(
@@ -175,22 +229,73 @@ export async function createTask(
   return create();
 }
 
+export async function updateTask(
+  id: string,
+  body: UpdateTaskInput,
+): Promise<Record<string, any> | null> {
+  const scheduledAt = new Date(String(body.scheduled_at)).toISOString();
+  const db = getDb();
+
+  // PUT substitui os campos editáveis: descrição e duração ausentes são
+  // limpas. O contexto (task_entity_links/associação) não é alterado.
+  const update = db.transaction(() => {
+    const result = db
+      .prepare(
+        `UPDATE tasks SET
+           contact_type = @contact_type,
+           subject = @subject,
+           description = @description,
+           duration_minutes = @duration_minutes,
+           scheduled_at = @scheduled_at,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = @id`,
+      )
+      .run({
+        id,
+        contact_type: body.contact_type,
+        subject: body.subject.trim(),
+        description: body.description || null,
+        duration_minutes: normalizeDuration(body.duration_minutes),
+        scheduled_at: scheduledAt,
+      });
+
+    if (result.changes === 0) return null;
+
+    const row = db.prepare(`${taskSelect} WHERE t.id = ?`).get(id) as
+      | TaskRow
+      | undefined;
+    return row ? withTaskContext(row) : null;
+  });
+
+  return update();
+}
+
 export async function updateTaskStatus(
   id: string,
   status: unknown,
 ): Promise<Record<string, any> | null> {
-  const row = getDb()
-    .prepare(
-      `UPDATE tasks SET status = @status,
-       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-       WHERE id = @id RETURNING id, status`,
-    )
-    .get({ id, status }) as Record<string, any> | undefined;
-  return row ?? null;
+  const db = getDb();
+  const update = db.transaction(() => {
+    const result = db
+      .prepare(
+        `UPDATE tasks SET status = @status,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = @id`,
+      )
+      .run({ id, status });
+    if (result.changes === 0) return null;
+    const row = db.prepare(`${taskSelect} WHERE t.id = ?`).get(id) as
+      | TaskRow
+      | undefined;
+    return row ? withTaskContext(row) : null;
+  });
+  return update();
 }
 
 export const sqliteTasksRepository: TasksRepository = {
   listTasks,
+  getTask,
   createTask,
+  updateTask,
   updateTaskStatus,
 };

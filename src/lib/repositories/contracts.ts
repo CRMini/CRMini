@@ -55,6 +55,8 @@ export type CreateTaskInput = {
   subject: string;
   description?: string | null;
   scheduled_at: string;
+  /** Duração estimada da atividade em minutos; opcional e maior que zero. */
+  duration_minutes?: number | string | null;
   /** Contexto principal da tarefa (empresa, contato, oportunidade ou lead). */
   context?: TaskContext;
   /** Contato relacionado opcional; aceito apenas com contexto `company`. */
@@ -63,6 +65,18 @@ export type CreateTaskInput = {
   company_id?: string;
   /** Legacy company context accepted for existing API clients. */
   contact_id?: string;
+};
+
+/**
+ * Campos editáveis de uma tarefa existente. O contexto não é editável: ele
+ * permanece o vínculo gravado na criação. Campos ausentes são limpos.
+ */
+export type UpdateTaskInput = {
+  contact_type: string;
+  subject: string;
+  description?: string | null;
+  duration_minutes?: number | string | null;
+  scheduled_at: string;
 };
 
 export interface CompaniesRepository {
@@ -135,8 +149,13 @@ export interface TasksRepository {
     end: string | null,
     status: string | null,
   ): Promise<Record<string, any>[]>;
+  getTask(id: string): Promise<Record<string, any> | null>;
   createTask(
     body: CreateTaskInput,
+  ): Promise<Record<string, any> | null>;
+  updateTask(
+    id: string,
+    body: UpdateTaskInput,
   ): Promise<Record<string, any> | null>;
   updateTaskStatus(
     id: string,

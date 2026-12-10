@@ -11,10 +11,10 @@ vi.mock("./connection", () => ({
   getPostgresPool: () => ({ query: poolQuery, connect: poolConnect }),
 }));
 
-import { createTask, listTasks, updateTaskStatus } from "./tasks";
+import { createTask, getTask, listTasks, updateTask, updateTaskStatus } from "./tasks";
 
 const validTask = {
-  contact_type: "email",
+  contact_type: "Tarefa",
   subject: "  Retornar proposta  ",
   description: null,
   scheduled_at: "2026-10-12T09:00:00-03:00",
@@ -22,16 +22,36 @@ const validTask = {
 
 const taskRow = (overrides: Record<string, unknown> = {}) => ({
   id: "task-1",
-  contact_type: "email",
+  contact_type: "Tarefa",
   subject: "Retornar proposta",
   description: null,
   scheduled_at: "2026-10-12T12:00:00.000Z",
-  status: "Aberto",
+  duration_minutes: null,
+  status: "Agendada",
+  context_type: "company",
+  context_id: "company-1",
+  related_contact_id: null,
+  company_id: "company-1",
+  contact_id: null,
+  context_name: "Empresa Alfa",
+  company_name: "Empresa Alfa",
+  contact_name: null,
   ...overrides,
 });
 
 function setConnectedClient() {
   poolConnect.mockResolvedValue({ query: clientQuery, release });
+}
+
+function rowForContext(
+  context: { type: string; id: string },
+  overrides: Record<string, unknown> = {},
+) {
+  return taskRow({
+    context_type: context.type,
+    context_id: context.id,
+    ...overrides,
+  });
 }
 
 beforeEach(() => {
@@ -49,14 +69,12 @@ describe("tasks (PostgreSQL) sem banco real", () => {
         "company",
         { type: "company", id: "company-1" },
         { rows: [{ id: "company-1" }] },
-        { company_id: "company-1", contact_id: null },
         "FROM companies",
       ],
       [
         "contact",
         { type: "contact", id: "contact-1" },
         { rows: [{ id: "contact-1", company_id: "company-1" }] },
-        { company_id: "company-1", contact_id: "contact-1" },
         "FROM contacts",
       ],
       [
@@ -71,24 +89,23 @@ describe("tasks (PostgreSQL) sem banco real", () => {
             },
           ],
         },
-        { company_id: "company-1", contact_id: "contact-1" },
         "FROM opportunities",
       ],
       [
         "lead",
         { type: "lead", id: "lead-1" },
         { rows: [{ id: "lead-1" }] },
-        { company_id: null, contact_id: null },
         "FROM leads",
       ],
     ])(
-      "cria tarefa com contexto %s",
-      async (contextType, context, targetResult, legacyFields, targetSql) => {
+      "cria tarefa com contexto %s e relê pela consulta de leitura",
+      async (contextType, context, targetResult, targetSql) => {
+        poolQuery.mockResolvedValue({ rows: [rowForContext(context)] });
         clientQuery.mockImplementation(async (sql: string) => {
           if (sql === "BEGIN" || sql === "COMMIT") return { rows: [] };
           if (sql.includes(targetSql)) return targetResult;
           if (sql.includes("INSERT INTO tasks"))
-            return { rows: [taskRow()] };
+            return { rows: [rowForContext(context)] };
           return { rows: [] };
         });
 
@@ -98,11 +115,11 @@ describe("tasks (PostgreSQL) sem banco real", () => {
         } as Parameters<typeof createTask>[0]);
 
         expect(result).toMatchObject({
-          ...legacyFields,
           context,
           subject: "Retornar proposta",
           scheduled_at: "2026-10-12T12:00:00.000Z",
-          status: "Aberto",
+          status: "Agendada",
+          display_status: expect.any(String),
         });
         const taskInsert = clientQuery.mock.calls.find(([sql]) =>
           String(sql).includes("INSERT INTO tasks"),
@@ -111,10 +128,11 @@ describe("tasks (PostgreSQL) sem banco real", () => {
         expect(taskInsert?.[0]).not.toContain("context_type");
         expect(taskInsert?.[1]).toEqual([
           expect.any(String),
-          "email",
+          "Tarefa",
           "Retornar proposta",
           null,
           "2026-10-12T12:00:00.000Z",
+          null,
         ]);
         expect(clientQuery.mock.calls.map(([sql]) => sql)).toEqual([
           "BEGIN",
@@ -123,17 +141,60 @@ describe("tasks (PostgreSQL) sem banco real", () => {
           expect.stringContaining("INSERT INTO task_entity_links"),
           "COMMIT",
         ]);
+        // A resposta vem da releitura pelo SELECT compartilhado com a listagem.
+        expect(poolQuery).toHaveBeenCalledTimes(1);
+        expect(poolQuery.mock.calls[0][1]).toEqual([
+          taskInsert?.[1]?.[0],
+        ]);
         expect(release).toHaveBeenCalledOnce();
       },
     );
 
+    it("persiste a duração informada no INSERT", async () => {
+      poolQuery.mockResolvedValue({ rows: [taskRow({ duration_minutes: 45 })] });
+      clientQuery.mockImplementation(async (sql: string) => {
+        if (sql === "BEGIN" || sql === "COMMIT") return { rows: [] };
+        if (sql.includes("FROM companies")) return { rows: [{ id: "company-1" }] };
+        if (sql.includes("INSERT INTO tasks"))
+          return { rows: [taskRow({ duration_minutes: 45 })] };
+        return { rows: [] };
+      });
+
+      const result = await createTask({
+        ...validTask,
+        duration_minutes: 45,
+        context: { type: "company", id: "company-1" },
+      });
+
+      expect(result?.duration_minutes).toBe(45);
+      const taskInsert = clientQuery.mock.calls.find(([sql]) =>
+        String(sql).includes("INSERT INTO tasks"),
+      );
+      expect(taskInsert?.[1]).toEqual([
+        expect.any(String),
+        "Tarefa",
+        "Retornar proposta",
+        null,
+        "2026-10-12T12:00:00.000Z",
+        45,
+      ]);
+    });
+
     it("preserva o payload legado company_id/contact_id na associação", async () => {
+      poolQuery.mockResolvedValue({
+        rows: [
+          taskRow({
+            related_contact_id: "contact-1",
+            contact_id: "contact-1",
+          }),
+        ],
+      });
       clientQuery.mockImplementation(async (sql: string) => {
         if (sql === "BEGIN" || sql === "COMMIT") return { rows: [] };
         if (sql.includes("FROM companies"))
           return { rows: [{ id: "company-1" }] };
         if (sql.includes("FROM contacts"))
-          return { rows: [{ id: "contact-1" }] };
+          return { rows: [{ id: "contact-1", company_id: "company-1" }] };
         if (sql.includes("INSERT INTO tasks")) return { rows: [taskRow()] };
         return { rows: [] };
       });
@@ -148,6 +209,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
         context: { type: "company", id: "company-1" },
         company_id: "company-1",
         contact_id: "contact-1",
+        related_contact_id: "contact-1",
       });
       expect(clientQuery.mock.calls.map(([sql]) => sql)).toEqual([
         "BEGIN",
@@ -165,6 +227,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
     });
 
     it("cria contexto company sem contato relacionado", async () => {
+      poolQuery.mockResolvedValue({ rows: [taskRow()] });
       clientQuery.mockImplementation(async (sql: string) => {
         if (sql === "BEGIN" || sql === "COMMIT") return { rows: [] };
         if (sql.includes("FROM companies"))
@@ -216,6 +279,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
         expect.stringContaining("FROM leads"),
         "ROLLBACK",
       ]);
+      expect(poolQuery).not.toHaveBeenCalled();
       expect(release).toHaveBeenCalledOnce();
     });
 
@@ -278,6 +342,39 @@ describe("tasks (PostgreSQL) sem banco real", () => {
     });
   });
 
+  describe("getTask", () => {
+    it("consulta pelo id e remove os campos internos do contexto", async () => {
+      poolQuery.mockResolvedValue({
+        rows: [
+          taskRow({
+            scheduled_at: "2999-01-01T00:00:00.000Z",
+            context_name: "Empresa Alfa",
+          }),
+        ],
+      });
+
+      const task = await getTask("task-1");
+
+      expect(poolQuery.mock.calls[0][1]).toEqual(["task-1"]);
+      expect(String(poolQuery.mock.calls[0][0])).toContain("WHERE t.id = $1");
+      expect(task).toMatchObject({
+        id: "task-1",
+        context: { type: "company", id: "company-1" },
+        context_name: "Empresa Alfa",
+        duration_minutes: null,
+        display_status: "Agendada",
+      });
+      expect(task).not.toHaveProperty("context_type");
+      expect(task).not.toHaveProperty("context_id");
+    });
+
+    it("devolve null quando não há linha", async () => {
+      poolQuery.mockResolvedValue({ rows: [] });
+
+      await expect(getTask("missing")).resolves.toBeNull();
+    });
+  });
+
   describe("listTasks", () => {
     it("faz LEFT JOIN estáticos e devolve contextos, rótulos e campos legacy", async () => {
       poolQuery.mockResolvedValue({
@@ -287,8 +384,10 @@ describe("tasks (PostgreSQL) sem banco real", () => {
             context_id: "company-1",
             company_id: "company-1",
             contact_id: "contact-1",
+            related_contact_id: "contact-1",
             company_name: "Empresa Alfa",
             contact_name: "Pessoa Alfa",
+            context_name: "Empresa Alfa",
           }),
           taskRow({
             id: "task-2",
@@ -298,6 +397,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
             contact_id: null,
             company_name: "Empresa sem contato",
             contact_name: null,
+            context_name: "Empresa sem contato",
           }),
           taskRow({
             id: "task-3",
@@ -307,6 +407,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
             contact_id: "contact-2",
             company_name: "Empresa Beta",
             contact_name: "Pessoa Beta",
+            context_name: "Pessoa Beta",
           }),
           taskRow({
             id: "task-4",
@@ -316,6 +417,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
             contact_id: "contact-4",
             company_name: "Empresa Gama",
             contact_name: "Pessoa Gama",
+            context_name: "Oportunidade Gama",
           }),
           taskRow({
             id: "task-5",
@@ -325,11 +427,12 @@ describe("tasks (PostgreSQL) sem banco real", () => {
             contact_id: null,
             company_name: "Lead Delta Ltda.",
             contact_name: "Pessoa Delta",
+            context_name: "Lead Delta Ltda.",
           }),
         ],
       });
 
-      const tasks = await listTasks("start", "end", "Aberto");
+      const tasks = await listTasks("start", "end", "Agendada");
       const [sql, values] = poolQuery.mock.calls[0];
 
       expect(sql).toContain("LEFT JOIN task_entity_links");
@@ -338,13 +441,24 @@ describe("tasks (PostgreSQL) sem banco real", () => {
       expect(sql).toContain("LEFT JOIN contacts");
       expect(sql).toContain("LEFT JOIN opportunities");
       expect(sql).toContain("LEFT JOIN leads");
-      expect(values).toEqual(["start", "end", "Aberto"]);
+      expect(values).toHaveLength(4);
+      expect(values[0]).toBe("start");
+      expect(values[1]).toBe("end");
+      expect(values[2]).toBe("Agendada");
+      expect(values[3]).toEqual(expect.any(String));
       expect(tasks.map((task) => task.context)).toEqual([
         { type: "company", id: "company-1" },
         { type: "company", id: "company-2" },
         { type: "contact", id: "contact-2" },
         { type: "opportunity", id: "opportunity-1" },
         { type: "lead", id: "lead-1" },
+      ]);
+      expect(tasks.map((task) => task.context_name)).toEqual([
+        "Empresa Alfa",
+        "Empresa sem contato",
+        "Pessoa Beta",
+        "Oportunidade Gama",
+        "Lead Delta Ltda.",
       ]);
       expect(
         tasks.map(
@@ -389,16 +503,173 @@ describe("tasks (PostgreSQL) sem banco real", () => {
       ]);
       expect(tasks[0]).not.toHaveProperty("context_type");
       expect(tasks[0]).not.toHaveProperty("context_id");
+      expect(tasks[0].display_status).toBe("Atrasada");
+    });
+
+    it("trata Atrasada como estado derivado na consulta", async () => {
+      poolQuery.mockResolvedValue({ rows: [] });
+
+      await listTasks(null, null, "Atrasada");
+      const [sql, values] = poolQuery.mock.calls[0];
+
+      expect(String(sql)).toContain("'Atrasada'");
+      expect(String(sql)).toContain("t.status = 'Agendada'");
+      expect(values[2]).toBe("Atrasada");
+      expect(values[3]).toEqual(expect.any(String));
     });
   });
 
-  it("preserva o status legacy ao atualizar tarefa", async () => {
-    poolQuery.mockResolvedValue({ rows: [{ id: "task-1", status: "Concluído" }] });
+  describe("updateTask", () => {
+    it("substitui os campos editáveis e relê a tarefa após o commit", async () => {
+      poolQuery.mockResolvedValue({
+        rows: [
+          taskRow({
+            contact_type: "WhatsApp",
+            subject: "Retornar proposta agora",
+            duration_minutes: 30,
+          }),
+        ],
+      });
+      clientQuery.mockImplementation(async (sql: string) => {
+        if (sql === "BEGIN" || sql === "COMMIT") return { rows: [] };
+        if (sql.includes("UPDATE tasks")) return { rows: [{ id: "task-1" }] };
+        return { rows: [] };
+      });
 
-    await expect(updateTaskStatus("task-1", "Concluído")).resolves.toEqual({
-      id: "task-1",
-      status: "Concluído",
+      const updated = await updateTask("task-1", {
+        contact_type: "WhatsApp",
+        subject: "  Retornar proposta agora  ",
+        scheduled_at: "2026-10-13T10:00:00-03:00",
+        duration_minutes: 30,
+      });
+
+      expect(clientQuery.mock.calls.map(([sql]) => sql)).toEqual([
+        "BEGIN",
+        expect.stringContaining("UPDATE tasks"),
+        "COMMIT",
+      ]);
+      const update = clientQuery.mock.calls[1];
+      expect(update[1]).toEqual([
+        "task-1",
+        "WhatsApp",
+        "Retornar proposta agora",
+        null,
+        30,
+        "2026-10-13T13:00:00.000Z",
+      ]);
+      // A releitura acontece depois do COMMIT, em outra conexão do pool.
+      expect(poolQuery.mock.calls[0][1]).toEqual(["task-1"]);
+      expect(clientQuery.mock.calls.map(([sql]) => sql).at(-1)).toBe("COMMIT");
+      expect(updated).toMatchObject({
+        id: "task-1",
+        contact_type: "WhatsApp",
+        subject: "Retornar proposta agora",
+        duration_minutes: 30,
+        context: { type: "company", id: "company-1" },
+        display_status: expect.any(String),
+      });
+      expect(updated).not.toHaveProperty("context_type");
+      expect(release).toHaveBeenCalledOnce();
     });
-    expect(poolQuery.mock.calls[0][1]).toEqual(["task-1", "Concluído"]);
+
+    it("limpa descrição e duração quando omitidas", async () => {
+      poolQuery.mockResolvedValue({ rows: [taskRow()] });
+      clientQuery.mockImplementation(async (sql: string) => {
+        if (sql === "BEGIN" || sql === "COMMIT") return { rows: [] };
+        if (sql.includes("UPDATE tasks")) return { rows: [{ id: "task-1" }] };
+        return { rows: [] };
+      });
+
+      const updated = await updateTask("task-1", {
+        contact_type: "Tarefa",
+        subject: "Retornar proposta",
+        scheduled_at: "2026-10-12T09:00:00-03:00",
+      });
+
+      const update = clientQuery.mock.calls[1];
+      expect(update[1]).toEqual([
+        "task-1",
+        "Tarefa",
+        "Retornar proposta",
+        null,
+        null,
+        "2026-10-12T12:00:00.000Z",
+      ]);
+      expect(updated?.description).toBeNull();
+      expect(updated?.duration_minutes).toBeNull();
+    });
+
+    it("faz rollback e devolve null quando a tarefa não existe", async () => {
+      clientQuery.mockImplementation(async (sql: string) => {
+        if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("UPDATE tasks")) return { rows: [] };
+        return { rows: [] };
+      });
+
+      await expect(
+        updateTask("missing", {
+          contact_type: "Tarefa",
+          subject: "Sem tarefa",
+          scheduled_at: "2026-10-12T09:00:00-03:00",
+        }),
+      ).resolves.toBeNull();
+
+      expect(clientQuery.mock.calls.map(([sql]) => sql)).toEqual([
+        "BEGIN",
+        expect.stringContaining("UPDATE tasks"),
+        "ROLLBACK",
+      ]);
+      expect(poolQuery).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("updateTaskStatus", () => {
+    it("altera o status após o commit e devolve a tarefa completa", async () => {
+      poolQuery.mockResolvedValue({
+        rows: [taskRow({ status: "Concluída" })],
+      });
+      clientQuery.mockImplementation(async (sql: string) => {
+        if (sql === "BEGIN" || sql === "COMMIT") return { rows: [] };
+        if (sql.includes("UPDATE tasks")) return { rows: [{ id: "task-1" }] };
+        return { rows: [] };
+      });
+
+      const updated = await updateTaskStatus("task-1", "Concluída");
+
+      expect(clientQuery.mock.calls[1][1]).toEqual(["task-1", "Concluída"]);
+      expect(clientQuery.mock.calls.map(([sql]) => sql)).toEqual([
+        "BEGIN",
+        expect.stringContaining("UPDATE tasks"),
+        "COMMIT",
+      ]);
+      expect(poolQuery.mock.calls[0][1]).toEqual(["task-1"]);
+      expect(updated).toMatchObject({
+        id: "task-1",
+        status: "Concluída",
+        display_status: "Concluída",
+      });
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it("devolve null e faz rollback quando a tarefa não existe", async () => {
+      clientQuery.mockImplementation(async (sql: string) => {
+        if (sql === "BEGIN" || sql === "ROLLBACK") return { rows: [] };
+        if (sql.includes("UPDATE tasks")) return { rows: [] };
+        return { rows: [] };
+      });
+
+      await expect(
+        updateTaskStatus("missing", "Cancelada"),
+      ).resolves.toBeNull();
+
+      expect(clientQuery.mock.calls.map(([sql]) => sql)).toEqual([
+        "BEGIN",
+        expect.stringContaining("UPDATE tasks"),
+        "ROLLBACK",
+      ]);
+      expect(poolQuery).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledOnce();
+    });
   });
 });
