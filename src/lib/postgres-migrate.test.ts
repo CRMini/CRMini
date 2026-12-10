@@ -270,9 +270,9 @@ describe("guardas do migrador PostgreSQL", () => {
     expect(summary).toEqual({
       isNew: true,
       applied: [],
-      adopted: ["001", "002", "003"],
+      adopted: ["001", "002", "003", "004"],
     });
-    expect(state.insertedVersions).toEqual(["001", "002", "003"]);
+    expect(state.insertedVersions).toEqual(["001", "002", "003", "004"]);
     expect(state.leadStatusHistory).toEqual([]);
     expect(
       state.queries.some((sql) =>
@@ -340,8 +340,8 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(canonical),
     );
     expect(adopted.adopted).toEqual(["001"]);
-    expect(adopted.applied).toEqual(["002", "003"]);
-    expect(canonical.insertedVersions).toEqual(["001", "002", "003"]);
+    expect(adopted.applied).toEqual(["002", "003", "004"]);
+    expect(canonical.insertedVersions).toEqual(["001", "002", "003", "004"]);
 
     const partial = fakeState({
       tables: ["companies", "contacts", "opportunities", "tasks", "events"],
@@ -431,9 +431,9 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["002", "003"]);
+    expect(summary.applied).toEqual(["002", "003", "004"]);
     expect(summary.adopted).toEqual([]);
-    expect(state.insertedVersions).toEqual(["002", "003"]);
+    expect(state.insertedVersions).toEqual(["002", "003", "004"]);
     expect(state.leads).toEqual(existingLeads);
     expect(state.leadStatusHistory).toEqual([
       {
@@ -509,7 +509,7 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["003"]);
+    expect(summary.applied).toEqual(["003", "004"]);
     // A migration 003 cria task_entity_links/task_contact_associations e faz o
     // backfill dos vínculos antigos, sem depender de leads.
     expect(state.taskEntityLinksMigrationApplied).toBe(true);
@@ -626,7 +626,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001", "002", "003"]);
+      expect(summary.applied).toEqual(["001", "002", "003", "004"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -680,7 +680,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001", "002", "003"]);
+      expect(summary.applied).toEqual(["001", "002", "003", "004"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -708,7 +708,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       const summary = await migrate(testUrl as string);
       expect(summary.isNew).toBe(true);
       expect(summary.applied).toEqual([]);
-      expect(summary.adopted).toEqual(["001", "002", "003"]);
+      expect(summary.adopted).toEqual(["001", "002", "003", "004"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -740,7 +740,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001", "002", "003"]);
+      expect(summary.applied).toEqual(["001", "002", "003", "004"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();

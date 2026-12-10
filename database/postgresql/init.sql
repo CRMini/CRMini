@@ -148,11 +148,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS opportunities_id_company_id_uidx ON opportunit
 
 CREATE TABLE IF NOT EXISTS tasks (
   id TEXT PRIMARY KEY,
-  contact_type TEXT NOT NULL CHECK (contact_type IN ('email','telefone','compromisso')),
+  -- Os tipos legados (email/telefone/compromisso) permanecem aceitos para que
+  -- linhas históricas continuem válidas; novas tarefas usam os tipos novos.
+  contact_type TEXT NOT NULL CHECK (contact_type IN ('Tarefa','Ligar','Reunião','Almoço','Visita','WhatsApp','email','telefone','compromisso')),
   subject TEXT NOT NULL CHECK (length(trim(subject)) > 0),
   description TEXT,
   scheduled_at TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'Aberto' CHECK (status IN ('Aberto','Concluído')),
+  duration_minutes INTEGER CHECK (duration_minutes IS NULL OR duration_minutes > 0),
+  -- `Atrasada` nunca é gravada: é derivada de scheduled_at vencido na leitura.
+  status TEXT NOT NULL DEFAULT 'Agendada' CHECK (status IN ('Agendada','Concluída','Cancelada')),
   created_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   updated_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );

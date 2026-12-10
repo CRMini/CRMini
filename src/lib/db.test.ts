@@ -56,6 +56,7 @@ describe("getDb", () => {
       "subject",
       "description",
       "scheduled_at",
+      "duration_minutes",
       "status",
       "created_at",
       "updated_at",
@@ -157,7 +158,7 @@ describe("getDb", () => {
     }
   });
 
-  it("registra as versões 001 a 009 em schema_migrations no banco novo", () => {
+  it("registra as versões 001 a 010 em schema_migrations no banco novo", () => {
     const rows = getDb()
       .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
       .all();
@@ -171,6 +172,7 @@ describe("getDb", () => {
       { version: "007", name: "rename_clients_to_companies" },
       { version: "008", name: "lead_status_history" },
       { version: "009", name: "task_contexts" },
+      { version: "010", name: "task_lifecycle" },
     ]);
   });
 });

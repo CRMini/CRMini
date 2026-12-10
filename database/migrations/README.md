@@ -171,7 +171,8 @@ A ampliação de tarefas é aplicada depois das migrations de histórico de Lead
 
 O contexto fica separado dos dados da tarefa:
 
-- `tasks` guarda assunto, tipo, descrição, agendamento e status;
+- `tasks` guarda assunto, tipo, descrição, agendamento, duração opcional e
+  status;
 - `task_entity_links` relaciona cada tarefa a um único contexto por meio de
   `task_id`, `entity_type` e `entity_id`;
 - `task_contact_associations` preserva, opcionalmente, o contato associado às
@@ -201,3 +202,37 @@ Adicionar um tipo de entidade não exige coluna nova em `tasks` nem reconstruir
 essa tabela. Ainda requer registrar o tipo na validação/resolução da aplicação
 e atualizar os triggers de validação e proteção contra órfãos nos dois bancos;
 essa atualização é uma migration pequena.
+
+## Ciclo de vida das tarefas
+
+A migração de tipos e status vem depois dos contextos:
+
+1. SQLite: `001`–`009`, depois `010_task_lifecycle.sql`.
+2. PostgreSQL: `001_rename_clients_to_companies.sql`,
+   `002_lead_status_history.sql`, `003_task_contexts.sql`, depois
+   `004_task_lifecycle.sql`.
+
+O que muda nos dois bancos:
+
+- `contact_type` passa a aceitar `Tarefa`, `Ligar`, `Reunião`, `Almoço`, `Visita`
+  e `WhatsApp`. Os tipos legados (`email`, `telefone`, `compromisso`) continuam
+  no CHECK para que linhas históricas permaneçam válidas, mas a validação da
+  aplicação só cria tarefas com os tipos novos.
+- `status` passa a aceitar apenas `Agendada`, `Concluída` e `Cancelada`, com
+  default `Agendada`. `Aberto` vira `Agendada` e `Concluído` vira `Concluída` na
+  própria migration. `Atrasada` nunca é gravada: é derivada de `scheduled_at`
+  vencido no fuso `America/Sao_Paulo` durante a leitura.
+- `duration_minutes` é novo, opcional e só aceita inteiro maior que zero. Tarefas
+  antigas ficam sem duração; nenhum valor é inventado.
+
+No SQLite, `tasks` é reconstruída de novo: os vínculos de `task_entity_links` e
+`task_contact_associations` são copiados para tabelas temporárias antes do
+`DROP TABLE tasks` (a FK `ON DELETE CASCADE` apagaria as linhas filhas) e
+restaurados depois. O trigger `task_entity_links_validate_insert` é remontado
+depois do restauro, porque um vínculo histórico pode apontar para uma entidade
+desativada depois da criação da tarefa. No PostgreSQL, a migration `004` troca
+as constraints, converte os status e adiciona `duration_minutes`.
+
+Bancos novos não executam nenhum desses DDL: o `init.sql` já descreve o schema
+final, e `@init-check` confirma que `duration_minutes` e o novo default de
+`status` estão no init dos dois bancos.
