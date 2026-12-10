@@ -337,3 +337,30 @@ CREATE INDEX IF NOT EXISTS leads_company_name_idx ON leads(company_name);
 CREATE INDEX IF NOT EXISTS leads_updated_at_idx ON leads(updated_at);
 -- Cada oportunidade é vinculada a no máximo um lead (apenas quando não nula).
 CREATE UNIQUE INDEX IF NOT EXISTS leads_opportunity_id_uidx ON leads(opportunity_id) WHERE opportunity_id IS NOT NULL;
+
+-- Linha baseline no cadastro; eventos seguintes registram cada transição.
+-- Em bancos existentes, a migration 008 registra somente o status corrente no
+-- instante da implantação, sem inferir fases anteriores.
+CREATE TABLE IF NOT EXISTS lead_status_history (
+  id TEXT PRIMARY KEY,
+  lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+  from_status TEXT CHECK (from_status IS NULL OR from_status IN ('Novo', 'Em contato', 'Qualificando', 'Qualificado', 'Reunião agendada', 'Desqualificado')),
+  to_status TEXT NOT NULL CHECK (to_status IN ('Novo', 'Em contato', 'Qualificando', 'Qualificado', 'Reunião agendada', 'Desqualificado')),
+  changed_at TEXT NOT NULL,
+  event_order INTEGER NOT NULL CHECK (event_order > 0),
+  disqualification_reason_snapshot TEXT CHECK (
+    disqualification_reason_snapshot IS NULL OR
+    to_status = 'Desqualificado' OR
+    (from_status = 'Desqualificado' AND to_status = 'Qualificado')
+  ),
+  CHECK (
+    to_status <> 'Desqualificado' OR disqualification_reason_snapshot IS NOT NULL
+  ),
+  CHECK (
+    from_status IS NULL OR from_status <> 'Desqualificado' OR
+    to_status <> 'Qualificado' OR disqualification_reason_snapshot IS NOT NULL
+  ),
+  UNIQUE (lead_id, event_order)
+);
+CREATE INDEX IF NOT EXISTS lead_status_history_timeline_idx
+  ON lead_status_history(lead_id, changed_at, event_order);

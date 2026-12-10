@@ -52,6 +52,21 @@ type FakePostgresState = {
   insertedVersions: string[];
   createdMigrationTable: boolean;
   rolledBack: boolean;
+  leadHistoryColumnsPresent: boolean;
+  leads: Array<{
+    id: string;
+    status: string;
+    disqualificationReason: string | null;
+    createdAt: string;
+  }>;
+  leadStatusHistory: Array<{
+    leadId: string;
+    fromStatus: string | null;
+    toStatus: string;
+    changedAt: string;
+    eventOrder: number;
+    disqualificationReasonSnapshot: string | null;
+  }>;
 };
 
 function fakePostgresClient(state: FakePostgresState) {
@@ -66,6 +81,13 @@ function fakePostgresClient(state: FakePostgresState) {
       state.queries.push(sql);
       if (sql.startsWith("SELECT 1 WHERE EXISTS")) {
         return { rows: state.canonicalSchema ? [{}] : [] };
+      }
+      if (
+        sql.startsWith(
+          "SELECT 1 WHERE (SELECT COUNT(*) FROM information_schema.columns",
+        )
+      ) {
+        return { rows: state.leadHistoryColumnsPresent ? [{}] : [] };
       }
       if (
         sql.startsWith(
@@ -94,6 +116,30 @@ function fakePostgresClient(state: FakePostgresState) {
         state.insertedVersions.push(String(values[0]));
         return { rows: [] };
       }
+      if (sql.includes("CREATE TABLE lead_status_history (")) {
+        if (state.tables.includes("lead_status_history")) {
+          throw new Error('relation "lead_status_history" already exists');
+        }
+        const deploymentTimestamp = "2026-12-09T12:00:00.000Z";
+        state.leadStatusHistory.push(
+          ...state.leads.map((lead) => ({
+            leadId: lead.id,
+            fromStatus: null,
+            toStatus: lead.status,
+            changedAt: deploymentTimestamp,
+            eventOrder: 1,
+            disqualificationReasonSnapshot:
+              lead.status === "Desqualificado"
+                ? lead.disqualificationReason
+                : null,
+          })),
+        );
+        state.leadHistoryColumnsPresent = true;
+        return { rows: [] };
+      }
+      if (sql.includes("CREATE TABLE IF NOT EXISTS lead_status_history")) {
+        state.leadHistoryColumnsPresent = true;
+      }
       if (sql === "ROLLBACK") {
         state.rolledBack = true;
         return { rows: [] };
@@ -118,11 +164,23 @@ function fakeState(
     insertedVersions: [],
     createdMigrationTable: false,
     rolledBack: false,
+    leadHistoryColumnsPresent: false,
+    leads: [],
+    leadStatusHistory: [],
     ...overrides,
   };
 }
 
 describe("migrations PostgreSQL: listMigrations e readAppliedIf", () => {
+  it("não tenta adotar automaticamente a migration de histórico de leads", () => {
+    const migration = listMigrations(
+      path.resolve(process.cwd(), "database/postgresql/migrations"),
+    ).find(({ version }) => version === "002");
+
+    expect(migration).toBeDefined();
+    expect(migration?.appliedIf).toBeNull();
+  });
+
   it("extrai o @applied-if sem o ponto e vírgula final", () => {
     expect(
       readAppliedIf(
@@ -179,6 +237,28 @@ describe("migrations PostgreSQL: listMigrations e readAppliedIf", () => {
 });
 
 describe("guardas do migrador PostgreSQL", () => {
+  it("registra o schema novo como baseline sem executar migrations históricas", async () => {
+    const state = fakeState({ canonicalSchema: true });
+
+    const summary = await migrate(
+      "postgres://unused",
+      fakePostgresClient(state),
+    );
+
+    expect(summary).toEqual({
+      isNew: true,
+      applied: [],
+      adopted: ["001", "002"],
+    });
+    expect(state.insertedVersions).toEqual(["001", "002"]);
+    expect(state.leadStatusHistory).toEqual([]);
+    expect(
+      state.queries.some((sql) =>
+        sql.includes("CREATE TABLE lead_status_history ("),
+      ),
+    ).toBe(false);
+  });
+
   it("recusa schema public com objetos quando não há clients/companies", async () => {
     const state = fakeState({ publicRelations: ["foreign_table"] });
 
@@ -231,13 +311,15 @@ describe("guardas do migrador PostgreSQL", () => {
         "events",
       ],
       canonicalSchema: true,
+      leadHistoryColumnsPresent: true,
     });
     const adopted = await migrate(
       "postgres://unused",
       fakePostgresClient(canonical),
     );
     expect(adopted.adopted).toEqual(["001"]);
-    expect(canonical.insertedVersions).toEqual(["001"]);
+    expect(adopted.applied).toEqual(["002"]);
+    expect(canonical.insertedVersions).toEqual(["001", "002"]);
 
     const partial = fakeState({
       tables: ["companies", "contacts", "opportunities", "tasks", "events"],
@@ -256,6 +338,112 @@ describe("guardas do migrador PostgreSQL", () => {
     expect(partial.insertedVersions).toEqual([]);
     expect(partial.rolledBack).toBe(true);
   });
+
+  it("não registra uma tabela parcial de histórico como migration aplicada", async () => {
+    const state = fakeState({
+      tables: ["companies", "leads", "schema_migrations", "lead_status_history"],
+      versions: ["001"],
+      publicRelations: [
+        "companies",
+        "leads",
+        "schema_migrations",
+        "lead_status_history",
+      ],
+      leads: [],
+    });
+
+    await expect(
+      migrate("postgres://unused", fakePostgresClient(state)),
+    ).rejects.toThrow(/relation "lead_status_history" already exists/i);
+    expect(state.insertedVersions).toEqual([]);
+    expect(state.rolledBack).toBe(true);
+  });
+
+  it("registra o status atual de cada lead com timestamp de implantação, sem inferir transições", async () => {
+    const deploymentTimestamp = "2026-12-09T12:00:00.000Z";
+    const existingLeads = [
+      {
+        id: "lead-new",
+        status: "Novo",
+        disqualificationReason: null,
+        createdAt: "2020-01-02T03:04:05.000Z",
+      },
+      {
+        id: "lead-qualified",
+        status: "Qualificado",
+        disqualificationReason: null,
+        createdAt: "2021-02-03T04:05:06.000Z",
+      },
+      {
+        id: "lead-disqualified",
+        status: "Desqualificado",
+        disqualificationReason: "Prazo",
+        createdAt: "2022-03-04T05:06:07.000Z",
+      },
+    ];
+    const state = fakeState({
+      tables: ["companies", "leads", "schema_migrations"],
+      versions: ["001"],
+      publicRelations: ["companies", "leads", "schema_migrations"],
+      leads: existingLeads,
+    });
+
+    const summary = await migrate(
+      "postgres://unused",
+      fakePostgresClient(state),
+    );
+
+    expect(summary.applied).toEqual(["002"]);
+    expect(summary.adopted).toEqual([]);
+    expect(state.insertedVersions).toEqual(["002"]);
+    expect(state.leads).toEqual(existingLeads);
+    expect(state.leadStatusHistory).toEqual([
+      {
+        leadId: "lead-new",
+        fromStatus: null,
+        toStatus: "Novo",
+        changedAt: deploymentTimestamp,
+        eventOrder: 1,
+        disqualificationReasonSnapshot: null,
+      },
+      {
+        leadId: "lead-qualified",
+        fromStatus: null,
+        toStatus: "Qualificado",
+        changedAt: deploymentTimestamp,
+        eventOrder: 1,
+        disqualificationReasonSnapshot: null,
+      },
+      {
+        leadId: "lead-disqualified",
+        fromStatus: null,
+        toStatus: "Desqualificado",
+        changedAt: deploymentTimestamp,
+        eventOrder: 1,
+        disqualificationReasonSnapshot: "Prazo",
+      },
+    ]);
+    expect(
+      state.queries.some(
+        (sql) =>
+          sql.includes("INSERT INTO lead_status_history") &&
+          sql.includes("FROM leads") &&
+          sql.includes("clock_timestamp()"),
+      ),
+    ).toBe(true);
+    expect(
+      state.queries.find((sql) =>
+        sql.includes("INSERT INTO lead_status_history"),
+      ),
+    ).toContain("disqualification_reason");
+    expect(
+      state.leadStatusHistory.every(
+        (entry) =>
+          entry.changedAt !==
+          existingLeads.find((lead) => lead.id === entry.leadId)?.createdAt,
+      ),
+    ).toBe(true);
+  });
 });
 
 // Teste real contra PostgreSQL, executado somente quando a variável aponta para
@@ -265,6 +453,8 @@ describe("guardas do migrador PostgreSQL", () => {
 //     npx vitest run src/lib/postgres-migrate.test.ts
 const testUrl = process.env.CRM_TEST_POSTGRES_URL;
 const disposablePostgres = process.env.CRM_TEST_POSTGRES_DISPOSABLE === "1";
+const uuidV4Pattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 const LEGACY_SCHEMA = `
   CREATE TABLE clients (
@@ -327,7 +517,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
 
     async function dropCrmTables(client: import("pg").Client) {
       await client.query(
-        `DROP TABLE IF EXISTS schema_migrations, events, tasks, opportunities, contacts, companies, clients CASCADE;`,
+        `DROP TABLE IF EXISTS schema_migrations, lead_status_history, leads, events, tasks, opportunities, contacts, companies, clients CASCADE;`,
       );
     }
 
@@ -348,7 +538,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001"]);
+      expect(summary.applied).toEqual(["001", "002"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -358,6 +548,8 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       const names = tables.rows.map((row) => row.table_name);
       expect(names).toContain("companies");
       expect(names).not.toContain("clients");
+      expect(names).toContain("leads");
+      expect(names).toContain("lead_status_history");
 
       const columns = await verify.query(
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'contacts'",
@@ -377,6 +569,48 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await verify.end();
     });
 
+    it("cria baseline com UUID válido ao migrar leads existentes", async () => {
+      const client = new Client({ connectionString: testUrl });
+      await client.connect();
+      await dropCrmTables(client);
+      await client.query(LEGACY_SCHEMA);
+      await client.query(`
+        CREATE TABLE leads (
+          id TEXT PRIMARY KEY,
+          company_name TEXT NOT NULL,
+          status TEXT NOT NULL,
+          disqualification_reason TEXT,
+          opportunity_id TEXT,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO leads
+          (id, company_name, status, disqualification_reason, updated_at)
+        VALUES
+          ('lead-existing', 'Empresa de teste', 'Desqualificado', 'Prazo',
+           '2026-01-01T00:00:00.000Z');
+      `);
+      await client.end();
+
+      const summary = await migrate(testUrl as string);
+      expect(summary.applied).toEqual(["001", "002"]);
+
+      const verify = new Client({ connectionString: testUrl });
+      await verify.connect();
+      const history = await verify.query(
+        `SELECT id, from_status, to_status, disqualification_reason_snapshot
+         FROM lead_status_history WHERE lead_id = $1`,
+        ["lead-existing"],
+      );
+      expect(history.rows).toHaveLength(1);
+      expect(history.rows[0]).toMatchObject({
+        from_status: null,
+        to_status: "Desqualificado",
+        disqualification_reason_snapshot: "Prazo",
+      });
+      expect(history.rows[0].id).toMatch(uuidV4Pattern);
+      await verify.end();
+    });
+
     it("aplica baseline em banco novo sem executar o DDL histórico", async () => {
       const client = new Client({ connectionString: testUrl });
       await client.connect();
@@ -386,7 +620,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       const summary = await migrate(testUrl as string);
       expect(summary.isNew).toBe(true);
       expect(summary.applied).toEqual([]);
-      expect(summary.adopted).toEqual(["001"]);
+      expect(summary.adopted).toEqual(["001", "002"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();

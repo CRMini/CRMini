@@ -43,9 +43,9 @@ afterEach(() => {
 });
 
 /**
- * Schema legado (pré-007) reduzido, mas fiel à estrutura que a migration 007
- * renomeia: tabelas `clients`/`contacts`/`opportunities`/`tasks`/`events` com
- * coluna `client_id`, FKs compostas e os índices que 007 derruba/recria.
+ * Schema legado (pré-007) reduzido, mas fiel à estrutura que as migrations
+ * 007/008 consomem: tabelas com `client_id`, FKs compostas e índices que 007
+ * renomeia, além da tabela `leads` criada pela migration 004.
  */
 function legacySchemaSql(): string {
   return `
@@ -115,6 +115,18 @@ function legacySchemaSql(): string {
     CREATE UNIQUE INDEX events_origin_opportunity_uidx
       ON events(opportunity_id) WHERE is_origin = 1;
 
+    -- Estrutura mínima criada pela migration 004 que a 008 consulta para
+    -- registrar o status atual de cada lead como baseline. As demais colunas
+    -- atendem aos índices aplicados quando o schema atual é reconciliado.
+    CREATE TABLE leads (
+      id TEXT PRIMARY KEY,
+      company_name TEXT NOT NULL,
+      status TEXT NOT NULL,
+      disqualification_reason TEXT,
+      updated_at TEXT,
+      opportunity_id TEXT
+    );
+
     CREATE TABLE schema_migrations (
       version TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -140,6 +152,9 @@ function seedLegacyData(): string {
       ('tttttttt-tttt-4ttt-8ttt-tttttttttttt', 'email', 'Enviar proposta', '2026-02-01T10:00:00.000Z', 'Aberto', '11111111-1111-4111-8111-111111111111', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1');
     INSERT INTO events (id, client_id, opportunity_id, contact_id, event_type, title, occurred_at) VALUES
       ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', '11111111-1111-4111-8111-111111111111', 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', 'nota', 'Primeiro contato', '2026-01-15');
+    INSERT INTO leads (id, company_name, status, disqualification_reason) VALUES
+      ('ffffffff-ffff-4fff-8fff-ffffffffffff', 'Empresa de teste', 'Em contato', NULL),
+      ('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', 'Empresa desqualificada de teste', 'Desqualificado', 'Prazo');
   `;
 }
 
@@ -195,7 +210,7 @@ function runMigration(db: SqliteDatabase, databasePath: string) {
   });
 }
 
-describe("migration 007 renomeia clients para companies (SQLite)", () => {
+describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)", () => {
   it("renomeia tabela/colunas, preserva dados, FKs e renomeia índices", () => {
     const file = path.join(root, "crm.sqlite");
     const db = createLegacyDb(file);
@@ -203,7 +218,7 @@ describe("migration 007 renomeia clients para companies (SQLite)", () => {
     const summary = runMigration(db, file);
 
     expect(summary.isNew).toBe(false);
-    expect(summary.applied).toEqual(["007"]);
+    expect(summary.applied).toEqual(["007", "008"]);
 
     // Tabela/colunas canônicas.
     expect(tableExists(db, "companies")).toBe(true);
@@ -292,6 +307,30 @@ describe("migration 007 renomeia clients para companies (SQLite)", () => {
     // Sem violações de FK após a renomeação.
     expect(db.pragma("foreign_key_check")).toEqual([]);
 
+    expect(tableExists(db, "lead_status_history")).toBe(true);
+    expect(
+      db
+        .prepare(
+          "SELECT lead_id, from_status, to_status, event_order, disqualification_reason_snapshot FROM lead_status_history ORDER BY lead_id",
+        )
+        .all(),
+    ).toEqual([
+      {
+        lead_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        from_status: null,
+        to_status: "Desqualificado",
+        event_order: 1,
+        disqualification_reason_snapshot: "Prazo",
+      },
+      {
+        lead_id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
+        from_status: null,
+        to_status: "Em contato",
+        event_order: 1,
+        disqualification_reason_snapshot: null,
+      },
+    ]);
+
     // FK composta continua impondo a associação contato/empresa.
     db.exec(
       "INSERT INTO contacts (id, company_id, full_name) VALUES ('cccccccc-cccc-4ccc-8ccc-ccccccccccc1', '11111111-1111-4111-8111-111111111111', 'Outro Contato')",
@@ -310,6 +349,7 @@ describe("migration 007 renomeia clients para companies (SQLite)", () => {
       "005",
       "006",
       "007",
+      "008",
     ]);
     db.close();
   });
@@ -330,7 +370,8 @@ describe("migration 007 renomeia clients para companies (SQLite)", () => {
     expect(tableExists(db, "companies")).toBe(true);
     expect(
       db.prepare("SELECT COUNT(*) AS total FROM schema_migrations").get(),
-    ).toEqual({ total: 7 });
+    ).toEqual({ total: 8 });
+    expect(tableExists(db, "lead_status_history")).toBe(true);
     expect(db.pragma("foreign_key_check")).toEqual([]);
     db.close();
   });

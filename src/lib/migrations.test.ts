@@ -532,6 +532,9 @@ describe("migration 007: adoção do schema companies", () => {
     db.exec(
       "CREATE TABLE schema_migrations (version TEXT PRIMARY KEY, name TEXT NOT NULL)",
     );
+    db.exec(
+      "CREATE TABLE leads (id TEXT PRIMARY KEY, status TEXT NOT NULL, disqualification_reason TEXT)",
+    );
     const insert = db.prepare(
       "INSERT INTO schema_migrations (version, name) VALUES (?, ?)",
     );
@@ -575,6 +578,218 @@ describe("migration 007: adoção do schema companies", () => {
       db.close();
     },
   );
+});
+
+describe("migration 008: histórico de status dos leads", () => {
+  const uuidV4Pattern =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  it("preserva leads e registra snapshot do motivo apenas para baseline desqualificado", () => {
+    const db = new Database(":memory:");
+    db.pragma("foreign_keys = ON");
+    db.exec(`
+      CREATE TABLE companies (id TEXT PRIMARY KEY);
+      CREATE TABLE leads (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        disqualification_reason TEXT,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO leads (id, status, disqualification_reason, created_at) VALUES
+        ('lead-new', 'Novo', NULL, '2020-01-02T03:04:05.000Z'),
+        ('lead-qualified', 'Qualificado', NULL, '2021-02-03T04:05:06.000Z'),
+        ('lead-disqualified', 'Desqualificado', 'Prazo', '2022-03-04T05:06:07.000Z');
+    `);
+    const migrationsDir = path.join(root, "lead-status-migrations");
+    writeMigration(
+      migrationsDir,
+      "008_lead_status_history.sql",
+      fs.readFileSync(
+        path.join(
+          process.cwd(),
+          "database/migrations/008_lead_status_history.sql",
+        ),
+        "utf8",
+      ),
+    );
+    const deployedAt = Date.now();
+    const summary = migrateDatabase(db, {
+      databasePath: ":memory:",
+      migrationsDir,
+      schemaFile: writeSchema(),
+    });
+    const finishedAt = Date.now();
+
+    expect(summary.applied).toEqual(["008"]);
+    expect(
+      db
+        .prepare(
+          "SELECT id, status, disqualification_reason, created_at FROM leads ORDER BY id",
+        )
+        .all(),
+    ).toEqual([
+      {
+        id: "lead-disqualified",
+        status: "Desqualificado",
+        disqualification_reason: "Prazo",
+        created_at: "2022-03-04T05:06:07.000Z",
+      },
+      {
+        id: "lead-new",
+        status: "Novo",
+        disqualification_reason: null,
+        created_at: "2020-01-02T03:04:05.000Z",
+      },
+      {
+        id: "lead-qualified",
+        status: "Qualificado",
+        disqualification_reason: null,
+        created_at: "2021-02-03T04:05:06.000Z",
+      },
+    ]);
+
+    const history = db
+      .prepare(
+        `SELECT id, lead_id, from_status, to_status, changed_at, event_order,
+                disqualification_reason_snapshot
+         FROM lead_status_history ORDER BY lead_id, event_order`,
+      )
+      .all() as Array<{
+      id: string;
+      lead_id: string;
+      from_status: string | null;
+      to_status: string;
+      changed_at: string;
+      event_order: number;
+      disqualification_reason_snapshot: string | null;
+    }>;
+    expect(history).toHaveLength(3);
+    expect(history).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          lead_id: "lead-disqualified",
+          from_status: null,
+          to_status: "Desqualificado",
+          event_order: 1,
+          disqualification_reason_snapshot: "Prazo",
+        }),
+        expect.objectContaining({
+          lead_id: "lead-new",
+          from_status: null,
+          to_status: "Novo",
+          event_order: 1,
+          disqualification_reason_snapshot: null,
+        }),
+        expect.objectContaining({
+          lead_id: "lead-qualified",
+          from_status: null,
+          to_status: "Qualificado",
+          event_order: 1,
+          disqualification_reason_snapshot: null,
+        }),
+      ]),
+    );
+
+    for (const row of history) {
+      expect(row.id).toMatch(uuidV4Pattern);
+      expect(row.changed_at).toMatch(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+      );
+      const timestamp = Date.parse(row.changed_at);
+      expect(timestamp).toBeGreaterThanOrEqual(deployedAt);
+      expect(timestamp).toBeLessThanOrEqual(finishedAt);
+    }
+
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO lead_status_history
+             (id, lead_id, from_status, to_status, changed_at, event_order,
+              disqualification_reason_snapshot)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "invalid-disqualification",
+          "lead-new",
+          "Novo",
+          "Desqualificado",
+          "2026-12-09T12:00:00.000Z",
+          2,
+          null,
+        ),
+    ).toThrow(/CHECK constraint failed/i);
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO lead_status_history
+             (id, lead_id, from_status, to_status, changed_at, event_order,
+              disqualification_reason_snapshot)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          "invalid-snapshot-pairing",
+          "lead-new",
+          "Novo",
+          "Em contato",
+          "2026-12-09T12:00:00.000Z",
+          2,
+          "Prazo",
+        ),
+    ).toThrow(/CHECK constraint failed/i);
+    db.close();
+  });
+
+  it("falha sem adotar uma tabela parcial preexistente", () => {
+    const db = new Database(":memory:");
+    db.exec(`
+      CREATE TABLE clients (id TEXT PRIMARY KEY);
+      CREATE TABLE contacts (id TEXT PRIMARY KEY);
+      CREATE TABLE opportunities (id TEXT PRIMARY KEY);
+      CREATE TABLE tasks (id TEXT PRIMARY KEY);
+      CREATE TABLE leads (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        disqualification_reason TEXT
+      );
+      CREATE TABLE schema_migrations (
+        version TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL DEFAULT '2026-12-09T12:00:00.000Z'
+      );
+      INSERT INTO schema_migrations (version, name) VALUES
+        ('001', 'contacts_soft_delete'),
+        ('002', 'app_settings'),
+        ('003', 'events'),
+        ('004', 'leads'),
+        ('005', 'contacts_address'),
+        ('006', 'clients_lead_fields'),
+        ('007', 'rename_clients_to_companies');
+      CREATE TABLE lead_status_history (id TEXT, lead_id TEXT);
+    `);
+
+    expect(() =>
+      migrateDatabase(db, {
+        databasePath: ":memory:",
+        migrationsDir: COMPANIES_MIGRATION_DIR,
+        schemaFile: writeSchema(),
+      }),
+    ).toThrow(/lead_status_history already exists/i);
+    expect(recordedVersions(db)).toEqual([
+      "001",
+      "002",
+      "003",
+      "004",
+      "005",
+      "006",
+      "007",
+    ]);
+    expect(
+      db
+        .prepare("SELECT name FROM pragma_table_info('lead_status_history')")
+        .all(),
+    ).toEqual([{ name: "id" }, { name: "lead_id" }]);
+    db.close();
+  });
 });
 
 describe("runMigrationsFile", () => {
@@ -636,11 +851,15 @@ describe("CLI de migrations", () => {
       { version: "005" },
       { version: "006" },
       { version: "007" },
+      { version: "008" },
     ]);
     expect(tableExists(db, "app_settings")).toBe(true);
     expect(tableExists(db, "events")).toBe(true);
     expect(tableExists(db, "leads")).toBe(true);
     expect(tableExists(db, "companies")).toBe(true);
+    expect(
+      db.prepare("SELECT COUNT(*) AS total FROM lead_status_history").get(),
+    ).toEqual({ total: 0 });
     db.close();
   });
 

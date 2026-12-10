@@ -112,6 +112,7 @@ describe("getDb com CRM_RESOURCES_DIR", () => {
       "industries",
       "job_titles",
       "lead_sources",
+      "lead_status_history",
       "leads",
       "opportunities",
       "schema_migrations",

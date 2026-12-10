@@ -51,26 +51,6 @@ apenas registra a versão, sem executar o DDL. Sem o marcador, a migration sempr
 executa quando não há registro. O `;` final do SELECT é opcional e removido pelo
 runner. Erros de SQL na verificação citam a versão e o arquivo da migration.
 
-## Marcador `-- @applied-if`
-
-Bancos antigos podem já conter a alteração sem ter o registro da migration
-(aplicada manualmente, por exemplo). A primeira linha da migration pode declarar
-um SELECT de verificação:
-
-```sql
--- @applied-if: SELECT 1 FROM pragma_table_info('contacts') WHERE name = 'is_active'
-```
-
-Se o SELECT retornar uma linha, considera-se que a migration já está refletida
-no banco e o runner apenas registra a versão, sem executar o DDL. Sem o
-marcador, a migration sempre executa quando não há registro. O `;` final do
-SELECT é opcional e removido pelo runner.
-
-Em um banco novo, o `init.sql` já aplica o schema completo. As migrations
-históricas não são executadas: todas são registradas como baseline, e o SELECT
-de cada `-- @applied-if` precisa retornar uma linha; caso contrário o runner
-falha indicando que `init.sql` está desatualizado em relação àquela migration.
-
 ## Registro, backup e proteção
 
 As versões aplicadas ficam na tabela `schema_migrations`
@@ -133,3 +113,49 @@ PostgreSQL, por exemplo contra `information_schema.tables`).
 
 A migration PostgreSQL correspondente à renomeação é
 `database/postgresql/migrations/001_rename_clients_to_companies.sql`.
+
+## Histórico de status dos leads
+
+A migration SQLite `008_lead_status_history.sql` e a migration PostgreSQL
+`database/postgresql/migrations/002_lead_status_history.sql` criam a tabela de
+histórico depois das migrations anteriores de cada banco:
+
+1. SQLite: `001`–`007`, depois `008_lead_status_history.sql`.
+2. PostgreSQL: `001_rename_clients_to_companies.sql`, depois
+   `002_lead_status_history.sql`.
+
+Não execute os arquivos SQL manualmente em bancos de usuário. A aplicação e os
+runners desktop aplicam as pendências automaticamente. Para execução manual,
+use os runners, que registram versões e controlam as transações:
+
+```sh
+# SQLite: opcionalmente indique o arquivo; sem argumento usa o caminho padrão.
+npm run db:migrate -- /caminho/para/crm.sqlite
+
+# PostgreSQL: forneça uma URL de conexão com um banco autorizado.
+CRM_POSTGRES_URL=postgres://usuario:senha@host:porta/banco \
+  npm run db:migrate:postgres
+```
+
+Ao aplicar a migration em um banco existente, ela cria uma linha baseline por
+lead: `from_status` fica nulo, `to_status` recebe o status corrente e
+`event_order` começa em 1. `changed_at` é o instante UTC da implantação, não a
+data original de criação do lead. A migration não reconstrói transições nem
+presume etapas anteriores; somente mudanças posteriores à implantação podem
+formar eventos históricos. Os dados e o status corrente dos leads não são
+alterados.
+
+No PostgreSQL, a migration `002` faz o baseline apenas quando `leads` já existe.
+Em bancos legados anteriores à tabela de Leads, ela não cria dependências nessa
+fase; o `init.sql`, aplicado depois pelo runner, cria `leads` e o histórico
+vazios, sem baseline porque não havia Leads a migrar.
+
+Em banco novo, o `init.sql` já contém a tabela. O runner registra a migration
+como baseline sem executar o SQL histórico; portanto, não há leads existentes a
+popular nesse momento. As migrations `008`/`002` não usam `-- @applied-if`:
+uma tabela preexistente sem a versão registrada não é adotada automaticamente,
+pois não é possível presumir que constraints, índices e linhas baseline estejam
+completos. Se houver uma tabela de histórico criada manualmente, faça backup e
+reconcilie o schema antes de executar o runner. SQLite cria backup
+automaticamente antes de migrations pendentes; no PostgreSQL, o operador deve
+garantir backup antes da execução.
