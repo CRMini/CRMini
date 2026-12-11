@@ -287,7 +287,8 @@ Regras:
 
 - PREFIRA reordenar e esconder informação secundária a permitir overflow horizontal. `company-contact` e colunas de metadado somem ou se reorganizam no mobile.
 - Formulários SEMPRE em uma coluna até `680px`; o botão de envio pode ocupar a largura total.
-- A grade de oportunidades é a única exceção de overflow, por ter 8 colunas: role horizontalmente até `1100px`, oculte o cabeçalho e exiba cada célula como card com `data-label` em `≤ 600px`.
+- A grade de oportunidades permite overflow, por ter 8 colunas: role horizontalmente até `1100px`, oculte o cabeçalho e exiba cada célula como card com `data-label` em `≤ 600px`.
+- O Kanban de Leads mantém os seis status lado a lado em todas as larguras, com colunas de largura legível e rolagem horizontal restrita ao quadro. O quadro DEVE receber foco por teclado e mostrar foco visível; a página não deve transbordar lateralmente.
 - NÃO use `position: fixed` para ações; o padrão é `sticky` no `.form-actions`.
 - Listas de contatos e de tarefas NÃO DEVEM depender de `overflow: hidden` para esconder colunas: em `≤ 900px` a linha de contato usa 4 colunas e as ações ocupam uma linha própria; em `≤ 600px` a linha vira bloco empilhado.
 - Filtros DEVEM reduzir para 2 colunas flexíveis em `≤ 900px` e para 1 coluna em `≤ 600px`; nenhum controle pode manter `minmax()` com mínimo fixo que estoure a viewport.

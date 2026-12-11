@@ -2,7 +2,10 @@
 
 > Revisão de 11/12/2026. Este documento descreve o domínio e a experiência desejada.
 > Para retomar a implementação, consulte o [plano de Leads, §5](./plano-funcionalidades-leads.md#5-acompanhamento-da-implementação):
-> histórico/API e tarefas gerais estão entregues; Grid/Kanban, régua, tarefas na ficha e modal ainda estão pendentes.
+> histórico/API e tarefas gerais estão entregues; Grid/Kanban e modal no Kanban
+> estão implementados, validados pelo usuário e commitados (referências no plano).
+> A Grid apenas exibe o status. Régua, tarefas na ficha e integração
+> do modal na ficha ainda estão pendentes.
 > Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
 > especificação anterior de 23/11/2026 foi preservado.
 > Escopo: modelo de domínio do Lead (entidades, value objects, campos, enumerações,
@@ -179,6 +182,23 @@ e `Cancelada`; uma `Agendada` com instante de agendamento já passado aparece co
 `Atrasada`, independentemente da duração. Proprietário do Lead e Responsável da
 tarefa foram adiados até haver identidade confiável.
 
+**Agenda da listagem (D12 do plano, aprovada).** A agenda usa somente tarefas
+`Agendada` vinculadas explicitamente ao contexto `lead`, incluindo atrasadas.
+A próxima atividade é a de menor instante `scheduled_at`; a reunião é a de menor
+instante entre os tipos `Reunião` e legado `compromisso`. Tarefas concluídas e
+canceladas não compõem a agenda. Os campos civis da Comunicação não são fallback
+e não criam tarefas implicitamente.
+
+Dentro de cada status, o Kanban ordena pelo menor instante entre reunião e
+atividade, crescente, com Leads sem data ao final. Empates usam nome fantasia
+(razão social quando ausente), ordem alfabética em português, e ID. Instantes são
+exibidos em São Paulo; datas civis continuam sem conversão de fuso.
+
+**Último contato.** Não há instante estruturado de contato realizado no modelo
+atual. A listagem mostra **Não registrado**; não infere a data de auditoria,
+texto livre nem do agendamento de uma tarefa concluída. Registrar esse fato exige
+uma evolução própria, fora desta entrega.
+
 ### 3.5 Estado, conversão e auditoria (colunas transversais da raiz)
 
 | Campo de negócio | Nome técnico | Tipo físico | Obrig. | Domínio/enumeração | Card. | Observação |
@@ -268,7 +288,10 @@ Estados: `Novo`, `Em contato`, `Qualificando`, `Qualificado`, `Reunião agendada
   idempotente. `Desqualificado` permanece um status de origem elegível para
   solicitar `Qualificado`; isso não autoriza por si só outras transições de
   saída de `Desqualificado`.
-- A mudança para `Qualificado` pode ser solicitada no dropdown da grid ou na
+- Por ajuste de UX solicitado pelo usuário, a Grid é somente consulta de status:
+  para alterá-lo a partir dessa vista, é necessário abrir o registro. O Kanban
+  mantém seu controle de status. A mudança para `Qualificado` pode ser solicitada
+  no dropdown do Kanban ou na
   régua horizontal segmentada no topo do formulário do Lead. A escolha abre um
   modal com o formulário de criação da oportunidade; não há ação de conversão
   no rodapé da ficha.
@@ -350,7 +373,7 @@ Regras no nível do domínio (não de UI), expressas de forma testável:
 
 ## 7. Conversão do Lead — contrato de fronteira
 
-A conversão é solicitada quando o usuário escolhe `Qualificado` no dropdown da grid
+A conversão é solicitada quando o usuário escolhe `Qualificado` no dropdown do Kanban
 ou na régua horizontal segmentada do topo do formulário. A escolha abre um modal
 com o formulário de criação da oportunidade; não há ação de conversão no rodapé
 da ficha. É **atômica** e **tudo ou nada** (D-02).
@@ -404,10 +427,16 @@ pendente.
 continua existindo como histórico da qualificação, referenciando a oportunidade. Se ficar
 readonly/arquivado na listagem é decisão de produto, não de domínio.
 
-**Implementação em 11/12/2026.** A API já aceita Leads ativos de qualquer status
-não qualificado, inclusive `Desqualificado`. A interface ainda mostra uma seção
-abaixo do formulário somente em `Em contato` e `Qualificando`. O modal acionado
-pela Grid ou pela régua é requisito da próxima integração, não uma tela já entregue.
+**Implementação em 11/12/2026.** A API aceita Leads ativos de qualquer status
+não qualificado, inclusive `Desqualificado`. O Kanban abre o modal ao
+selecionar `Qualificado`, sem persistência antecipada; cancelamento mantém o
+estado anterior e erros preservam os valores. O modal mantém os campos existentes
+(nome obrigatório, valor e horas opcionais) e o destino `/oportunidades` após
+sucesso, sem encerrar as decisões mais amplas D9/D11 do plano.
+A Grid exibe o status apenas como texto, sem dropdown nem modal; sua linha e
+os links da empresa abrem a ficha para edição.
+A ficha ainda mostra a seção legada abaixo do formulário somente em `Em contato`
+e `Qualificando`; integrá-la à régua e remover essa seção continuam pendentes.
 
 ---
 
