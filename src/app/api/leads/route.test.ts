@@ -17,7 +17,14 @@ describe("GET /api/leads", () => {
   });
 
   it("retorna a lista com status 200", async () => {
-    const rows = [{ id: "lead-1", company_name: "Empresa Alfa" }];
+    const rows = [
+      {
+        id: "lead-1",
+        company_name: "Empresa Alfa",
+        next_activity_at: "2026-12-11T12:00:00Z",
+        meeting_at: null,
+      },
+    ];
     listLeads.mockResolvedValue(rows);
 
     const response = await GET(new NextRequest("http://localhost/api/leads"));
@@ -77,7 +84,9 @@ describe("GET /api/leads", () => {
     );
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toEqual({ error: "Status inválido." });
+    await expect(response.json()).resolves.toEqual({
+      error: "Status inválido.",
+    });
     expect(listLeads).not.toHaveBeenCalled();
   });
 

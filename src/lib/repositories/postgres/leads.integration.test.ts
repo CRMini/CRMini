@@ -69,7 +69,7 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
     // `leads` (RESTRICT em opportunities) precisa sair antes de opportunities;
     // industries/segments ficam por último porque `leads` os referencia.
     await client.query(
-      "DELETE FROM leads; DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies; DELETE FROM industries; DELETE FROM segments;",
+      "DELETE FROM tasks; DELETE FROM leads; DELETE FROM events; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies; DELETE FROM industries; DELETE FROM segments;",
     );
     await client.query("INSERT INTO industries (id, name) VALUES ($1, $2)", [
       industryId,
@@ -139,6 +139,52 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
   }
 
   describe("listLeads", () => {
+    it("resume atividades reais por Lead, ignora tarefas encerradas e não usa Comunicação como fallback", async () => {
+      const first = await insertLead();
+      const other = await insertLead();
+      const empty = await insertLead();
+      const task = async (
+        leadId: unknown,
+        type: string,
+        status: string,
+        at: string,
+      ) => {
+        const id = randomUUID();
+        await client.query(
+          "INSERT INTO tasks (id, contact_type, subject, status, scheduled_at) VALUES ($1, $2, 'Atividade', $3, $4)",
+          [id, type, status, at],
+        );
+        await client.query(
+          "INSERT INTO task_entity_links (task_id, entity_type, entity_id) VALUES ($1, 'lead', $2)",
+          [id, leadId],
+        );
+      };
+      await task(first.id, "Reunião", "Concluída", "2020-01-01T12:00:00Z");
+      await task(first.id, "Reunião", "Cancelada", "2020-01-02T12:00:00Z");
+      await task(first.id, "Reunião", "Agendada", "2026-12-12T12:00:00Z");
+      await task(first.id, "compromisso", "Agendada", "2026-12-11T12:00:00Z");
+      await task(first.id, "Ligar", "Agendada", "2026-01-01T10:00:00-03:00");
+      await task(first.id, "WhatsApp", "Agendada", "2026-01-01T12:00:00Z");
+      await task(other.id, "Reunião", "Agendada", "2025-01-01T12:00:00Z");
+      await client.query(
+        "UPDATE leads SET next_interaction_date = '2020-01-01' WHERE id = $1",
+        [empty.id],
+      );
+      const rows = await repo.listLeads(null, null);
+      expect(rows.find((row) => row.id === first.id)).toMatchObject({
+        next_activity_at: "2026-01-01T12:00:00Z",
+        meeting_at: "2026-12-11T12:00:00Z",
+      });
+      expect(rows.find((row) => row.id === other.id)).toMatchObject({
+        next_activity_at: "2025-01-01T12:00:00Z",
+        meeting_at: "2025-01-01T12:00:00Z",
+      });
+      expect(rows.find((row) => row.id === empty.id)).toMatchObject({
+        next_activity_at: null,
+        meeting_at: null,
+      });
+    });
+
     it("retorna lista vazia quando não há leads", async () => {
       expect(await repo.listLeads(null, null)).toEqual([]);
     });
@@ -165,7 +211,10 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
 
     it("busca por razão social e nome do contato ignorando caixa e acento", async () => {
       await insertLead({ company_name: "São Paulo Consultoria Ltda." });
-      await insertLead({ contact_first_name: "José", contact_last_name: "Silva" });
+      await insertLead({
+        contact_first_name: "José",
+        contact_last_name: "Silva",
+      });
 
       expect(await repo.listLeads("sao paulo", null)).toHaveLength(1);
       expect(await repo.listLeads("JOSE", null)).toHaveLength(1);
@@ -177,9 +226,9 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
       await insertLead({ status: "Qualificando" });
 
       expect(await repo.listLeads(null, ["Em contato"])).toHaveLength(1);
-      expect(
-        await repo.listLeads(null, ["Novo", "Qualificando"]),
-      ).toHaveLength(2);
+      expect(await repo.listLeads(null, ["Novo", "Qualificando"])).toHaveLength(
+        2,
+      );
     });
 
     it("não lista leads desativados (is_active = 0)", async () => {
@@ -268,10 +317,7 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
     });
 
     it("cria uma opção e recusa duplicata", async () => {
-      const created = await repo.createLeadReference(
-        "industries",
-        "Saúde",
-      );
+      const created = await repo.createLeadReference("industries", "Saúde");
 
       expect(created).toMatchObject({ name: "Saúde" });
       expect(await repo.createLeadReference("industries", "Saúde")).toBeNull();
@@ -380,7 +426,9 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
 
       expect(updated?.status).toBe("Desqualificado");
       expect(updated?.disqualification_reason).toBe("Prazo");
-      await expect(repo.listLeadStatusHistory(created!.id)).resolves.toMatchObject([
+      await expect(
+        repo.listLeadStatusHistory(created!.id),
+      ).resolves.toMatchObject([
         { to_status: "Novo", disqualification_reason_snapshot: null },
         {
           from_status: "Novo",
@@ -533,7 +581,9 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
       expect(conversion).toBeTruthy();
       expect((await repo.getLead(id))?.status).toBe("Qualificado");
       const history = await repo.listLeadStatusHistory(id);
-      expect(history?.map((event) => [event.from_status, event.to_status])).toEqual([
+      expect(
+        history?.map((event) => [event.from_status, event.to_status]),
+      ).toEqual([
         [null, "Novo"],
         ["Novo", "Qualificado"],
       ]);

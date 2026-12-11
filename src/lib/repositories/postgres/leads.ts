@@ -12,15 +12,9 @@ import {
   toLeadUpdateRecord,
   type LeadWriteColumn,
 } from "@/lib/lead-validation";
-import {
-  canTransitionLeadStatus,
-  isLeadStatus,
-} from "@/lib/lead-status";
+import { canTransitionLeadStatus, isLeadStatus } from "@/lib/lead-status";
 import { LeadStatusTransitionConflictError } from "../errors";
-import type {
-  LeadStatusHistoryEntry,
-  LeadsRepository,
-} from "../contracts";
+import type { LeadStatusHistoryEntry, LeadsRepository } from "../contracts";
 import { getPostgresPool, withPostgresTransaction } from "./connection";
 import { convertLead } from "./lead-conversion";
 
@@ -39,7 +33,18 @@ export async function listLeads(
        l.status, ls.name AS lead_source,
        ind.name AS industry, seg.name AS segment,
        c.name AS city, co.name AS country,
-       l.updated_at
+        l.updated_at,
+        (SELECT t.scheduled_at FROM tasks t
+         JOIN task_entity_links link ON link.task_id = t.id
+         WHERE link.entity_type = 'lead' AND link.entity_id = l.id
+           AND t.status = 'Agendada'
+         ORDER BY t.scheduled_at::timestamptz, t.id LIMIT 1) AS next_activity_at,
+        (SELECT t.scheduled_at FROM tasks t
+         JOIN task_entity_links link ON link.task_id = t.id
+         WHERE link.entity_type = 'lead' AND link.entity_id = l.id
+           AND t.status = 'Agendada'
+           AND t.contact_type IN ('Reunião', 'compromisso')
+         ORDER BY t.scheduled_at::timestamptz, t.id LIMIT 1) AS meeting_at
      FROM leads l
      LEFT JOIN lead_sources ls ON ls.id = l.lead_source_id
      LEFT JOIN industries ind ON ind.id = l.industry_id
@@ -115,9 +120,7 @@ export async function createLead(
   });
 }
 
-export async function getLead(
-  id: string,
-): Promise<Record<string, any> | null> {
+export async function getLead(id: string): Promise<Record<string, any> | null> {
   const result = await getPostgresPool().query(
     "SELECT * FROM leads WHERE id = $1",
     [id],
@@ -136,9 +139,7 @@ export async function updateLead(
       "SELECT * FROM leads WHERE id = $1 FOR UPDATE",
       [id],
     );
-    const current = currentResult.rows[0] as
-      | Record<string, any>
-      | undefined;
+    const current = currentResult.rows[0] as Record<string, any> | undefined;
     if (!current) return null;
     if (columns.length === 0) return current;
 
@@ -174,9 +175,9 @@ export async function updateLead(
     if (changedStatus) {
       const reasonSnapshot =
         nextStatus === "Desqualificado"
-          ? (record.disqualification_reason as string | null | undefined) ?? null
-          : nextStatus === "Qualificado" &&
-              current.status === "Desqualificado"
+          ? ((record.disqualification_reason as string | null | undefined) ??
+            null)
+          : nextStatus === "Qualificado" && current.status === "Desqualificado"
             ? current.disqualification_reason
             : null;
       await client.query(

@@ -12,15 +12,9 @@ import {
   toLeadRecord,
   toLeadUpdateRecord,
 } from "@/lib/lead-validation";
-import {
-  canTransitionLeadStatus,
-  isLeadStatus,
-} from "@/lib/lead-status";
+import { canTransitionLeadStatus, isLeadStatus } from "@/lib/lead-status";
 import { LeadStatusTransitionConflictError } from "../errors";
-import type {
-  LeadStatusHistoryEntry,
-  LeadsRepository,
-} from "../contracts";
+import type { LeadStatusHistoryEntry, LeadsRepository } from "../contracts";
 import { convertLead } from "./lead-conversion";
 
 /**
@@ -49,7 +43,18 @@ export async function listLeads(
          l.status, ls.name AS lead_source,
          ind.name AS industry, seg.name AS segment,
          c.name AS city, co.name AS country,
-         l.updated_at
+          l.updated_at,
+          (SELECT t.scheduled_at FROM tasks t
+           JOIN task_entity_links link ON link.task_id = t.id
+           WHERE link.entity_type = 'lead' AND link.entity_id = l.id
+             AND t.status = 'Agendada'
+           ORDER BY julianday(t.scheduled_at), t.id LIMIT 1) AS next_activity_at,
+          (SELECT t.scheduled_at FROM tasks t
+           JOIN task_entity_links link ON link.task_id = t.id
+           WHERE link.entity_type = 'lead' AND link.entity_id = l.id
+             AND t.status = 'Agendada'
+             AND t.contact_type IN ('Reunião', 'compromisso')
+           ORDER BY julianday(t.scheduled_at), t.id LIMIT 1) AS meeting_at
        FROM leads l
        LEFT JOIN lead_sources ls ON ls.id = l.lead_source_id
        LEFT JOIN industries ind ON ind.id = l.industry_id
@@ -128,9 +133,7 @@ export async function createLead(
     .immediate();
 }
 
-export async function getLead(
-  id: string,
-): Promise<Record<string, any> | null> {
+export async function getLead(id: string): Promise<Record<string, any> | null> {
   const row = getDb().prepare("SELECT * FROM leads WHERE id = ?").get(id);
   return (row as Record<string, any> | undefined) ?? null;
 }
@@ -149,14 +152,12 @@ export async function updateLead(
           "SELECT status, disqualification_reason FROM leads WHERE id = ?",
         )
         .get(id) as
-        | { status: string; disqualification_reason: string | null }
-        | undefined;
+        { status: string; disqualification_reason: string | null } | undefined;
       if (!current) return null;
       if (columns.length === 0) {
         return (
           (db.prepare("SELECT * FROM leads WHERE id = ?").get(id) as
-            | Record<string, any>
-            | undefined) ?? null
+            Record<string, any> | undefined) ?? null
         );
       }
 
@@ -187,7 +188,8 @@ export async function updateLead(
       if (changedStatus) {
         const reasonSnapshot =
           nextStatus === "Desqualificado"
-            ? (record.disqualification_reason as string | null | undefined) ?? null
+            ? ((record.disqualification_reason as string | null | undefined) ??
+              null)
             : nextStatus === "Qualificado" &&
                 current.status === "Desqualificado"
               ? current.disqualification_reason
@@ -215,8 +217,7 @@ export async function updateLead(
 
       return (
         (db.prepare("SELECT * FROM leads WHERE id = ?").get(id) as
-          | Record<string, any>
-          | undefined) ?? null
+          Record<string, any> | undefined) ?? null
       );
     })
     .immediate();

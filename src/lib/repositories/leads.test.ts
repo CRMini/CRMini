@@ -23,7 +23,7 @@ const segmentId = "segment-enterprise";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM leads; DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+    "DELETE FROM tasks; DELETE FROM leads; DELETE FROM events; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -117,6 +117,61 @@ beforeEach(() => {
 });
 
 describe("listLeads", () => {
+  it("resume somente tarefas Agendada do contexto lead, incluindo atrasadas e compromisso legado", async () => {
+    const first = insertLead();
+    const other = insertLead();
+    const empty = insertLead();
+    const companyId = randomUUID();
+    getDb()
+      .prepare("INSERT INTO companies (id, company_name) VALUES (?, ?)")
+      .run(companyId, "Empresa Teste");
+    const task = (
+      entityId: unknown,
+      type: string,
+      status: string,
+      at: string,
+      context = "lead",
+    ) => {
+      const id = randomUUID();
+      getDb()
+        .prepare(
+          "INSERT INTO tasks (id, contact_type, subject, status, scheduled_at) VALUES (?, ?, 'Atividade', ?, ?)",
+        )
+        .run(id, type, status, at);
+      getDb()
+        .prepare(
+          "INSERT INTO task_entity_links (task_id, entity_type, entity_id) VALUES (?, ?, ?)",
+        )
+        .run(id, context, entityId);
+    };
+    task(first.id, "Reunião", "Concluída", "2020-01-01T12:00:00Z");
+    task(first.id, "Reunião", "Cancelada", "2020-01-02T12:00:00Z");
+    task(first.id, "Reunião", "Agendada", "2026-12-12T12:00:00Z");
+    task(first.id, "compromisso", "Agendada", "2026-12-11T12:00:00Z");
+    task(first.id, "Ligar", "Agendada", "2026-01-01T10:00:00-03:00");
+    task(first.id, "WhatsApp", "Agendada", "2026-01-01T12:00:00Z");
+    task(other.id, "Reunião", "Agendada", "2025-01-01T12:00:00Z");
+    task(companyId, "Reunião", "Agendada", "2020-01-01T12:00:00Z", "company");
+    getDb()
+      .prepare(
+        "UPDATE leads SET next_interaction_date = '2020-01-01', next_interaction_time = '08:00' WHERE id = ?",
+      )
+      .run(empty.id);
+    const rows = await listLeads(null, null);
+    expect(rows.find((row) => row.id === first.id)).toMatchObject({
+      next_activity_at: "2026-01-01T12:00:00Z",
+      meeting_at: "2026-12-11T12:00:00Z",
+    });
+    expect(rows.find((row) => row.id === other.id)).toMatchObject({
+      next_activity_at: "2025-01-01T12:00:00Z",
+      meeting_at: "2025-01-01T12:00:00Z",
+    });
+    expect(rows.find((row) => row.id === empty.id)).toMatchObject({
+      next_activity_at: null,
+      meeting_at: null,
+    });
+  });
+
   it("retorna lista vazia quando não há leads", async () => {
     expect(await listLeads(null, null)).toEqual([]);
   });
@@ -173,9 +228,7 @@ describe("listLeads", () => {
     insertLead({ status: "Qualificando" });
 
     expect(await listLeads(null, ["Em contato"])).toHaveLength(1);
-    expect(
-      await listLeads(null, ["Novo", "Qualificando"]),
-    ).toHaveLength(2);
+    expect(await listLeads(null, ["Novo", "Qualificando"])).toHaveLength(2);
     expect(await listLeads(null, [])).toHaveLength(3);
   });
 
@@ -329,9 +382,7 @@ describe("createLeadReference", () => {
         .get(created?.id),
     ).toEqual({ name: "Saúde" });
 
-    getDb()
-      .prepare("DELETE FROM industries WHERE id = ?")
-      .run(created?.id);
+    getDb().prepare("DELETE FROM industries WHERE id = ?").run(created?.id);
   });
 
   it("grava o nome sem espaços nas pontas", async () => {
@@ -339,15 +390,11 @@ describe("createLeadReference", () => {
 
     expect(created?.name).toBe("Varejo");
 
-    getDb()
-      .prepare("DELETE FROM segments WHERE id = ?")
-      .run(created?.id);
+    getDb().prepare("DELETE FROM segments WHERE id = ?").run(created?.id);
   });
 
   it("devolve null quando a opção já existe", async () => {
-    expect(
-      await createLeadReference("cities", "São Paulo"),
-    ).toBeNull();
+    expect(await createLeadReference("cities", "São Paulo")).toBeNull();
   });
 });
 
@@ -377,9 +424,7 @@ describe("createLead", () => {
     expect(created?.id).toBeTruthy();
     expect(
       getDb()
-        .prepare(
-          "SELECT company_name, status, tax_id FROM leads WHERE id = ?",
-        )
+        .prepare("SELECT company_name, status, tax_id FROM leads WHERE id = ?")
         .get(created?.id),
     ).toEqual({
       company_name: "Empresa Alfa Ltda.",

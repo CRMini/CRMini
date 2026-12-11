@@ -193,6 +193,7 @@ export type LeadStatusHistoryEntry = {
 };
 
 export interface LeadsRepository {
+  /** Resumo com next_activity_at/meeting_at (instantes de tarefas Agendada ou null). */
   listLeads(
     search: string | null,
     statuses: string[] | null,

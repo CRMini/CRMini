@@ -440,10 +440,10 @@ export const openApiDocument = {
         responses: {
           "200": {
             description:
-              "Leads encontrados, do mais recente para o mais antigo.",
+              "Leads encontrados por última atualização decrescente, com agenda real das tarefas vinculadas. A ordenação cronológica do Kanban é aplicada pela interface.",
             content: {
               "application/json": {
-                schema: { type: "array", items: ref("Lead") },
+                schema: { type: "array", items: ref("LeadListItem") },
               },
             },
           },
@@ -1310,6 +1310,34 @@ export const openApiDocument = {
         type: "object",
         required: ["id"],
         properties: { id: { type: "string", format: "uuid" } },
+      },
+      LeadListItem: {
+        type: "object",
+        description:
+          "Resumo do Lead para Grid/Kanban. Não infere último contato a partir de agendamentos ou auditoria.",
+        properties: {
+          id: { type: "string", format: "uuid" },
+          company_name: { type: "string" },
+          trade_name: { type: "string" },
+          tax_id: { type: "string" },
+          contact_first_name: nullableString(),
+          contact_last_name: nullableString(),
+          contact_phone: nullableString(),
+          contact_email: nullableString(),
+          status: { type: "string", enum: LEAD_STATUSES },
+          lead_source: nullableString(),
+          industry: nullableString(),
+          segment: nullableString(),
+          city: nullableString(),
+          country: nullableString(),
+          updated_at: { type: "string", format: "date-time" },
+          next_activity_at: nullableString(
+            "Menor instante scheduled_at entre tarefas Agendada do contexto lead, incluindo atrasadas; null se ausente. Comunicação não é fallback.",
+          ),
+          meeting_at: nullableString(
+            "Menor instante scheduled_at entre tarefas Agendada Reunião ou compromisso do contexto lead; null se ausente.",
+          ),
+        },
       },
       Lead: {
         type: "object",
