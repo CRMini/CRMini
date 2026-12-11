@@ -1,13 +1,9 @@
 # Plano — funcionalidades de Leads
 
-> Status: **planejamento para revisão do usuário**. Este documento descreve o estado
-> desejado e o comportamento verificado no código em 09/12/2026. Nenhum código,
-> schema ou migration foi alterado como parte desta etapa.
->
-> A atualização do usuário de 09/12/2026 é a fonte de verdade para esta feature.
-> `docs/especificacao-dominio-lead.md` foi alinhada a ela; decisões históricas
-> conflitantes foram substituídas. Este plano descreve a experiência desejada e
-> diferencia-a do código atual.
+> **Ponto de retomada — 11/12/2026.** F1, F2a e F2b foram validadas e commitadas.
+> A próxima entrega é **Grid/Kanban de Leads com datas reais** (§3.2); a fonte das datas,
+> o desempate e o tratamento de cards sem data estão em D12. O quadro da §5 registra
+> o que foi entregue. A §3 e os critérios da §4 descrevem o escopo desejado, inclusive o que falta.
 
 ## 1. Objetivo
 
@@ -27,11 +23,11 @@ pipeline de oportunidades.
 |---|---|
 | Cadastro | `src/components/lead-form.tsx` tem dados da empresa, contato opcional, qualificação comercial e Comunicação. Não há campo Proprietário. Existem listas de referência editáveis para setor, segmento, cidade, país, cargo e origem. |
 | Listagem | `src/components/leads-view.tsx` apresenta linhas em lista, busca e filtros de status. Não há Kanban nem edição de status pela listagem; há ação para abrir a edição. |
-| Status | Os status incluem `Novo`, `Em contato`, `Qualificando`, `Qualificado`, `Reunião agendada` e `Desqualificado`. No formulário, o seletor oferece as transições permitidas pelo domínio atual. `Qualificado` e `Desqualificado` não são destinos manuais segundo `src/lib/lead-status.ts`. |
-| Histórico e duração | A tabela `leads` guarda o status atual e timestamps gerais (`created_at`, `updated_at`); não foi localizado histórico de transições nem duração por fase. |
-| Tarefas | `tasks` exige empresa e contato já persistidos e seus vínculos correspondentes. A tela de tarefas não oferece associação direta a um Lead. |
+| Status | O seletor segue `src/lib/lead-status.ts`. Desqualificar exige motivo; `Qualificado` só é gravado pela conversão. |
+| Histórico e duração | `lead_status_history` registra as mudanças. `GET /api/leads/{id}/history` expõe o histórico; a régua e os dias por fase ainda não aparecem na ficha. |
+| Tarefas | A tela geral permite criar, editar, concluir e cancelar tarefas de empresa, contato, oportunidade ou Lead. A integração na ficha do Lead ainda não existe. |
 | Comunicação | O formulário grava texto de histórico, tipo de interação e data/hora da próxima interação. Isso não envia e-mail/WhatsApp e não cria automaticamente uma tarefa. |
-| Conversão | `POST /api/leads/{id}/convert` cria empresa, contato e oportunidade em transação. O repositório mantém as associações via `company_id`/`contact_id`, e o Lead passa a `Qualificado` apenas se a conversão terminar com sucesso. Hoje só aceita Leads em `Em contato` ou `Qualificando`. |
+| Conversão | `POST /api/leads/{id}/convert` aceita Lead ativo não qualificado, inclusive `Desqualificado`, respeitadas as pré-condições de contato. Cria empresa, contato e oportunidade, promove o Lead e registra o histórico na mesma transação, preservando o motivo anterior quando aplicável. |
 | Interface de conversão | Na edição há uma seção de conversão depois do formulário principal, com nome da oportunidade, valor e horas; não é modal e não se abre ao escolher `Qualificado`. A ação redireciona à listagem de oportunidades após sucesso. |
 | Usuário atual | Não foi encontrado mecanismo de autenticação ou identidade atual confiável que permita atribuir Proprietário automaticamente. |
 
@@ -56,10 +52,8 @@ campos funcionais já descritos em `docs/especificacao-dominio-lead.md`:
 - **Qualificação comercial:** solução desejada, dor identificada, prioridade,
   previsão de prazo, budget e itens BANT.
 - **Comunicação:** histórico, tipo/canal da interação e próxima data/hora.
-- **Proprietário:** adicionar um campo para identificar a pessoa responsável
-  pelo Lead. Na ausência de autenticação, a alternativa implementável é nome
-  livre informado no cadastro/edição. Não preencher como “usuário atual” nem
-  inferir identidade do sistema.
+- **Proprietário (adiado):** identificar a pessoa responsável pelo Lead quando
+  houver um modelo de identidade; não inferir um “usuário atual”.
 
 Obrigatoriedades, opções e validações de domínio devem ser revisadas contra a
 especificação separada e confirmadas antes da implementação. O campo
@@ -115,9 +109,8 @@ acima; a interface deve seguir esses valores.
   visual. Ainda é necessário definir como contar dias, o tratamento de
   transições repetidas, fases sem histórico prévio e se a duração é calendário
   ou dias úteis.
-- Registrar as mudanças de status com informação suficiente para reconstruir
-  histórico e calcular duração por fase; a estrutura de persistência, retenção,
-  ordenação e eventual autoria dependem de decisões em aberto.
+- Usar o histórico ordenado já persistido pela F1 como base para a duração por
+  fase; os eventos não identificam um autor autenticado.
 - Mostrar o histórico e os tempos na interface sem depender somente de cor.
 - Manter a associação temporal correta: em conversões de fuso, datas civis não
   devem ser tratadas como instantes.
@@ -156,18 +149,12 @@ sobre a regra funcional.
   Também incluir essas tarefas na listagem geral de tarefas. A referência exata
   usada para definir “mais recentes” (criação ou data da interação) precisa ser
   confirmada (D13).
-- Exibir os estados de tarefa `Agendada`, `Atrasada` e `Concluída`, com ações
-  para concluir, editar ou cancelar uma tarefa existente. Não confundir
-  `Atrasada` com um estado salvo manualmente até que a regra temporal seja
-  definida; a classificação e a data/fuso usados para determinar atraso ficam
-  pendentes (D14).
+- Exibir os mesmos estados da tela geral: `Agendada`, `Atrasada`, `Concluída` e
+  `Cancelada`. A regra de atraso e a unidade da duração estão definidas (D14 e D16).
 - Preservar a distinção entre atividade futura (tarefa) e registro de contato
   passado (histórico/comunicação), evitando duplicar a agenda e o histórico.
-- Definir como tarefas do Lead, criado antes da conversão, se relacionam ao
-  modelo atual: hoje `tasks` exige empresa e contato persistidos e seus vínculos
-  correspondentes. A UX requerida pressupõe a empresa do Lead, mas não resolve
-  se a tarefa terá vínculo direto ao Lead, se usará outro vínculo, nem como
-  será tratada na conversão.
+- Usar o contexto `lead` já disponível antes da conversão, sem criar conta ou
+  contato. O tratamento dessas tarefas após converter é uma questão separada (D6).
 - Nesta etapa, “Comunicação” refere-se aos campos e registros internos do CRM.
   Envio real de e-mail/WhatsApp, sincronização externa e notificações não estão
   especificados nem são comportamento existente.
@@ -201,8 +188,8 @@ Comportamento requerido:
 
 O repositório atual já converte em transação, cria empresa antes do contato e
 oportunidade, e usa as FKs para assegurar a associação empresa/contato. A
-interface e a condição atual de status precisam mudar para atender o fluxo
-acima. Dados de tarefa e o que da Comunicação é transferido para a oportunidade
+interface ainda precisa adotar o modal; a API já aceita as origens previstas.
+Dados de tarefa e o que da Comunicação é transferido para a oportunidade
 precisam de decisão própria; não presumir envio ou cópia adicional.
 
 ## 4. Critérios de aceitação
@@ -258,19 +245,26 @@ precisam de decisão própria; não presumir envio ou cópia adicional.
     ordenações e casos-limite de data/estado; também conversão, erros e
     cancelamento, conforme `AGENTS.md`.
 
-## 5. Fases sugeridas
+## 5. Acompanhamento da implementação
 
-As fases são uma proposta de sequenciamento, não decisão de escopo fechado.
-
-| Fase | Entrega | Dependências principais |
+| Etapa | Situação | Entrega ou pendência |
 |---|---|---|
-| **F0 — Decisões e contrato** | Partir da especificação de domínio já alinhada à atualização completa do usuário, sem reabrir regras confirmadas; fechar decisões restantes de Grid/Kanban, identidade, tarefas, datas/ordenação, régua, histórico e modal. | Revisão do usuário e decisões pendentes em §8. |
-| **F1 — Persistência e API** | Preparar esquema/migration para Proprietário conforme decisão, histórico de status/duração e vínculo de tarefas ao Lead se aprovado; validar regras no servidor e manter os repositórios SQLite/PostgreSQL coerentes. | F0; análise de dados existentes, migrations e consumidores. |
-| **F2 — Cadastro e listagem** | Campo Proprietário; Grid com campos/ações acordados, Kanban com colunas/cards/ordenação; dropdown de status, motivo obrigatório ao desqualificar e tratamento da seleção de Qualificado. Incluir testes de renderização, acessibilidade e transições. | F0; contrato de status, decisão de visualização, ordenação e modelo de autoria. |
-| **F3 — Régua e histórico** | Régua no topo da ficha, histórico consultável e cálculo/visualização de duração por fase. | F1; decisão sobre fases representadas e regra de contagem. |
-| **F4 — Tarefas e Comunicação** | Implementar criação explícita, campos, estados e ações da tarefa; exibir tarefas abaixo do Histórico de Contato e na listagem geral; preservar a distinção entre cancelar criação e cancelar tarefa existente. Testar validação, persistência, ordenação, estados e ações. | F0/F1; definição da associação Lead–tarefa, identidade do responsável e regras de data/atraso. |
-| **F5 — Conversão em modal** | Formulário de oportunidade no modal, estados de cancelamento/erro/sucesso, rollback e associação correta empresa/contato. | F0; operação atômica e contrato atualizado da conversão. |
-| **F6 — Validação integrada** | Testes de repositórios, rotas e UI para Grid/Kanban, status/motivos, criação e ciclo de vida de tarefas, conversão e regressões; revisão visual e documentação. | F1–F5 implementadas; todos os critérios de aceitação cobertos. |
+| F1 — Histórico de status | Concluída | Schema e migrations SQLite 008 / PostgreSQL 002 (`05267a3`); registro transacional, consulta do histórico e conversão a partir de qualquer status não qualificado (`492dddc`). |
+| F2a — Contexto das tarefas | Concluída | Vínculos nos dois bancos (`25775db`); API e repositórios (`43bad3c`). Cada tarefa criada pela API recebe um contexto na mesma transação. A obrigatoriedade não depende de FK circular. |
+| F2b — Ciclo de vida e tela geral de tarefas | Concluída | Migrations SQLite 010 / PostgreSQL 004 (`343da9c`), validação, API e OpenAPI (`f18340f`), listagem e edição em `/tarefas` (`56856d6`). |
+| Grid/Kanban | Próxima | Integrar atividades reais aos cards e implementar os controles de status (§3.2; D4 e D12). |
+| Ficha do Lead | Pendente | Régua, histórico visível e dias por fase; criação e lista de tarefas na Comunicação, abaixo do Histórico de Contato. |
+| Modal de conversão | Pendente | Ligar Grid e régua à API existente, com cancelamento e erros sem perda dos valores. |
+| Proprietário do Lead e Responsável da tarefa | Adiados | Sem atribuição provisória enquanto não houver identidade confiável. |
+| Validação integrada | Pendente | Validar os fluxos entre as telas após a integração. |
+
+**Última validação da F2b:** 1.978 testes passaram e 103 foram pulados; a integração
+com PostgreSQL real não foi executada. Cobertura: 87,72% de instruções, 84,35% de
+ramificações, 83,49% de funções e 89,43% de linhas. Lint, build e `git diff --check` passaram.
+
+Ao entregar cada etapa, atualizar este quadro com o escopo validado, commits,
+pendências e próximo ponto de retomada. Alterações nas regras também devem constar
+na [especificação de domínio](./especificacao-dominio-lead.md).
 
 ## 6. Dependências
 
@@ -281,39 +275,25 @@ As fases são uma proposta de sequenciamento, não decisão de escopo fechado.
   SQLite e PostgreSQL; o Electron força SQLite.
 - Compatibilidade com as restrições de `opportunities`, `tasks` e suas FKs
   compostas de empresa/contato.
-- O formulário de tarefa exige definir como o nome da empresa do Lead será
-  apresentado sem criar uma empresa antes da conversão, e como essa tarefa será
-  vinculada sem violar as FKs atuais.
+- O formulário na ficha deve reutilizar o contexto `lead` da API de tarefas.
 - Especificação de UX e acessibilidade conforme `docs/padrao-visual.md`.
 - Testes automatizados obrigatórios; não reduzir os pisos de cobertura.
-- Para Proprietário automático, uma futura identidade autenticada confiável.
-  Enquanto ela não existir, só é viável um campo de nome livre ou deixar a
-  atribuição sem default, conforme decisão do usuário.
-- O responsável da tarefa pode ser pré-preenchido automaticamente apenas quando
-  houver identidade atual confiável; enquanto ela não existir, o comportamento
-  provisório precisa ser decidido sem inventar identidade.
+- A inclusão de Proprietário e Responsável depende de identidade confiável (D5 e D15).
 
 ## 7. Riscos e pontos de atenção
 
-- **Divergência com o código atual:** a regra confirmada permite solicitar
-  `Qualificado` a partir de qualquer status anterior, inclusive
-  `Desqualificado`; o código ainda limita a conversão a `Em contato` e
-  `Qualificando`. A especificação de domínio foi atualizada como fonte de
-  verdade para esta feature.
+- **Conversão na interface:** a API já permite converter a partir de `Desqualificado`;
+  `lead-form.tsx` ainda só exibe a seção para `Em contato` e `Qualificando`.
 - **Régua possivelmente do pipeline errado:** a referência horizontal segmentada
   parece apresentar fases do pipeline de oportunidades, enquanto a tela é de
   Leads. Reutilizar os status de oportunidade sem confirmação misturaria dois
   ciclos de vida.
-- **Histórico sem dados retroativos:** a tabela atual só mantém o status atual;
-  não há base para reconstruir quando cada Lead entrou em fases anteriores.
-  Definir como representar Leads já existentes (por exemplo, histórico
-  disponível apenas a partir da implantação) sem inventar datas.
+- **Histórico sem dados retroativos:** a migration cria um registro inicial para
+  os Leads existentes. Não inferir dele transições anteriores que nunca foram registradas.
 - **Autoria:** um campo de texto de Proprietário não prova quem alterou status;
   sem autenticação, não atribuir eventos de auditoria a uma pessoa atual.
-- **Tarefas:** a estrutura atual exige empresa e contato persistidos, mas o Lead
-  pode existir antes deles. A UX requerida inclui criar tarefas no formulário do
-  Lead; ligá-las diretamente a Leads ou adaptá-las de outra forma muda domínio,
-  APIs, consultas e telas existentes.
+- **Tarefas:** ao integrar a ficha e a conversão, preservar os vínculos já criados
+  com o contexto `lead`.
 - **Ordenação e datas:** Kanban combina reunião e atividade e tarefas podem ter
   data civil/hora. Definir prioridade entre datas, comportamento sem data e
   regra de fuso/atraso; não apresentar datas civis como instantes.
@@ -327,7 +307,7 @@ As fases são uma proposta de sequenciamento, não decisão de escopo fechado.
   gerar overflow em telas estreitas; respeitar breakpoints e alvos de toque do
   padrão visual.
 
-## 8. Decisões em aberto para revisão
+## 8. Decisões e questões em aberto
 
 | # | Pergunta | Alternativas / efeito |
 |---|---|---|
@@ -335,8 +315,8 @@ As fases são uma proposta de sequenciamento, não decisão de escopo fechado.
 | **D2** | A régua mostra status do Lead ou etapas do pipeline de oportunidade? | Referência recebida parece de oportunidade. Confirmar fases e ordem; o controle de status no topo da ficha é requisito. |
 | **D3** | Como contar e exibir duração? | Dias corridos ou úteis; dia de entrada/saída; status reentrado; fuso/virada de dia; históricos antigos sem timestamps de transição. |
 | **D4** | Como apresentar Grid e Kanban? | Ambos são requisitos. Definir vista inicial, alternância, persistência da preferência e adaptação responsiva; os campos da Grid e do card e colunas do Kanban já estão especificados em §3.2. |
-| **D5** | Como preencher Proprietário sem usuário autenticado? | Nome livre editável; campo opcional sem default; ou adiar atribuição automática para quando existir autenticação. Definir se haverá catálogo e como lidar com alteração de nome. |
-| **D6** | Qual será o modelo de vínculo da tarefa ao Lead antes da conversão? | A criação de tarefas na ficha é requisito. Definir vínculo direto a Lead ou outra representação, incluindo a associação com empresa/contato após conversão; o modelo atual exige ambos persistidos. |
+| **D5** | Proprietário | Campo adiado; não implementar nome livre como substituto de identidade. |
+| **D6** | Vínculo da tarefa ao Lead | Implementado via `context: { type: "lead", id }`. Falta definir o tratamento do vínculo após a conversão. |
 | **D7** | Qual comportamento da próxima interação da Comunicação em relação à tarefa? | Criar tarefa é uma ação explícita pelo botão **Criar Tarefa**; não criar/atualizar tarefa implicitamente ao preencher a próxima interação. Se for necessária sincronização ou associação entre os campos, definir regra para evitar duplicidades. |
 | **D8** | O que significa “Comunicação” além do histórico interno? | Confirmar se envolve apenas registro de canal/histórico ou envio/integradores; integração externa não existe no comportamento inspecionado. |
 | **D9** | Que campos do formulário de oportunidade serão obrigatórios no modal? | Atual seção atual tem nome, valor e horas; o formulário existente de oportunidade tem campos adicionais. Definir reaproveitamento e validação. |
@@ -344,9 +324,9 @@ As fases são uma proposta de sequenciamento, não decisão de escopo fechado.
 | **D11** | Que destino após conversão? | Permanecer na ficha, abrir oportunidade recém-criada ou ir para a listagem; o fluxo atual navega para `/oportunidades`. |
 | **D12** | Qual data rege a ordenação dos cards Kanban? | A ordem cronológica mais antiga → mais distante e os campos de data da reunião/último contato são requisitos. Decidir qual data usar quando ambas existirem, como desempatar e onde colocar cards sem data; confirmar também a fonte dos campos de data exibidos. |
 | **D13** | Como definir “mais recentes primeiro” na lista de tarefas da ficha? | Manter a ordem mais recente → mais antiga; decidir se “recente” significa criação da tarefa ou data/hora da interação. |
-| **D14** | Como determinar o estado `Atrasada`? | Definir se decorre de data/hora vencida, fuso aplicável e efeito de conclusão/cancelamento. `Agendada`, `Atrasada` e `Concluída`, bem como as ações de concluir, editar e cancelar, são requisitos. |
-| **D15** | Como preencher o responsável da tarefa antes de existir identidade confiável? | O campo deve ser editável e pré-preenchido automaticamente quando houver identidade atual; até então definir comportamento provisório sem inventar usuário. |
-| **D16** | Qual unidade e formato usar para duração da tarefa? | Campo de duração é requisito; definir unidade, limites e eventual relação com hora de término. |
+| **D14** | Atraso | Implementado: somente `Agendada` com `scheduled_at` anterior ao instante atual aparece como `Atrasada`. Comparação por instante UTC; exibição em São Paulo. |
+| **D15** | Responsável da tarefa | Campo adiado enquanto não houver identidade confiável. |
+| **D16** | Duração | Implementada como `duration_minutes`: estimativa opcional em minutos inteiros positivos, sem efeito no atraso. |
 
 ## 9. Referências consultadas
 

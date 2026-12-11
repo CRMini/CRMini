@@ -1,8 +1,8 @@
 # Especificação de domínio — Lead e agregados
 
-> Status: atualizado em 09/12/2026. A atualização mais recente do usuário é a fonte de
-> verdade desta feature e substitui decisões históricas conflitantes. Esta atualização
-> é documental; nenhum código, schema ou migration foi alterado.
+> Revisão de 11/12/2026. Este documento descreve o domínio e a experiência desejada.
+> Para retomar a implementação, consulte o [plano de Leads, §5](./plano-funcionalidades-leads.md#5-acompanhamento-da-implementação):
+> histórico/API e tarefas gerais estão entregues; Grid/Kanban, régua, tarefas na ficha e modal ainda estão pendentes.
 > Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
 > especificação anterior de 23/11/2026 foi preservado.
 > Escopo: modelo de domínio do Lead (entidades, value objects, campos, enumerações,
@@ -55,14 +55,13 @@ Lead (raiz)
 ├── Qualificação comercial     (value object — BANT, prioridade, prazo, budget; exclusivo do Lead)
 ├── Comunicação                (value object — histórico, tipo, próxima interação; parcialmente levado à oportunidade)
 ├── Estado do lead             (enum de status + motivo de desqualificação + vínculo de conversão)
-└── Histórico de status        (requisito de transições/duração; persistência e cardinalidade a definir)
+└── Histórico de status        (registros ordenados em lead_status_history, associados por lead_id)
 ```
 
 - **Entidades internas do Lead:** Empresa, contato, qualificação e comunicação são
   **value objects** que só ganham identidade (tornam-se linhas em `clients`, `contacts`,
-  `opportunities`) **no momento da conversão**. O histórico de status é um requisito
-  adicional para registrar transições e calcular duração; se terá identidade/tabela
-  própria e como se relaciona ao agregado ainda precisa de desenho técnico.
+  `opportunities`) **no momento da conversão**. O histórico registra as transições
+  do Lead; não se reconstroem fases anteriores sem eventos registrados.
 - **Cópia materializada na conversão:** Empresa → `clients`; Contato → `contacts`;
   parte da Comunicação → `opportunities` (e/ou `tasks`). Os value objects **não são**
   linhas pré-existentes em `clients`/`contacts`; são cópias feitas na transação de conversão.
@@ -170,6 +169,16 @@ O contato do Lead **não** mapeia 1:1 para `contacts`: `contacts` hoje não tem 
 | Data Próxima Interação | `next_interaction_date` | TEXT YYYY-MM-DD | não | data civil | 0..1 | |
 | Hora Próxima Interação | `next_interaction_time` | TEXT HH:MM | não | hora civil | 0..1 | QA-17 |
 
+**Tarefa vinculada ao Lead (implementada na tela geral).** A tarefa tem contexto
+`lead` e pode ser criada antes de existir empresa ou contato. A API grava tarefa e
+vínculo na mesma transação. Preencher a próxima interação não cria uma tarefa.
+Novas atividades aceitam `Tarefa`, `Ligar`, `Reunião`, `Almoço`, `Visita` e `WhatsApp`;
+os tipos legados continuam legíveis. `duration_minutes` é uma estimativa opcional
+em minutos inteiros positivos. Os estados persistidos são `Agendada`, `Concluída`
+e `Cancelada`; uma `Agendada` com instante de agendamento já passado aparece como
+`Atrasada`, independentemente da duração. Proprietário do Lead e Responsável da
+tarefa foram adiados até haver identidade confiável.
+
 ### 3.5 Estado, conversão e auditoria (colunas transversais da raiz)
 
 | Campo de negócio | Nome técnico | Tipo físico | Obrig. | Domínio/enumeração | Card. | Observação |
@@ -266,9 +275,8 @@ Estados: `Novo`, `Em contato`, `Qualificando`, `Qualificado`, `Reunião agendada
 - Cancelar o modal fecha-o e restaura o status anterior sem persistir
   `Qualificado` nem criar empresa, contato ou oportunidade. Erro de validação
   mantém o modal e os dados informados para correção.
-- As transições entre os demais status seguem as regras abaixo; histórico e
-  duração por fase devem ser registrados, mas o modelo de persistência e as
-  regras de cálculo ainda precisam de definição.
+- As transições entre os demais status seguem as regras abaixo. A persistência do
+  histórico está implementada; a contagem e a apresentação dos dias por fase são pendências da régua.
 
 Tabela das transições manuais conhecidas:
 
@@ -295,9 +303,8 @@ Tabela das transições manuais conhecidas:
 `Desqualificado` restaura o status e o motivo anteriores. Após sucesso, o motivo
 deve continuar disponível como histórico do Lead; não deve ser descartado.
 Como o contrato legado do campo corrente exige motivo somente enquanto o status
-é `Desqualificado`, a recomendação é gravar um snapshot do motivo no registro
-histórico da transição para `Qualificado`, na mesma transação da conversão. A
-representação física exata do histórico permanece decisão de implementação.
+é `Desqualificado`, a conversão grava `disqualification_reason_snapshot` no
+histórico da transição para `Qualificado`, na mesma transação.
 
 ---
 
@@ -397,10 +404,10 @@ pendente.
 continua existindo como histórico da qualificação, referenciando a oportunidade. Se ficar
 readonly/arquivado na listagem é decisão de produto, não de domínio.
 
-**Nota sobre o comportamento atual.** O código ainda mostra a conversão como seção abaixo do
-formulário e restringe sua origem a `Em contato` ou `Qualificando`. A atualização do usuário de
-09/12/2026 substitui esse comportamento desejado: a solicitação deve partir do dropdown da grid
-ou da régua no topo da ficha e abrir o modal, com origem em qualquer status anterior.
+**Implementação em 11/12/2026.** A API já aceita Leads ativos de qualquer status
+não qualificado, inclusive `Desqualificado`. A interface ainda mostra uma seção
+abaixo do formulário somente em `Em contato` e `Qualificando`. O modal acionado
+pela Grid ou pela régua é requisito da próxima integração, não uma tela já entregue.
 
 ---
 
@@ -466,7 +473,7 @@ este documento.
 | D-11 | Usuário pode solicitar `Qualificado` a partir de qualquer status diferente de `Qualificado`, inclusive `Desqualificado` (09/12/2026) | — | §5–7: conversão abre ao selecionar o status na grid ou régua do topo; só efetiva no sucesso |
 | D-12 | A seleção de `Qualificado` abre modal de conversão; cancelar restaura o status anterior, erro de validação mantém modal e dados, sem ação no rodapé (09/12/2026) | — | §5, §7: modal iniciado pela mudança de status; campos permanecem para correção; cancelamento não persiste a conversão |
 | D-13 | Ao converter de `Desqualificado`, preservar o motivo como histórico no próprio Lead (09/12/2026) | — | §5–7: snapshot do motivo é gravado no histórico de transição, na mesma transação; o campo corrente pode ser limpo para respeitar a constraint legado |
-| D-14 | O Lead deve manter histórico de transições e dados para duração em cada status (09/12/2026) | — | §2, §5, §7: requisito confirmado; formato físico, cardinalidade e regra de contagem ficam para desenho técnico |
+| D-14 | O Lead deve manter histórico de transições e dados para duração em cada status (09/12/2026) | QA-23 | F1 implementou `lead_status_history` com origem, destino, instante, ordem e snapshot do motivo. A regra de contagem dos dias permanece separada. |
 
 ### 10.2 Questões abertas
 
@@ -482,7 +489,6 @@ este documento.
 | QA-17 | "Hora da Próxima Interação" é hora civil (HH:MM) sem fuso? A "próxima interação" pode ser data passada? | Define tipo e validação | Hora civil `HH:MM`; data pode ser hoje ou futura (é agenda, não histórico) | Não bloqueia | Se exigir instante, armazenar ISO-8601 com fuso |
 | QA-19 | "Tipo de Integração" é o canal da próxima interação (Ligação/E-mail/WhatsApp/Reunião/Demonstração) ou uma integração de sistema? | O rótulo sugere integração, mas os valores são canais de contato | Tratar como canal da próxima interação; rótulo "Tipo de Interação" | Não bloqueia | Se for integração de sistema, é outro conceito e outro campo |
 | QA-20 | O Lead tem desativação (soft delete) como `clients`/`contacts`, ou só sai de cena por `Desqualificado`? | Define `is_active` e o filtro padrão das listagens | Manter `is_active` por consistência com o repositório, com `Desqualificado` como estado de negócio distinto | Não bloqueia | Se não houver desativação, remover `is_active` e ajustar listagem/filtros |
-| QA-23 | Qual a representação física do histórico de status/duração e do snapshot do motivo de desqualificação? | Define a persistência sem perder o motivo ao converter de `Desqualificado` | Registro de transição associado ao Lead, contendo status de origem/destino, instante e motivo anterior quando aplicável; persistir na mesma transação | Decisão técnica de implementação; requisito de preservar o motivo não está em aberto | Outra forma é aceitável se mantiver o motivo no histórico do Lead e permitir calcular duração sem inventar datas |
 
 ---
 
