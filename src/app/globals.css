@@ -1156,13 +1156,15 @@ main.records-page .client-row {
   min-width: 0;
 }
 /* Link sobreposto: a linha inteira abre o detalhe; as ações ficam acima dele. */
-main.records-page .client-row-link {
+main.records-page .client-row-link,
+main.records-page .lead-row-link {
   position: absolute;
   inset: 0;
   z-index: 1;
   border-radius: 7px;
 }
-main.records-page .client-row-link:focus-visible {
+main.records-page .client-row-link:focus-visible,
+main.records-page .lead-row-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -3265,12 +3267,18 @@ main.records-page .lead-form-sections .form-grid {
 
 /* Tela de leads — linha com ação de edição (grade de 5 colunas) */
 main.records-page .lead-row {
+  position: relative;
   grid-template-columns:
     44px minmax(120px, 1.1fr) minmax(120px, 1fr) minmax(130px, 1fr)
     auto;
 }
 main.records-page .lead-row .contact-row-actions {
+  position: relative;
+  z-index: 2;
   justify-self: end;
+}
+main.records-page .lead-row:hover {
+  background: var(--wash);
 }
 
 /* Tela de leads — seção de conversão do lead */

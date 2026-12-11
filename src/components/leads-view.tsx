@@ -199,6 +199,11 @@ export default function LeadsView() {
                   {formatBrazilDateTime(lead.updated_at)}
                 </span>
               </div>
+              <Link
+                className="lead-row-link"
+                href={`/leads/${lead.id}/editar`}
+                aria-label={`Abrir edição do lead ${lead.company_name}`}
+              />
               <span className="contact-row-actions">
                 <RowActionLink
                   href={`/leads/${lead.id}/editar`}

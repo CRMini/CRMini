@@ -156,6 +156,35 @@ describe("Tela de leads", () => {
     expect(edit).toHaveAttribute("href", "/leads/lead-1/editar");
   });
 
+  it("oferece um link nativo na linha para editar o lead correspondente", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      ok([
+        lead(),
+        lead({ id: "lead-2", company_name: "Empresa Beta Ltda." }),
+      ]),
+    );
+    render(<LeadsView />);
+
+    for (const [id, name] of [
+      ["lead-1", "Empresa Alfa Ltda."],
+      ["lead-2", "Empresa Beta Ltda."],
+    ]) {
+      const rowLink = await screen.findByRole("link", {
+        name: `Abrir edição do lead ${name}`,
+      });
+      expect(rowLink).toHaveAttribute("href", `/leads/${id}/editar`);
+      rowLink.focus();
+      expect(rowLink).toHaveFocus();
+
+      const row = rowLink.closest("article") as HTMLElement;
+      const edit = within(row).getByRole("link", {
+        name: `Editar lead ${name}`,
+      });
+      expect(edit).toHaveAttribute("href", `/leads/${id}/editar`);
+      expect(rowLink).not.toContainElement(edit);
+    }
+  });
+
   it("exibe estado vazio sem filtro quando não há leads", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(ok([]));
     render(<LeadsView />);
