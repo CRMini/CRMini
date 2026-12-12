@@ -266,7 +266,9 @@ describe("Tela de leads", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
     const select = await screen.findByRole("combobox");
     fireEvent.change(select, { target: { value: "Em contato" } });
-    await vi.waitFor(() => expect(screen.getByRole("combobox")).toHaveValue("Em contato"));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("combobox")).toHaveValue("Em contato"),
+    );
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/leads/lead-1",
       expect.objectContaining({
@@ -416,6 +418,44 @@ describe("Tela de leads", () => {
     expect(within(row).getByText(/Site/)).toBeInTheDocument();
     expect(screen.getByText("1 lead(s)")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("mantém cada informação da Grid em uma célula rotulada, inclusive com nomes longos", async () => {
+    const companyName = "Empresa de Tecnologia e Serviços Corporativos";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      ok([
+        lead({
+          company_name: companyName,
+          trade_name: "Marca Extensa de Teste",
+        }),
+      ]),
+    );
+    render(<LeadsView />);
+
+    const row = (await screen.findByText(companyName)).closest(
+      '[role="row"]',
+    ) as HTMLElement;
+    for (const [label, text] of [
+      ["Razão social", companyName],
+      ["Nome fantasia", "Marca Extensa de Teste"],
+      ["Contato", "João Silva"],
+      ["Status", "Qualificando"],
+      ["Origem", "Site"],
+      ["Proprietário", "Não disponível"],
+    ]) {
+      const cell = Array.from(row.querySelectorAll('[role="cell"]')).find(
+        (element) => element.getAttribute("data-label") === label,
+      );
+      expect(cell, `célula ${label} ausente`).toBeDefined();
+      expect(cell).toHaveTextContent(text);
+    }
+    expect(
+      new Set(
+        Array.from(row.querySelectorAll("[data-label]")).map((cell) =>
+          cell.getAttribute("data-label"),
+        ),
+      ).size,
+    ).toBe(7);
   });
 
   it("renderiza o avatar com iniciais da empresa e a data de atualização", async () => {

@@ -134,6 +134,53 @@ function gridTrackCount(template: string): number {
 }
 
 describe("Responsividade dos estilos globais", () => {
+  it("distribui as células da Grid de leads sem compartilhar posição em ≤ 900px", () => {
+    const row = ruleInMedia(
+      "(max-width: 900px)",
+      "main.records-page .lead-row",
+    );
+    expect(value(row.body, "grid-template-columns")).toBe(
+      "44px minmax(0, 1fr) minmax(0, 1fr)",
+    );
+    expect(
+      value(
+        ruleInMedia("(max-width: 900px)", "main.records-page .lead-grid-header")
+          .body,
+        "display",
+      ),
+    ).toBe("none");
+
+    const cells = [
+      ['main.records-page .lead-row [data-label="Razão social"]', "2", "1"],
+      ['main.records-page .lead-row [data-label="Nome fantasia"]', "3", "1"],
+      ["main.records-page .lead-row .contact-list-person", "2", "2"],
+      ["main.records-page .lead-row .lead-readonly-status", "3", "2"],
+      ['main.records-page .lead-row [data-label="Origem"]', "2", "3"],
+      ['main.records-page .lead-row [data-label="Atualizado em"]', "3", "3"],
+      ['main.records-page .lead-row [data-label="Proprietário"]', "2", "4"],
+    ] as const;
+    for (const [selector, column, rowNumber] of cells) {
+      const rule = ruleInMedia("(max-width: 900px)", selector);
+      expect(gridColumn(rule.body), selector).toBe(column);
+      expect(value(rule.body, "grid-row"), selector).toBe(rowNumber);
+    }
+    expect(
+      value(
+        ruleInMedia(
+          "(max-width: 900px)",
+          "main.records-page .lead-row .contact-list-company",
+        ).body,
+        "grid-row",
+      ),
+    ).toBe("auto");
+    expect(
+      value(
+        ruleInMedia("(max-width: 600px)", "main.records-page .lead-row").body,
+        "display",
+      ),
+    ).toBe("flex");
+  });
+
   it("mantém a linha de contatos em 4 faixas e as ações em linha própria em ≤ 900px", () => {
     // Em 681px as ações mediam 93px e eram cortadas pela coluna final de 26px.
     const row = ruleInMedia("(max-width: 900px)", ".contact-row");
@@ -384,7 +431,9 @@ describe("Responsividade dos estilos globais", () => {
 
     const shared = cleanTopBlocks.find(
       (block) =>
-        selectorParts(block.prelude).includes(".linkedin-import-table-header") &&
+        selectorParts(block.prelude).includes(
+          ".linkedin-import-table-header",
+        ) &&
         selectorParts(block.prelude).includes(".linkedin-import-table-row"),
     );
     expect(shared, "grade compartilhada ausente").toBeDefined();
@@ -415,12 +464,12 @@ describe("Responsividade dos estilos globais", () => {
     const tableRules = mediaBodies("(max-width: 1100px)")
       .flatMap((body) => topLevelBlocks(body))
       .filter((rule) => rule.prelude.includes(".linkedin-import-table"));
-    expect(tableRules.map((rule) => value(rule.body, "overflow-x"))).not.toContain(
-      "auto",
-    );
-    expect(tableRules.map((rule) => value(rule.body, "min-width"))).not.toContain(
-      "850px",
-    );
+    expect(
+      tableRules.map((rule) => value(rule.body, "overflow-x")),
+    ).not.toContain("auto");
+    expect(
+      tableRules.map((rule) => value(rule.body, "min-width")),
+    ).not.toContain("850px");
 
     const badge = cleanTopBlocks.find((block) =>
       selectorParts(block.prelude).includes(".linkedin-import-badge"),
@@ -471,10 +520,7 @@ describe("Responsividade dos estilos globais", () => {
       "regra de largura para .sidebar.collapsed ausente",
     ).toContain("var(--sidebar-width-compact)");
 
-    const navItem = rulesWithSelector(
-      cleanCss,
-      ".sidebar.collapsed .nav-item",
-    );
+    const navItem = rulesWithSelector(cleanCss, ".sidebar.collapsed .nav-item");
     expect(
       navItem.some((block) => value(block.body, "font-size") === "0"),
       ".sidebar.collapsed .nav-item deveria zerar o font-size",

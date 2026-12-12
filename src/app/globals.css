@@ -3696,6 +3696,45 @@ main.records-page .lead-status-dialog p {
   main.records-page .lead-row {
     grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr);
   }
+  main.records-page .lead-row .contact-list-company {
+    display: block;
+    grid-row: auto;
+    overflow-wrap: anywhere;
+  }
+  main.records-page .lead-row [data-label="Razão social"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  main.records-page .lead-row [data-label="Nome fantasia"] {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  main.records-page .lead-row .contact-list-person {
+    grid-column: 2;
+    grid-row: 2;
+    overflow-wrap: anywhere;
+  }
+  main.records-page .lead-row .lead-readonly-status {
+    grid-column: 3;
+    grid-row: 2;
+    min-width: 0;
+  }
+  main.records-page .lead-row [data-label="Origem"] {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  main.records-page .lead-row [data-label="Atualizado em"] {
+    grid-column: 3;
+    grid-row: 3;
+  }
+  main.records-page .lead-row [data-label="Proprietário"] {
+    grid-column: 2;
+    grid-row: 4;
+  }
+  main.records-page .lead-row .contact-list-details > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   main.records-page .lead-grid-header {
     display: none;
   }
@@ -3708,31 +3747,11 @@ main.records-page .lead-status-dialog p {
     font-weight: 600;
     text-transform: uppercase;
   }
-  main.records-page .lead-row .contact-list-company {
-    display: block;
-  }
-  main.records-page .lead-row .contact-list-details > span:nth-child(odd) {
-    grid-column: 2;
-  }
-  main.records-page .lead-row .contact-list-details > span:nth-child(even) {
-    grid-column: 3;
-  }
   main.records-page .lead-row .lead-status-control > label {
     display: block;
   }
   main.records-page .lead-row .lead-status-control {
     grid-column: 3;
-  }
-  main.records-page .lead-row .contact-list-person {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  main.records-page .lead-row .lead-status-control {
-    grid-row: 2;
-  }
-  main.records-page .lead-row .lead-readonly-status {
-    grid-column: 3;
-    grid-row: 2;
   }
 }
 @media (max-width: 600px) {
