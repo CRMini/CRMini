@@ -9,16 +9,23 @@ const css = fs.readFileSync(
 const modalStyles = css.slice(css.indexOf("dialog {"), css.indexOf("body {"));
 
 describe("transições nativas dos modais", () => {
-  it("entra ao abrir com showModal e @starting-style", () => {
+  it("entra com zoom e @starting-style e anima em cascata o conteúdo principal", () => {
     expect(modalStyles).toMatch(
-      /dialog\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*translateY\(50px\)/,
+      /dialog\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*scale\(0\.94\)/,
     );
     expect(modalStyles).toMatch(
-      /dialog\[open\]\s*\{[^}]*opacity:\s*1;[^}]*transform:\s*translateY\(0\)/,
+      /dialog\[open\]\s*\{[^}]*opacity:\s*1;[^}]*transform:\s*scale\(1\)/,
     );
     expect(modalStyles).toMatch(
-      /@starting-style\s*\{\s*dialog\[open\]\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*translateY\(50px\)/,
+      /@starting-style\s*\{\s*dialog\[open\]\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*scale\(0\.94\)/,
     );
+    expect(modalStyles).toMatch(/@keyframes modal-content-enter/);
+    expect(modalStyles).toMatch(/translateY\(-12px\)/);
+    expect(modalStyles).toMatch(/nth-child\(2\)[^}]*animation-delay:\s*55ms/);
+    expect(modalStyles).toMatch(/nth-child\(3\)[^}]*animation-delay:\s*110ms/);
+    expect(modalStyles).toMatch(/nth-child\(4\)[^}]*animation-delay:\s*165ms/);
+    expect(modalStyles).toMatch(/form-grid/);
+    expect(modalStyles).not.toMatch(/input|select|textarea|button/);
   });
 
   it("mantém o dialog visível na saída de close(), method=dialog e cancel nativos", () => {
@@ -35,12 +42,13 @@ describe("transições nativas dos modais", () => {
     expect(transition?.[1]).toMatch(
       /overlay\s+380ms\s+ease-out\s+allow-discrete/,
     );
-    expect(modalStyles).not.toMatch(/@keyframes|animation:/);
+    expect(modalStyles).toMatch(/@keyframes modal-content-enter/);
   });
 
   it("desativa entrada e saída animadas com movimento reduzido", () => {
     expect(modalStyles).toMatch(
       /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*dialog\s*\{\s*transition:\s*none;/,
     );
+    expect(modalStyles).toMatch(/dialog\[open\]\s*>\s*\*[^}]*animation:\s*none/);
   });
 });
