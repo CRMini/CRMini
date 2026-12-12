@@ -16,6 +16,32 @@
 * {
   box-sizing: border-box;
 }
+dialog {
+  display: none;
+  opacity: 0;
+  transform: translateY(50px);
+  transition:
+    opacity 380ms ease-out,
+    transform 380ms ease-out,
+    display 380ms ease-out allow-discrete,
+    overlay 380ms ease-out allow-discrete;
+}
+dialog[open] {
+  display: block;
+  opacity: 1;
+  transform: translateY(0);
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(50px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog {
+    transition: none;
+  }
+}
 body {
   margin: 0;
   background: #fff;
