@@ -376,6 +376,15 @@ describe("tasks (PostgreSQL) sem banco real", () => {
   });
 
   describe("listTasks", () => {
+    it("parametriza o vínculo com o Lead e ordena por criação", async () => {
+      poolQuery.mockResolvedValue({ rows: [] });
+      await listTasks(null, null, null, "lead-1");
+      const [sql, values] = poolQuery.mock.calls[0];
+      expect(sql).toContain("link.entity_type = 'lead' AND link.entity_id = $5");
+      expect(sql).toContain("ORDER BY t.created_at DESC, t.id DESC");
+      expect(values[4]).toBe("lead-1");
+    });
+
     it("faz LEFT JOIN estáticos e devolve contextos, rótulos e campos legacy", async () => {
       poolQuery.mockResolvedValue({
         rows: [

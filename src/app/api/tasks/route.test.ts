@@ -55,8 +55,28 @@ describe("GET /api/tasks", () => {
     await expect(response.json()).resolves.toEqual([
       { id: "task-1", company_id: "client-1", subject: "Retornar proposta" },
     ]);
-    expect(listTasks).toHaveBeenCalledWith(null, null, null);
+    expect(listTasks).toHaveBeenCalledWith(null, null, null, null);
   });
+
+  it("restringe a listagem ao lead solicitado", async () => {
+    const response = await GET(
+      new NextRequest("http://localhost/api/tasks?lead_id=l1"),
+    );
+    expect(response.status).toBe(200);
+    expect(listTasks).toHaveBeenCalledWith(null, null, null, "l1");
+  });
+
+  it.each(["lead_id=+", "lead_id=a&lead_id=b"])(
+    "rejeita %s",
+    async (params) => {
+      const response = await GET(
+        new NextRequest(`http://localhost/api/tasks?${params}`),
+      );
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: "Lead inválido." });
+      expect(listTasks).not.toHaveBeenCalled();
+    },
+  );
 
   it.each(["Agendada", "Concluída", "Cancelada", "Atrasada"])(
     "aceita o filtro de status %s",
@@ -65,7 +85,7 @@ describe("GET /api/tasks", () => {
         new NextRequest(`http://localhost/api/tasks?status=${status}`),
       );
       expect(response.status).toBe(200);
-      expect(listTasks).toHaveBeenCalledWith(null, null, status);
+      expect(listTasks).toHaveBeenCalledWith(null, null, status, null);
     },
   );
 
@@ -80,6 +100,7 @@ describe("GET /api/tasks", () => {
       "2026-10-14T03:00:00.000Z",
       "2026-10-15T03:00:00.000Z",
       "Atrasada",
+      null,
     );
   });
 

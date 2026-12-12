@@ -5,6 +5,7 @@ vi.hoisted(() => {
 });
 
 import { getDb } from "@/lib/db";
+import { createTask, listTasks } from "./tasks";
 import {
   convertLead,
   createLead,
@@ -18,7 +19,7 @@ const segmentId = "segment-conversao";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+    "DELETE FROM tasks; DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -74,6 +75,19 @@ beforeEach(() => {
 });
 
 describe("conversão do lead", () => {
+  it("mantém a tarefa no Lead e na lista geral sem duplicá-la após converter", async () => {
+    const id = await leadIn("Novo");
+    const context = { type: "lead", id } as const;
+    const task = await createTask({
+      context, subject: "Retorno", contact_type: "Ligar",
+      scheduled_at: "2027-01-01T12:00:00Z",
+    });
+    expect(await convertLead(id, { name: "Projeto" })).not.toBeNull();
+    const linked = await listTasks(null, null, null, id);
+    expect(linked).toMatchObject([{ id: task!.id, context }]);
+    expect(await listTasks(null, null, null)).toEqual(linked);
+  });
+
   it("cria empresa, contato e oportunidade e promove o lead", async () => {
     const id = await leadIn("Em contato", { lead_source_id: "lead-source-site" });
 

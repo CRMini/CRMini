@@ -32,12 +32,9 @@ import {
 } from "@/lib/lead-validation";
 import type { LeadReference, LeadReferenceType } from "@/lib/lead-references";
 import { sortLeadReferences } from "@/lib/lead-references";
-import {
-  LEAD_DISQUALIFICATION_REASONS,
-  allowedLeadStatusTransitions,
-  isLeadStatus,
-  type LeadStatus,
-} from "@/lib/lead-status";
+import { isLeadStatus } from "@/lib/lead-status";
+import LeadProgress, { type SavedLead } from "./lead-progress";
+import { LeadTaskDialog, LeadTasks } from "./lead-tasks";
 
 type References = Record<LeadReferenceType, LeadReference[]>;
 
@@ -372,13 +369,10 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
   const [cepErrors, setCepErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(Boolean(leadId));
-  const [status, setStatus] = useState<LeadStatus | "">("");
-  const [opportunityName, setOpportunityName] = useState("");
-  const [opportunityValue, setOpportunityValue] = useState("");
-  const [opportunityHours, setOpportunityHours] = useState("");
-  const [converting, setConverting] = useState(false);
-  const [conversionError, setConversionError] = useState("");
-  const [disqualificationReason, setDisqualificationReason] = useState("");
+  const [lead, setLead] = useState<SavedLead | null>(null);
+  const [initial, setInitial] = useState("");
+  const [creatingTask, setCreatingTask] = useState(false);
+  const [taskRevision, setTaskRevision] = useState(0);
   const cepRequestId = useRef({ company: 0, contact: 0 });
 
   useEffect(() => {
@@ -407,11 +401,12 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
         if (!response.ok)
           throw new Error(body.error || "Não foi possível carregar o lead.");
         if (!active) return;
-        setData(toFormData(body));
-        setSameAddress(Number(body.contact_same_address) === 1);
-        if (typeof body.status === "string" && isLeadStatus(body.status))
-          setStatus(body.status);
-        setDisqualificationReason(body.disqualification_reason ?? "");
+        const form = toFormData(body);
+        const same = Number(body.contact_same_address) === 1;
+        setData(form);
+        setSameAddress(same);
+        setInitial(JSON.stringify([form, same]));
+        if (isLeadStatus(body.status)) setLead({ ...body, id: leadId });
       })
       .catch((reason: Error) => {
         if (active) setError(reason.message);
@@ -567,33 +562,6 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
     }
   }
 
-  async function convert() {
-    setConverting(true);
-    setConversionError("");
-    try {
-      const response = await fetch(`/api/leads/${leadId}/convert`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: opportunityName,
-          value: parseCurrencyInput(opportunityValue),
-          project_hours: opportunityHours,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok)
-        throw new Error(result.error || "Não foi possível converter o lead.");
-      router.push("/oportunidades");
-      router.refresh();
-    } catch (reason) {
-      setConversionError(
-        reason instanceof Error ? reason.message : "Erro ao converter.",
-      );
-    } finally {
-      setConverting(false);
-    }
-  }
-
   async function submit(event: FormEvent) {
     event.preventDefault();
     const errors = formatErrors();
@@ -611,13 +579,6 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
             ...data,
             budget: parseCurrencyInput(data.budget),
             contact_same_address: sameAddress ? 1 : 0,
-            ...(leadId
-              ? {
-                  status,
-                  disqualification_reason:
-                    status === "Desqualificado" ? disqualificationReason : "",
-                }
-              : {}),
           }),
         },
       );
@@ -632,10 +593,6 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
       setSaving(false);
     }
   }
-
-  const statusOptions: LeadStatus[] = isLeadStatus(status)
-    ? [status, ...allowedLeadStatusTransitions(status)]
-    : [];
 
   if (loading)
     return (
@@ -675,6 +632,14 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
         </Link>
       </header>
 
+      {lead && (
+        <LeadProgress
+          key={lead.id}
+          lead={lead}
+          saving={saving}
+          unsaved={initial !== JSON.stringify([data, sameAddress])}
+        />
+      )}
       <form className="client-form client-form--wide" onSubmit={submit}>
         <div className="lead-form-sections">
           <section className="form-section">
@@ -1003,49 +968,6 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
                 onChange={(value) => update("bant_timing", value)}
                 values={BANT_TIMING_VALUES}
               />
-              {leadId && (
-                <>
-                  <div className="form-field">
-                    <label htmlFor="lead-status">Status do lead</label>
-                    <select
-                      id="lead-status"
-                      value={status}
-                      onChange={(event) => {
-                        const value = event.target.value;
-                        if (isLeadStatus(value)) setStatus(value);
-                      }}
-                    >
-                      {statusOptions.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  {status === "Desqualificado" && (
-                    <div className="form-field">
-                      <label htmlFor="lead-disqualification">
-                        Motivo da desqualificação
-                      </label>
-                      <select
-                        id="lead-disqualification"
-                        required
-                        value={disqualificationReason}
-                        onChange={(event) =>
-                          setDisqualificationReason(event.target.value)
-                        }
-                      >
-                        <option value="">Selecione</option>
-                        {LEAD_DISQUALIFICATION_REASONS.map((reason) => (
-                          <option key={reason} value={reason}>
-                            {reason}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </>
-              )}
             </div>
           </section>
 
@@ -1063,6 +985,13 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
                 value={data.contact_history}
                 onChange={(value) => update("contact_history", value)}
               />
+              {lead && (
+                <LeadTasks
+                  lead={lead}
+                  revision={taskRevision}
+                  onCreate={() => setCreatingTask(true)}
+                />
+              )}
               <ValueSelect
                 label="Tipo de interação"
                 value={data.communication_type}
@@ -1101,54 +1030,15 @@ export default function LeadForm({ leadId }: { leadId?: string }) {
         </div>
       </form>
 
-      {leadId && (status === "Em contato" || status === "Qualificando") && (
-        <section className="form-section lead-conversion">
-          <div className="form-section-heading">
-            <div>
-              <h2>Criar oportunidade</h2>
-              <p>
-                Cria a empresa e o contato deste lead e a oportunidade
-                vinculada. O lead passa para Qualificado.
-              </p>
-            </div>
-          </div>
-          <div className="form-grid">
-            <Field
-              label="Nome da oportunidade"
-              required
-              value={opportunityName}
-              onChange={setOpportunityName}
-            />
-            <Field
-              label="Valor (R$)"
-              value={opportunityValue}
-              format={formatCurrencyInput}
-              onChange={setOpportunityValue}
-              placeholder="0,00"
-            />
-            <Field
-              label="Horas de projeto"
-              value={opportunityHours}
-              onChange={setOpportunityHours}
-              placeholder="160"
-            />
-          </div>
-          {conversionError && (
-            <p className="form-error" role="alert">
-              {conversionError}
-            </p>
-          )}
-          <div className="lead-conversion-actions">
-            <button
-              type="button"
-              className="primary-button"
-              disabled={converting || !opportunityName.trim()}
-              onClick={() => void convert()}
-            >
-              {converting ? "Convertendo..." : "Criar oportunidade"}
-            </button>
-          </div>
-        </section>
+      {lead && creatingTask && (
+        <LeadTaskDialog
+          lead={lead}
+          onClose={() => setCreatingTask(false)}
+          onSaved={() => {
+            setCreatingTask(false);
+            setTaskRevision((value) => value + 1);
+          }}
+        />
       )}
     </main>
   );

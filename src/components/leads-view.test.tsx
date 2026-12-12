@@ -312,7 +312,12 @@ describe("Tela de leads", () => {
       expect(select).toHaveValue("Novo");
       expect(fetchMock).toHaveBeenCalledOnce();
       fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+      const dialog = document.querySelector("dialog")!;
+      expect(dialog).toBeInTheDocument();
+      expect(dialog).not.toHaveAttribute("open");
+      fireEvent.transitionEnd(dialog, { propertyName: "opacity" });
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(dialog).not.toBeInTheDocument();
       expect(select).toHaveValue("Novo");
       expect(select).toHaveFocus();
     },

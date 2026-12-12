@@ -14,14 +14,28 @@ export const runtime = "nodejs";
 export async function GET(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
+    const leadId = params.get("lead_id");
+    if (
+      leadId !== null &&
+      (!leadId.trim() || params.getAll("lead_id").length > 1)
+    )
+      return NextResponse.json({ error: "Lead inválido." }, { status: 400 });
     const day = params.get("date");
     const range = day ? saoPauloDayRange(day) : null;
     const status = params.get("status");
-    if (status && !(TASK_DISPLAY_STATUSES as readonly string[]).includes(status))
+    if (
+      status &&
+      !(TASK_DISPLAY_STATUSES as readonly string[]).includes(status)
+    )
       return NextResponse.json({ error: "Status inválido." }, { status: 400 });
     return NextResponse.json(
       toCompanyFields(
-        await listTasks(range?.start ?? null, range?.end ?? null, status),
+        await listTasks(
+          range?.start ?? null,
+          range?.end ?? null,
+          status,
+          leadId,
+        ),
       ),
     );
   } catch {

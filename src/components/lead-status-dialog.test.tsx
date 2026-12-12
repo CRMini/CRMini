@@ -26,6 +26,12 @@ beforeEach(() => {
       this.setAttribute("open", "");
     },
   });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.removeAttribute("open");
+    },
+  });
   push.mockReset();
   refresh.mockReset();
 });
@@ -88,6 +94,16 @@ describe("diálogo de status do Lead", () => {
     expect(screen.getByLabelText("Horas de projeto")).toHaveValue("160");
     expect(onSaved).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
+    await vi.waitFor(() =>
+      expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
+        "open",
+      ),
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.transitionEnd(screen.getByRole("dialog", { hidden: true }), {
+      propertyName: "opacity",
+    });
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/leads/lead-1/convert",
@@ -135,6 +151,15 @@ describe("diálogo de status do Lead", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Confirmar desqualificação" }),
     );
+    await vi.waitFor(() =>
+      expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
+        "open",
+      ),
+    );
+    expect(onSaved).not.toHaveBeenCalled();
+    fireEvent.transitionEnd(screen.getByRole("dialog", { hidden: true }), {
+      propertyName: "opacity",
+    });
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/leads/lead-1",
@@ -162,13 +187,30 @@ describe("diálogo de status do Lead", () => {
     expect(select).toHaveValue("Prazo");
   });
 
-  it("cancela por botão ou Escape sem persistir", () => {
+  it("cancela por botão ou Escape somente depois da saída, sem persistir", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(ok());
     const { onClose } = open();
+    const dialog = screen.getByRole("dialog");
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
-    fireEvent(screen.getByRole("dialog"), new Event("cancel"));
-    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.transitionEnd(dialog, { propertyName: "transform" });
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.transitionEnd(dialog, { propertyName: "opacity" });
+    expect(onClose).toHaveBeenCalledOnce();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("Escape preserva o fechamento nativo até completar a transição", () => {
+    const { onClose } = open();
+    const dialog = screen.getByRole("dialog");
+    const cancel = new Event("cancel", { cancelable: true });
+    fireEvent(dialog, cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.transitionEnd(dialog, { propertyName: "opacity" });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("impede duplo envio e cancelamento durante a gravação", async () => {
@@ -192,6 +234,14 @@ describe("diálogo de status do Lead", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledOnce();
     resolve(ok());
+    await vi.waitFor(() =>
+      expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
+        "open",
+      ),
+    );
+    fireEvent.transitionEnd(screen.getByRole("dialog", { hidden: true }), {
+      propertyName: "opacity",
+    });
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
   });
 });

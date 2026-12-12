@@ -686,6 +686,13 @@ export const openApiDocument = {
         summary: "Lista tarefas",
         parameters: [
           {
+            name: "lead_id",
+            in: "query",
+            required: false,
+            description: "Somente tarefas do Lead, por criação decrescente.",
+            schema: { type: "string", minLength: 1 },
+          },
+          {
             name: "date",
             in: "query",
             required: false,
@@ -701,7 +708,7 @@ export const openApiDocument = {
             items: ref("Task"),
           }),
           "400": errorResponse(
-            "Status inválido, data inválida ou falha ao carregar as tarefas.",
+            "Lead, status ou data inválidos ou falha ao carregar as tarefas.",
           ),
         },
       },

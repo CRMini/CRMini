@@ -59,7 +59,8 @@ function mockFetch(
     .mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/api/leads/references") return jsonResponse(references);
-      if (url === "/api/leads" && init?.method === "POST") return postResponse();
+      if (url === "/api/leads" && init?.method === "POST")
+        return postResponse();
       throw new Error(`fetch inesperado: ${url}`);
     });
 }
@@ -70,6 +71,12 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    value: function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    },
+  });
   push.mockReset();
   refresh.mockReset();
 });
@@ -128,9 +135,7 @@ describe("Formulário de lead", () => {
     );
 
     expect(screen.getByLabelText("Endereço do contato")).toBeInTheDocument();
-    expect(
-      screen.getByLabelText("CEP do contato"),
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText("CEP do contato")).toBeInTheDocument();
   });
 
   it("envia o lead com o status implícito e redireciona para a lista", async () => {
@@ -175,9 +180,9 @@ describe("Formulário de lead", () => {
     });
     fireEvent.submit(document.querySelector("form") as HTMLFormElement);
 
-    expect(
-      await screen.findByRole("alert"),
-    ).toHaveTextContent("CNPJ inválido. Informe os 14 dígitos.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "CNPJ inválido. Informe os 14 dígitos.",
+    );
     expect(push).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Razão social")).toHaveValue(
       "Empresa Alfa Ltda.",
@@ -219,7 +224,9 @@ describe("Formulário de lead", () => {
       within(field).getByLabelText("Nova opção para Setor de atuação"),
       { target: { value: "Saúde" } },
     );
-    fireEvent.click(within(field).getByRole("button", { name: "Salvar opção" }));
+    fireEvent.click(
+      within(field).getByRole("button", { name: "Salvar opção" }),
+    );
 
     expect(
       await within(field).findByRole("option", { name: "Saúde" }),
@@ -260,7 +267,9 @@ describe("Formulário de lead", () => {
       within(field).getByLabelText("Nova opção para Setor de atuação"),
       { target: { value: "tecnologia" } },
     );
-    fireEvent.click(within(field).getByRole("button", { name: "Salvar opção" }));
+    fireEvent.click(
+      within(field).getByRole("button", { name: "Salvar opção" }),
+    );
 
     await waitFor(() =>
       expect(screen.getByLabelText("Setor de atuação")).toHaveValue(
@@ -300,7 +309,8 @@ describe("Formulário de lead", () => {
     expect(push).not.toHaveBeenCalled();
     expect(
       fetchMock.mock.calls.some(
-        ([url, init]) => String(url) === "/api/leads" && init?.method === "POST",
+        ([url, init]) =>
+          String(url) === "/api/leads" && init?.method === "POST",
       ),
     ).toBe(false);
   });
@@ -329,9 +339,7 @@ describe("Formulário de lead", () => {
     fireEvent.blur(cep);
 
     await waitFor(() =>
-      expect(screen.getByLabelText("Endereço")).toHaveValue(
-        "Avenida Paulista",
-      ),
+      expect(screen.getByLabelText("Endereço")).toHaveValue("Avenida Paulista"),
     );
     expect(screen.getByLabelText("Cidade")).toHaveValue("city-sao-paulo");
     expect(screen.getByLabelText("Estado")).toHaveValue("SP");
@@ -415,13 +423,9 @@ describe("Formulário de lead", () => {
     fireEvent.change(cep, { target: { value: "01310100" } });
     fireEvent.blur(cep);
 
-    await waitFor(() =>
-      expect(fetchMock.mock.calls.length).toBeGreaterThan(0),
-    );
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(0));
     expect(
-      fetchMock.mock.calls.some(([url]) =>
-        String(url).startsWith("/api/cep?"),
-      ),
+      fetchMock.mock.calls.some(([url]) => String(url).startsWith("/api/cep?")),
     ).toBe(false);
   });
 
@@ -518,7 +522,9 @@ const storedLead = {
   disqualification_reason: null,
 };
 
-function mockEditFetch(putHandler: () => Response = () => jsonResponse(storedLead)) {
+function mockEditFetch(
+  putHandler: () => Response = () => jsonResponse(storedLead),
+) {
   return vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (input, init) => {
@@ -527,6 +533,8 @@ function mockEditFetch(putHandler: () => Response = () => jsonResponse(storedLea
         return jsonResponse(references);
       if (url === "/api/leads/lead-1" && !init?.method)
         return jsonResponse(storedLead);
+      if (url.endsWith("/history") || url === "/api/tasks?lead_id=lead-1")
+        return jsonResponse([]);
       if (url === "/api/leads/lead-1" && init?.method === "PUT")
         return putHandler();
       throw new Error(`fetch inesperado: ${url}`);
@@ -534,6 +542,181 @@ function mockEditFetch(putHandler: () => Response = () => jsonResponse(storedLea
 }
 
 describe("Edição de lead", () => {
+  it("permite repetir a leitura e não descarta a tarefa após erro da API", async () => {
+    let first = true;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/references")) return jsonResponse(references);
+      if (url.endsWith("/history")) return jsonResponse([]);
+      if (url === "/api/tasks?lead_id=lead-1" && first) {
+        first = false;
+        throw new Error();
+      }
+      if (url === "/api/tasks?lead_id=lead-1") return jsonResponse([]);
+      if (url === "/api/tasks")
+        return jsonResponse({ error: "Contexto inválido." }, 400);
+      return jsonResponse(storedLead);
+    });
+    render(<LeadForm leadId="lead-1" />);
+    fireEvent.click(await screen.findByText("Tentar novamente"));
+    await screen.findByText("Nenhuma tarefa vinculada.");
+    fireEvent.click(screen.getByText("Criar Tarefa"));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Assunto *"), {
+      target: { value: "Revisar" },
+    });
+    fireEvent.change(dialog.getByLabelText(/Data e hora/), {
+      target: { value: "2028-02-03T22:30" },
+    });
+    fireEvent.click(dialog.getByText("Salvar"));
+    expect(await dialog.findByText("Contexto inválido.")).toBeVisible();
+    expect(dialog.getByLabelText("Assunto *")).toHaveValue("Revisar");
+  });
+
+  it("salva apenas a fase, preserva alterações locais e impede conversão com dados não salvos", async () => {
+    const fetchMock = mockEditFetch();
+    render(<LeadForm leadId="lead-1" />);
+    const name = await screen.findByLabelText("Razão social");
+    fireEvent.change(name, { target: { value: "Rascunho" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Qualificando/ }));
+    expect(await screen.findByText("Atual: Qualificando")).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/leads/lead-1",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ status: "Qualificando" }),
+      }),
+    );
+    expect(screen.getByRole("button", { name: /^Novo/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /^Qualificado/ }));
+    expect(
+      screen.getByText("Criar oportunidade", { selector: "button" }),
+    ).toBeDisabled();
+    expect(name).toHaveValue("Rascunho");
+  });
+
+  it("mantém a fase após falha de atualização", async () => {
+    mockEditFetch(() => jsonResponse({ error: "Conflito de status." }, 409));
+    render(<LeadForm leadId="lead-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Em contato/ }));
+    expect(await screen.findByText("Conflito de status.")).toBeVisible();
+    expect(screen.getByText("Atual: Novo")).toBeVisible();
+  });
+
+  it("exibe passagens e motivo preservado em lead convertido com histórico parcial", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/references")) return jsonResponse(references);
+      if (url.endsWith("/history"))
+        return jsonResponse([
+          {
+            id: "1",
+            event_order: 1,
+            to_status: "Desqualificado",
+            changed_at: "2026-01-01T02:00:00Z",
+          },
+          {
+            id: "2",
+            event_order: 2,
+            from_status: "Desqualificado",
+            to_status: "Qualificado",
+            changed_at: "2026-01-01T03:00:00Z",
+            disqualification_reason_snapshot: "Prazo",
+          },
+        ]);
+      if (url.startsWith("/api/tasks?")) return jsonResponse([]);
+      return jsonResponse({ ...storedLead, status: "Qualificado" });
+    });
+    render(<LeadForm leadId="lead-1" />);
+    fireEvent.click(await screen.findByText("Histórico de status (2)"));
+    expect(screen.getByText(/Histórico parcial/)).toBeVisible();
+    expect(screen.getByText(/Motivo: Prazo/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Desqualificado 1 dia/ }),
+    ).toBeDisabled();
+    for (const button of within(
+      screen.getByLabelText("Status do lead"),
+    ).getAllByRole("button"))
+      expect(button).toBeDisabled();
+  });
+
+  it("cria tarefa explícita, valida os campos e recarrega a lista sem alterar Comunicação", async () => {
+    const rows: unknown[] = [];
+    const mock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.endsWith("/references")) return jsonResponse(references);
+        if (url.endsWith("/history")) return jsonResponse([]);
+        if (url === "/api/tasks?lead_id=lead-1") return jsonResponse([...rows]);
+        if (url === "/api/tasks" && init?.method === "POST") {
+          rows.push({
+            ...JSON.parse(String(init.body)),
+            id: "t",
+            display_status: "Agendada",
+          });
+          return jsonResponse(rows[0], 201);
+        }
+        return jsonResponse(storedLead);
+      });
+    render(<LeadForm leadId="lead-1" />);
+    await screen.findByText("Nenhuma tarefa vinculada.");
+    const day = screen.getByLabelText("Data da próxima interação");
+    fireEvent.change(day, { target: { value: "2028-01-01" } });
+    fireEvent.click(screen.getByText("Criar Tarefa"));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByLabelText("Empresa")).toHaveValue(
+      storedLead.company_name,
+    );
+    expect(dialog.getByLabelText("Empresa")).toHaveAttribute("readonly");
+    fireEvent.change(dialog.getByLabelText("Duração (minutos)"), {
+      target: { value: "-2" },
+    });
+    fireEvent.click(dialog.getByText("Salvar"));
+    expect(dialog.getAllByRole("alert")).toHaveLength(3);
+    expect(rows).toHaveLength(0);
+    fireEvent.change(dialog.getByLabelText("Assunto *"), {
+      target: { value: "Retorno" },
+    });
+    fireEvent.change(dialog.getByLabelText("Tipo *"), {
+      target: { value: "Ligar" },
+    });
+    fireEvent.change(dialog.getByLabelText(/Data e hora/), {
+      target: { value: "2028-02-03T22:30" },
+    });
+    fireEvent.change(dialog.getByLabelText("Duração (minutos)"), {
+      target: { value: "25" },
+    });
+    fireEvent.click(dialog.getByText("Salvar"));
+    await waitFor(() =>
+      expect(document.querySelector("dialog")).not.toHaveAttribute("open"),
+    );
+    expect(screen.queryByText("Retorno")).toBeNull();
+    fireEvent.transitionEnd(document.querySelector("dialog")!, {
+      propertyName: "opacity",
+    });
+    expect(await screen.findByText("Retorno")).toBeVisible();
+    expect(screen.getByText("Ligar · Agendada")).toBeVisible();
+    expect(rows).toMatchObject([
+      {
+        context: { type: "lead", id: "lead-1" },
+        scheduled_at: "2028-02-04T01:30:00.000Z",
+        duration_minutes: 25,
+      },
+    ]);
+    expect(day).toHaveValue("2028-01-01");
+    fireEvent.click(screen.getByText("Criar Tarefa"));
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Cancelar"));
+    const closingDialog = document.querySelector("dialog")!;
+    expect(closingDialog).toBeInTheDocument();
+    fireEvent.transitionEnd(closingDialog, { propertyName: "opacity" });
+    expect(closingDialog).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      mock.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1);
+  });
+
   it("carrega o lead e preenche o formulário", async () => {
     mockEditFetch();
     render(<LeadForm leadId="lead-1" />);
@@ -555,21 +738,28 @@ describe("Edição de lead", () => {
     await screen.findByRole("heading", { level: 1, name: "Editar lead" });
 
     const status = screen.getByLabelText("Status do lead");
-    const options = within(status)
-      .getAllByRole("option")
-      .map((option) => option.textContent);
+    const buttons = within(status).getAllByRole("button");
+    const options = buttons.map(
+      (button) => button.querySelector("strong")?.textContent,
+    );
 
     expect(options).toEqual([
       "Novo",
       "Em contato",
       "Qualificando",
+      "Qualificado",
       "Reunião agendada",
       "Desqualificado",
     ]);
-    expect(options).not.toContain("Qualificado");
+    expect(buttons[0]).toBeDisabled();
+    expect(buttons[0]).toHaveAttribute("aria-current", "step");
+    expect(buttons[0]).toHaveClass("lead-phase--current");
+    expect(buttons[0]).toHaveAttribute("title", "Novo");
+    expect(buttons[1]).not.toHaveClass("lead-phase--current");
+    for (const button of buttons.slice(1)) expect(button).toBeEnabled();
   });
 
-  it("envia PUT com o status atual ao salvar", async () => {
+  it("salva o formulário sem sobrescrever o status da régua", async () => {
     const fetchMock = mockEditFetch();
     render(<LeadForm leadId="lead-1" />);
     await screen.findByRole("heading", { level: 1, name: "Editar lead" });
@@ -582,7 +772,8 @@ describe("Edição de lead", () => {
         String(url) === "/api/leads/lead-1" && init?.method === "PUT",
     );
     const body = JSON.parse(String(put?.[1]?.body));
-    expect(body).toMatchObject({ status: "Novo" });
+    expect(body).not.toHaveProperty("status");
+    expect(body).not.toHaveProperty("disqualification_reason");
   });
 
   it("pede o motivo ao escolher Desqualificado", async () => {
@@ -590,15 +781,25 @@ describe("Edição de lead", () => {
     render(<LeadForm leadId="lead-1" />);
     await screen.findByRole("heading", { level: 1, name: "Editar lead" });
 
-    fireEvent.change(screen.getByLabelText("Status do lead"), {
-      target: { value: "Desqualificado" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: /^Desqualificado/ }));
 
-    const reason = screen.getByLabelText("Motivo da desqualificação");
+    const reason = screen.getByLabelText("Motivo da desqualificação *");
     expect(reason).toBeRequired();
     expect(
-      within(reason).getAllByRole("option").map((option) => option.textContent),
+      within(reason)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
     ).toContain("Prazo");
+    fireEvent.change(reason, { target: { value: "Prazo" } });
+    fireEvent.click(screen.getByText("Confirmar desqualificação"));
+    expect(
+      await screen.findByText("Atual: Desqualificado · Motivo: Prazo"),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /^Qualificado/ }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Cancelar"));
+    expect(
+      screen.getByText("Atual: Desqualificado · Motivo: Prazo"),
+    ).toBeVisible();
   });
 
   it("mostra o erro quando o lead não carrega", async () => {
@@ -620,7 +821,7 @@ describe("Edição de lead", () => {
 });
 
 describe("Conversão do lead", () => {
-  it("mostra a seção de conversão em Em contato e envia a oportunidade", async () => {
+  it("abre o modal pela régua em Em contato e envia a oportunidade", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init) => {
@@ -629,6 +830,8 @@ describe("Conversão do lead", () => {
           return jsonResponse(references);
         if (url === "/api/leads/lead-1" && !init?.method)
           return jsonResponse({ ...storedLead, status: "Em contato" });
+        if (url.endsWith("/history") || url.startsWith("/api/tasks?"))
+          return jsonResponse([]);
         if (url === "/api/leads/lead-1/convert" && init?.method === "POST")
           return jsonResponse(
             {
@@ -642,23 +845,22 @@ describe("Conversão do lead", () => {
       });
     render(<LeadForm leadId="lead-1" />);
 
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Qualificado/ }),
+    );
     expect(
       await screen.findByRole("heading", { name: "Criar oportunidade" }),
     ).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Nome da oportunidade"), {
+    fireEvent.change(screen.getByLabelText("Nome da oportunidade *"), {
       target: { value: "Oportunidade ERP" },
     });
     fireEvent.change(screen.getByLabelText("Valor (R$)"), {
       target: { value: "250000.00" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Criar oportunidade" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
 
-    await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/oportunidades"),
-    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/oportunidades"));
 
     const call = fetchMock.mock.calls.find(
       ([url, init]) =>
@@ -688,6 +890,8 @@ describe("Conversão do lead", () => {
         return jsonResponse(references);
       if (url === "/api/leads/lead-1" && !init?.method)
         return jsonResponse({ ...storedLead, status: "Qualificando" });
+      if (url.endsWith("/history") || url.startsWith("/api/tasks?"))
+        return jsonResponse([]);
       if (url === "/api/leads/lead-1/convert" && init?.method === "POST")
         return jsonResponse(
           { error: "O lead não pode mais ser convertido." },
@@ -697,13 +901,13 @@ describe("Conversão do lead", () => {
     });
     render(<LeadForm leadId="lead-1" />);
 
-    await screen.findByRole("heading", { name: "Criar oportunidade" });
-    fireEvent.change(screen.getByLabelText("Nome da oportunidade"), {
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Qualificado/ }),
+    );
+    fireEvent.change(screen.getByLabelText("Nome da oportunidade *"), {
       target: { value: "Oportunidade" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Criar oportunidade" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "O lead não pode mais ser convertido.",
@@ -757,14 +961,18 @@ describe("Máscara de valores monetários", () => {
           return jsonResponse(references);
         if (url === "/api/leads/lead-1" && !init?.method)
           return jsonResponse({ ...storedLead, status: "Qualificando" });
+        if (url.endsWith("/history") || url.startsWith("/api/tasks?"))
+          return jsonResponse([]);
         if (url === "/api/leads/lead-1/convert" && init?.method === "POST")
           return jsonResponse({ opportunity_id: "opp-1" }, 201);
         throw new Error(`fetch inesperado: ${url}`);
       });
     render(<LeadForm leadId="lead-1" />);
 
-    await screen.findByRole("heading", { name: "Criar oportunidade" });
-    fireEvent.change(screen.getByLabelText("Nome da oportunidade"), {
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Qualificado/ }),
+    );
+    fireEvent.change(screen.getByLabelText("Nome da oportunidade *"), {
       target: { value: "Oportunidade ERP" },
     });
     fireEvent.change(screen.getByLabelText("Valor (R$)"), {
@@ -772,13 +980,9 @@ describe("Máscara de valores monetários", () => {
     });
     expect(screen.getByLabelText("Valor (R$)")).toHaveValue("250.000,00");
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Criar oportunidade" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
 
-    await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/oportunidades"),
-    );
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/oportunidades"));
     const call = fetchMock.mock.calls.find(
       ([url, init]) =>
         String(url) === "/api/leads/lead-1/convert" && init?.method === "POST",

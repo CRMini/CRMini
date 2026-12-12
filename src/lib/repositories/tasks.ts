@@ -5,8 +5,9 @@ export function listTasks(
   start: string | null,
   end: string | null,
   status: string | null,
+  leadId: string | null = null,
 ): Promise<Record<string, any>[]> {
-  return getRepositories().tasks.listTasks(start, end, status);
+  return getRepositories().tasks.listTasks(start, end, status, leadId);
 }
 
 export function getTask(id: string): Promise<Record<string, any> | null> {

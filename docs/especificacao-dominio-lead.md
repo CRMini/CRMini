@@ -4,8 +4,8 @@
 > Para retomar a implementação, consulte o [plano de Leads, §5](./plano-funcionalidades-leads.md#5-acompanhamento-da-implementação):
 > histórico/API e tarefas gerais estão entregues; Grid/Kanban e modal no Kanban
 > estão implementados, validados pelo usuário e commitados (referências no plano).
-> A Grid apenas exibe o status. Régua, tarefas na ficha e integração
-> do modal na ficha ainda estão pendentes.
+> A Grid apenas exibe o status. Régua, tarefas e modal na ficha implementados,
+> aguardando validação do usuário (D2, D3, D6 e D13 do plano aprovadas).
 > Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
 > especificação anterior de 23/11/2026 foi preservado.
 > Escopo: modelo de domínio do Lead (entidades, value objects, campos, enumerações,
@@ -172,7 +172,7 @@ O contato do Lead **não** mapeia 1:1 para `contacts`: `contacts` hoje não tem 
 | Data Próxima Interação | `next_interaction_date` | TEXT YYYY-MM-DD | não | data civil | 0..1 | |
 | Hora Próxima Interação | `next_interaction_time` | TEXT HH:MM | não | hora civil | 0..1 | QA-17 |
 
-**Tarefa vinculada ao Lead (implementada na tela geral).** A tarefa tem contexto
+**Tarefa vinculada ao Lead (tela geral e ficha).** A tarefa tem contexto
 `lead` e pode ser criada antes de existir empresa ou contato. A API grava tarefa e
 vínculo na mesma transação. Preencher a próxima interação não cria uma tarefa.
 Novas atividades aceitam `Tarefa`, `Ligar`, `Reunião`, `Almoço`, `Visita` e `WhatsApp`;
@@ -181,6 +181,11 @@ em minutos inteiros positivos. Os estados persistidos são `Agendada`, `Concluí
 e `Cancelada`; uma `Agendada` com instante de agendamento já passado aparece como
 `Atrasada`, independentemente da duração. Proprietário do Lead e Responsável da
 tarefa foram adiados até haver identidade confiável.
+
+Na Comunicação, **Criar Tarefa** usa a empresa salva do Lead, sem edição.
+As tarefas aparecem abaixo do Histórico de Contato por `created_at` decrescente
+(desempate por ID decrescente). Após converter, permanecem vinculadas ao Lead
+e visíveis na ficha e na lista geral, sem transferência ou cópia (D6/D13).
 
 **Agenda da listagem (D12 do plano, aprovada).** A agenda usa somente tarefas
 `Agendada` vinculadas explicitamente ao contexto `lead`, incluindo atrasadas.
@@ -299,7 +304,17 @@ Estados: `Novo`, `Em contato`, `Qualificando`, `Qualificado`, `Reunião agendada
   `Qualificado` nem criar empresa, contato ou oportunidade. Erro de validação
   mantém o modal e os dados informados para correção.
 - As transições entre os demais status seguem as regras abaixo. A persistência do
-  histórico está implementada; a contagem e a apresentação dos dias por fase são pendências da régua.
+  histórico alimenta a régua e o detalhe de cada passagem.
+
+**Régua e duração (D2/D3 do plano).** A ordem visual é a dos seis estados
+listados acima, como no Kanban. Não representa transições obrigatórias. As
+alterações de status são salvas separadamente dos campos da ficha.
+Por `event_order`, cada passagem conta as viradas de data em `America/Sao_Paulo`
+desde a entrada até a saída, sem incluir o dia da saída (mesmo dia = zero).
+A fase atual conta até hoje; `Qualificado` encerra a contagem na conversão.
+Somam-se as reentradas por status. Sem registro, exibir “—”. Histórico parcial
+começa na primeira observação disponível, sem reconstruir períodos anteriores
+à migração ou preencher lacunas.
 
 Tabela das transições manuais conhecidas:
 
@@ -435,8 +450,8 @@ estado anterior e erros preservam os valores. O modal mantém os campos existent
 sucesso, sem encerrar as decisões mais amplas D9/D11 do plano.
 A Grid exibe o status apenas como texto, sem dropdown nem modal; sua linha e
 os links da empresa abrem a ficha para edição.
-A ficha ainda mostra a seção legada abaixo do formulário somente em `Em contato`
-e `Qualificando`; integrá-la à régua e remover essa seção continuam pendentes.
+A régua da ficha usa o mesmo modal. Alterações locais da ficha precisam ser
+salvas antes de confirmar a conversão, que usa os dados persistidos.
 
 ---
 
@@ -499,10 +514,10 @@ este documento.
 | D-07 | `contacts` será **expandido** com endereço (23/11/2026) | QA-09 | §11.2: colunas novas de endereço em `contacts` (decidido, ainda não implementado) |
 | D-08 | Sem `UNIQUE` em e-mail; validar formato e, no máximo, avisar duplicidade na consulta/UI (23/11/2026) | QA-06 | §6.8: `contact_email` sem unicidade |
 | D-10 | A conversão exige `contact_first_name` e `contact_email` válido, ainda que o Lead possa ser salvo sem contato (23/11/2026) | QA-22 | §6.13, §7: pré-condição da transação; sobrenome opcional na composição de `full_name` |
-| D-11 | Usuário pode solicitar `Qualificado` a partir de qualquer status diferente de `Qualificado`, inclusive `Desqualificado` (09/12/2026) | — | §5–7: conversão abre ao selecionar o status na grid ou régua do topo; só efetiva no sucesso |
+| D-11 | Usuário pode solicitar `Qualificado` a partir de qualquer status diferente de `Qualificado`, inclusive `Desqualificado` (09/12/2026) | — | §5–7: conversão abre ao selecionar o status no Kanban ou régua do topo; só efetiva no sucesso |
 | D-12 | A seleção de `Qualificado` abre modal de conversão; cancelar restaura o status anterior, erro de validação mantém modal e dados, sem ação no rodapé (09/12/2026) | — | §5, §7: modal iniciado pela mudança de status; campos permanecem para correção; cancelamento não persiste a conversão |
 | D-13 | Ao converter de `Desqualificado`, preservar o motivo como histórico no próprio Lead (09/12/2026) | — | §5–7: snapshot do motivo é gravado no histórico de transição, na mesma transação; o campo corrente pode ser limpo para respeitar a constraint legado |
-| D-14 | O Lead deve manter histórico de transições e dados para duração em cada status (09/12/2026) | QA-23 | F1 implementou `lead_status_history` com origem, destino, instante, ordem e snapshot do motivo. A regra de contagem dos dias permanece separada. |
+| D-14 | O Lead deve manter histórico de transições e dados para duração em cada status (09/12/2026) | QA-23 | `lead_status_history` registra origem, destino, instante, ordem e snapshot do motivo. Contagem aprovada em §5. |
 
 ### 10.2 Questões abertas
 

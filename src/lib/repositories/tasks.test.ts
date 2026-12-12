@@ -356,6 +356,18 @@ describe("createTask", () => {
 });
 
 describe("listTasks", () => {
+  it("filtra pelo vínculo com o Lead e ordena por criação, não agendamento", async () => {
+    const task = taskWithContext({ type: "lead", id: leadId });
+    const first = await createTask(task);
+    await createTask(baseTask());
+    const last = await createTask({ ...task, scheduled_at: "2029-01-01T00:00:00Z" });
+    getDb().prepare("UPDATE tasks SET created_at = ? WHERE id = ?")
+      .run("2020-01-01T00:00:00.000Z", first!.id);
+    const rows = await listTasks(null, null, null, leadId);
+    expect(rows.map(row => row.id)).toEqual([last!.id, first!.id]);
+    expect(await listTasks(null, null, null, "outro")).toEqual([]);
+  });
+
   beforeEach(async () => {
     // Limites do dia civil 2026-10-12 em São Paulo: 03:00Z até 03:00Z do dia seguinte.
     await createTask({

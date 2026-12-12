@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import Field from "@/components/form-field";
+import { useAnimatedDialog } from "@/components/use-animated-dialog";
 import { LEAD_DISQUALIFICATION_REASONS } from "@/lib/lead-status";
 import { formatCurrencyInput, parseCurrencyInput } from "@/lib/masks";
 
@@ -12,14 +13,18 @@ export default function LeadStatusDialog({
   target,
   onClose,
   onSaved,
+  inRecord = false,
+  unsaved = false,
 }: {
   lead: { id: string; company_name: string };
   target: "Qualificado" | "Desqualificado";
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (reason?: string) => void;
+  inRecord?: boolean;
+  unsaved?: boolean;
 }) {
   const router = useRouter();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { dialog, close } = useAnimatedDialog();
   const titleId = useId();
   const reasonId = useId();
   const [reason, setReason] = useState("");
@@ -32,15 +37,9 @@ export default function LeadStatusDialog({
   const submitting = useRef(false);
   const converting = target === "Qualificado";
 
-  useEffect(() => {
-    const trigger = document.activeElement as HTMLElement | null;
-    dialog.current?.showModal();
-    return () => trigger?.focus();
-  }, []);
-
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || (converting && unsaved)) return;
     const invalid: Record<string, string> = {};
     if (!converting && !reason)
       invalid.reason = "Selecione o motivo da desqualificação.";
@@ -77,11 +76,13 @@ export default function LeadStatusDialog({
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.error || "Não foi possível salvar o lead.");
-      if (converting) {
-        router.push("/oportunidades");
-        router.refresh();
-      }
-      onSaved();
+      close(() => {
+        if (converting) {
+          router.push("/oportunidades");
+          router.refresh();
+        }
+        onSaved(converting ? undefined : reason);
+      });
     } catch (failure) {
       const message =
         failure instanceof Error
@@ -108,7 +109,7 @@ export default function LeadStatusDialog({
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        if (!submitting.current) onClose();
+        if (!submitting.current) close(onClose);
       }}
     >
       <form
@@ -148,9 +149,16 @@ export default function LeadStatusDialog({
                 error={errors.hours}
               />
             </div>
-            <Link className="text-link" href={`/leads/${lead.id}/editar`}>
-              Editar dados do contato na ficha do Lead
-            </Link>
+            {unsaved && (
+              <p className="form-error" role="alert">
+                Salve as alterações da ficha antes de converter o lead.
+              </p>
+            )}
+            {!inRecord && (
+              <Link className="text-link" href={`/leads/${lead.id}/editar`}>
+                Editar dados do contato na ficha do Lead
+              </Link>
+            )}
           </>
         ) : (
           <div className={`form-field${errors.reason ? " has-error" : ""}`}>
@@ -189,11 +197,14 @@ export default function LeadStatusDialog({
             type="button"
             className="filter-button"
             disabled={saving}
-            onClick={onClose}
+            onClick={() => close(onClose)}
           >
             Cancelar
           </button>
-          <button className="primary-button" disabled={saving}>
+          <button
+            className="primary-button"
+            disabled={saving || (converting && unsaved)}
+          >
             {saving
               ? "Salvando..."
               : converting
