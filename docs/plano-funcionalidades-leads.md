@@ -11,7 +11,13 @@
 > modais. Esse aceite não cobre itens não mencionados. Em confirmação posterior,
 > a usuária informou que uma conversão bem-sucedida funcionou como esperado:
 > nome obrigatório, valor/horas opcionais, campos restantes vazios/padrão e
-> navegação para `/oportunidades` (D9/D11).
+> navegação para `/oportunidades` (D9/D11). Também foram confirmadas as regras
+> de cancelamento, validação e prevenção de duplicidade em §3.5 e §4; isso não
+> equivale a aceite manual desses cenários.
+> Em confirmação posterior (13/12/2026), a usuária converteu manualmente um Lead
+> com origem `Outro` e confirmou `Outro — detalhe` no campo Empresa; também
+> confirmou que o job remoto do GitHub Actions passou. Não há run ID nem data
+> exata registrados. D10 e a validação remota ficam confirmadas nesses limites.
 > O quadro da §5 registra
 > o que foi entregue. A §3 e os critérios da §4 descrevem o escopo desejado, inclusive o que falta.
 
@@ -61,13 +67,13 @@ campos funcionais já descritos em `docs/especificacao-dominio-lead.md`:
 - **Qualificação comercial:** solução desejada, dor identificada, prioridade,
   previsão de prazo, budget e itens BANT.
 - **Comunicação:** histórico, tipo/canal da interação e próxima data/hora.
-- **Proprietário (adiado):** identificar a pessoa responsável pelo Lead quando
-  houver um modelo de identidade; não inferir um “usuário atual”.
+- **Proprietário (adiado):** identificar a pessoa responsável somente quando
+  houver usuários e identidade confiável; não inferir usuário nem aceitar
+  identidade livre/fictícia.
 
-Obrigatoriedades, opções e validações de domínio devem ser revisadas contra a
-especificação separada e confirmadas antes da implementação. O campo
-Proprietário ainda precisa de decisão sobre obrigatoriedade, possibilidade de
-alteração, busca por opções e se é apenas texto ou referência futura a usuário.
+Obrigatoriedades, opções e validações de domínio seguem a especificação separada.
+Proprietário/Responsável permanecem adiados até existir identidade confiável;
+não se implementa atribuição por texto livre ou fictício.
 
 ### 3.2 Grid/Kanban
 
@@ -201,8 +207,9 @@ da oportunidade obrigatório; valor e horas opcionais. Empresa e contato são
 gerados a partir do Lead persistido; demais campos da oportunidade ficam vazios
 ou com os padrões (`BRL`, `Em andamento`, data de abertura). **D11 aprovada:**
 após sucesso, ir à listagem `/oportunidades`. A usuária confirmou que uma
-conversão bem-sucedida funcionou como esperado com esses campos e destino; isso
-não confirma validação, cancelamento, repetição, outras origens ou cenários não mencionados.
+conversão bem-sucedida funcionou como esperado com esses campos e destino.
+Também confirmou as regras a seguir; essa confirmação define o comportamento,
+mas não constitui aceite manual de cada cenário:
 
 Comportamento requerido:
 
@@ -224,6 +231,12 @@ Comportamento requerido:
    parcialmente gravados.
 7. Evitar conversão duplicada se houver envio repetido ou conflito de estado.
 
+**Regras confirmadas para esses cenários:** cancelar fecha o modal e restaura
+status e motivo anteriores sem persistir registros ou transição parcial; erro
+de validação mantém modal e valores, com erros junto aos campos; reenvio ou
+conflito de estado não cria segunda conversão. Em caso de origem
+`Desqualificado`, o motivo permanece no histórico quando a conversão tem sucesso.
+
 O repositório atual já converte em transação, cria empresa antes do contato e
 oportunidade, e usa as FKs para assegurar a associação empresa/contato. A
 interface usa o modal; a API aceita as origens previstas. As tarefas ficam no
@@ -231,8 +244,8 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
 
 ## 4. Critérios de aceitação
 
-1. A ficha cria e edita os campos de escopo acordados, incluindo Proprietário,
-   sem inventar uma identidade autenticada.
+1. A ficha cria e edita os campos de escopo acordados; Proprietário fica adiado
+   até haver usuários e identidade confiável, sem atribuição livre ou fictícia.
 2. A Grid apresenta nome fantasia, contato, última atualização, status e
     Proprietário/responsável; a linha abre a ficha por mouse/toque e o link da
     empresa permite edição por teclado, sem botão de lápis redundante.
@@ -291,11 +304,11 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
 | F2b — Ciclo de vida e tela geral de tarefas | Concluída | Migrations SQLite 010 / PostgreSQL 004 (`343da9c`), validação, API e OpenAPI (`f18340f`), listagem e edição em `/tarefas` (`56856d6`). |
 | Grid/Kanban | Aceite manual registrado (13/12/2026) | Usuária confirmou Grid/Kanban, status somente leitura e abertura da ficha pelo registro/card. D4/D12 aprovadas. |
 | Ficha do Lead | Aceite manual registrado (13/12/2026) | Usuária confirmou ficha e fluxos abrangidos: régua/alteração de status, modal de qualificação, criação/listagem de tarefa e comportamento visual dos modais. D2/D3/D6/D13 aprovadas. |
-| Modal de qualificação/conversão | Aceite manual da conversão bem-sucedida registrado (13/12/2026) | Usuária informou que a conversão concluída funcionou como esperado: nome obrigatório, valor/horas opcionais, demais campos vazios/padrão e navegação para `/oportunidades` (D9/D11). Não presumir cobertura de validação, cancelamento, repetição ou outras origens. Alterações locais precisam ser salvas antes da conversão. |
+| Modal de qualificação/conversão | Aceite manual da conversão bem-sucedida registrado (13/12/2026) | Usuária informou que a conversão concluída funcionou como esperado: nome obrigatório, valor/horas opcionais, demais campos vazios/padrão e navegação para `/oportunidades` (D9/D11). Cancelamento restaura status/motivo sem persistência parcial; validação mantém modal/valores e mostra erros; repetição/conflito não duplica registros. Relato manual cobre sucesso, não os demais cenários. Alterações locais precisam ser salvas antes da conversão. |
 | Animação dos modais | Aceita visualmente no escopo da validação manual | Implementada em `342761b`, `a2e64bf`, com testes automatizados e respeito a `prefers-reduced-motion`; aceite visual manual dos modais informado pela usuária. |
 | Grid responsiva (601–900px) | Aceite manual registrado no escopo da Grid | `be5c334`: células posicionadas para evitar sobreposição. A validação manual da Grid foi confirmada; não extrapolar para larguras ou cenários não mencionados. |
-| Proprietário do Lead e Responsável da tarefa | Adiados | Sem atribuição provisória enquanto não houver identidade confiável. |
-| PostgreSQL real | Validação local concluída (13/12/2026) | `npm run test:postgres`: 117 testes passaram inicialmente e 120 após D10, em container isolado PostgreSQL 17, incluindo testes reais dos repositórios e suíte de migrations. O runner cria seu próprio serviço Docker. CI está configurado; a execução remota só poderá ser observada após push/CI. |
+| Proprietário do Lead e Responsável da tarefa | Adiados | Aguardar usuários/identidade confiável; sem nome livre ou identidade fictícia. |
+| PostgreSQL real e CI | Validação concluída | `npm run test:postgres`: 117 testes passaram inicialmente e 120 após D10, em container isolado PostgreSQL 17. A usuária confirmou que o job remoto do GitHub Actions passou; sem run ID ou data exata registrados. |
 
 **Aceite manual (13/12/2026):** a usuária confirmou que a validação manual da
 ficha e dos fluxos abrangidos está funcionando como esperado. O aceite inclui
@@ -304,13 +317,16 @@ régua e alteração de status; modal de qualificação; criação e listagem de
 e comportamento visual dos modais. Em confirmação posterior, informou que uma
 conversão bem-sucedida funcionou como esperado: nome obrigatório, valor/horas
 opcionais, demais campos vazios/padrão e navegação para `/oportunidades`
-(D9/D11). Não se presumem testes de validação, cancelamento, repetição, outras
-origens ou cenários não citados. Proprietário/Responsável seguem adiados.
+(D9/D11). As regras de validação, cancelamento e prevenção de duplicidade estão
+confirmadas, mas o relato manual não atesta teste desses cenários. Proprietário/
+Responsável seguem adiados até existirem usuários e identidade confiável, sem
+atribuição por texto livre ou identidade fictícia.
 PostgreSQL real validado localmente em 13/12/2026: `npm run test:postgres`
 passou com 117 testes inicialmente e 120 após D10 em container isolado
 PostgreSQL 17, incluindo testes reais dos repositórios e suíte de migrations.
 O runner cria seu próprio serviço Docker.
-CI está configurado, mas sua execução remota só será observável após push/CI.
+Job remoto do GitHub Actions confirmado como aprovado pela usuária; sem run ID
+ou data exata registrados.
 
 **Validação técnica integrada reportada (12/12/2026):** os testes direcionados
 passaram (473/473). `npm test`: 2.027 passaram e 104 foram pulados. `npm run
@@ -376,9 +392,10 @@ na [especificação de domínio](./especificacao-dominio-lead.md).
 
 ### Retomada para a próxima sessão
 
-1. A validação local de PostgreSQL real foi concluída; observar a execução remota
-   do job GitHub Actions após push/CI, sem presumir que já ocorreu.
-2. Proprietário/Responsável permanecem adiados até existir identidade confiável.
+1. A validação local e o job remoto GitHub Actions foram confirmados; não há
+   execução CI pendente de observação.
+2. Proprietário/Responsável permanecem adiados até existirem usuários e
+   identidade confiável; sem nome livre ou fictício.
    Captura de último contato real também não faz parte desta entrega. Manter Grid
    e Kanban com status somente leitura.
 
@@ -427,17 +444,17 @@ na [especificação de domínio](./especificacao-dominio-lead.md).
 | **D2** | Quais fases na régua? | Aprovado: seis status do Lead na ordem do Kanban (§3.2). |
 | **D3** | Como contar e exibir duração? | Aprovado: dias corridos em São Paulo e soma das reentradas (§3.3). |
 | **D4** | Como apresentar Grid e Kanban? | Aprovado: Grid inicial, alternância com filtros compartilhados, sem persistência da preferência; seis colunas lado a lado com rolagem horizontal restrita ao quadro em todas as larguras (§3.2). |
-| **D5** | Proprietário | Campo adiado; não implementar nome livre como substituto de identidade. |
+| **D5** | Proprietário | Confirmado: adiar até existirem usuários/identidade confiável; sem nome livre ou identidade fictícia. |
 | **D6** | Vínculo da tarefa ao Lead | Aprovado: manter no Lead após conversão, sem duplicar. |
 | **D7** | Qual comportamento da próxima interação da Comunicação em relação à tarefa? | Criar tarefa é uma ação explícita pelo botão **Criar Tarefa**; não criar/atualizar tarefa implicitamente ao preencher a próxima interação. Se for necessária sincronização ou associação entre os campos, definir regra para evitar duplicidades. |
-| **D8** | O que significa “Comunicação” além do histórico interno? | Confirmar se envolve apenas registro de canal/histórico ou envio/integradores; integração externa não existe no comportamento inspecionado. |
+| **D8** | Comunicação exige integração externa (e-mail/WhatsApp)? | Esta etapa é registro interno sem envio/sincronização; eventual integração fica como decisão futura, fora do escopo atual. |
 | **D9** | Que campos do formulário de oportunidade serão obrigatórios no modal? | Aprovado (13/12/2026): manter nome obrigatório, valor e horas opcionais; empresa/contato vêm do Lead; demais campos de oportunidade vazios/padrão. Sem expandir o modal. |
 | **D10** | Que dados do Lead são copiados para oportunidade, empresa, contato ou tarefa? | Resolvido (13/12/2026): copiar ao máximo os campos com correspondência direta para Empresa e Contato; `lead_source_id` resolve o nome em `companies.lead_source`, com `Outro — <detalhe>` quando a origem é Outro e há `lead_source_other` (sem duplicá-lo em outro campo). Origens regulares mantêm seu nome. Qualificação e Comunicação continuam somente no Lead, sem cópia para Empresa, Contato, Oportunidade ou Tarefa. Tarefas permanecem vinculadas ao Lead, sem mudança nem duplicação. Oportunidade segue D9. Mapeamento detalhado na especificação §7. |
 | **D11** | Que destino após conversão? | Aprovado (13/12/2026): navegar para `/oportunidades` após sucesso. |
 | **D12** | Qual data rege a ordenação dos cards Kanban? | Aprovado: menor instante de tarefa Agendada do Lead (inclui atrasadas); reunião inclui Reunião/compromisso. Comunicação não é fallback; sem data ao final; desempate por nome fantasia/razão social e ID. Último contato: Não registrado, sem inferência (§3.2). |
 | **D13** | Como definir “mais recentes primeiro” na lista de tarefas da ficha? | Aprovado: criação decrescente. |
 | **D14** | Atraso | Implementado: somente `Agendada` com `scheduled_at` anterior ao instante atual aparece como `Atrasada`. Comparação por instante UTC; exibição em São Paulo. |
-| **D15** | Responsável da tarefa | Campo adiado enquanto não houver identidade confiável. |
+| **D15** | Responsável da tarefa | Confirmado: adiar até existirem usuários/identidade confiável; sem nome livre ou identidade fictícia. |
 | **D16** | Duração | Implementada como `duration_minutes`: estimativa opcional em minutos inteiros positivos, sem efeito no atraso. |
 
 ## 9. Referências consultadas

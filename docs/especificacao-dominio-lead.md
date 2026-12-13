@@ -9,13 +9,14 @@
 > posterior, a usuária informou que uma conversão bem-sucedida ocorreu e tudo
 > funcionou como esperado: nome obrigatório, valor/horas opcionais, campos
 > restantes vazios/padrão e navegação para `/oportunidades` (D9/D11, aprovadas
-> em 13/12/2026). Não se presumem testes de validação, cancelamento, repetição,
-> outras origens ou cenários não citados. Proprietário/Responsável estão adiados.
+> em 13/12/2026). Também foram confirmadas as regras de cancelamento, validação
+> e prevenção de duplicidade (§5–7); isso não afirma aceite manual desses cenários.
+> Proprietário/Responsável estão adiados até haver usuários.
 > Validação local PostgreSQL real concluída em 13/12/2026: `npm run test:postgres`
 > passou com 117 testes em container isolado PostgreSQL 17; após D10, nova
 > execução passou com 120 testes. O runner cria seu próprio serviço Docker.
-> CI está configurado; a execução remota só será
-> observável após push/CI. Consulte o plano
+> A usuária confirmou que o job remoto do GitHub Actions passou; sem run ID nem
+> data exata registrados. Consulte o plano
 > para entregas, limites de validação e próximos passos.
 > Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
 > especificação anterior de 23/11/2026 foi preservado.
@@ -156,8 +157,9 @@ passa a ser regra de domínio condicional (§6.9), não obrigatoriedade de colun
 | Telefone / WhatsApp | `contact_phone` | TEXT | não | telefone (máscara) | 0..1 | 1 campo para telefone/WhatsApp no Lead |
 | Cargo | `contact_job_title_id` | TEXT → ref | não | lista extensível (seed 30) | 0..1 | "adicionar opção" |
 
-O contato do Lead **não** mapeia 1:1 para `contacts`: `contacts` hoje não tem colunas de endereço
-(será expandido — D-07) nem separa nome/sobrenome (usa `full_name`). Ver §11.
+O contato do Lead **não** mapeia 1:1 para `contacts`: embora `contacts` armazene
+endereço desde a migration D-07, não separa nome/sobrenome (usa `full_name`).
+Na conversão, os campos de endereço do contato são copiados para `contacts`; ver §7.
 
 ### 3.3 Qualificação comercial (value object inline)
 
@@ -436,6 +438,12 @@ Lead. Comunicação e qualificação não são copiadas para Empresa, Contato,
 Oportunidade ou Tarefas; tarefas existentes permanecem vinculadas ao Lead,
 sem transferência ou duplicação.
 
+**Verificação manual posterior (13/12/2026):** a usuária converteu um Lead com
+origem `Outro` e confirmou o valor `Outro — detalhe` na Empresa. Também confirmou
+que o job remoto do GitHub Actions passou; não há run ID nem data exata
+registrados. As regras de cancelamento, validação e duplicidade foram
+confirmadas separadamente; isso não significa teste manual desses cenários.
+
 **O que permanece exclusivo do Lead (não é copiado para empresa/contato/oportunidade/tarefa):**
 `priority`, `expected_timeframe`, o bloco BANT completo, `budget`,
 `desired_solution`, `identified_pain`, o histórico do motivo de
@@ -481,13 +489,15 @@ registro/card; régua e alteração de status; modal de qualificação; criaçã
 listagem de tarefa; e comportamento visual dos modais. Em confirmação posterior,
 a usuária informou que uma conversão bem-sucedida ocorreu e tudo funcionou como
 esperado: nome obrigatório, valor/horas opcionais, demais campos vazios/padrão e
-navegação para `/oportunidades` (D9/D11, aprovadas em 13/12/2026). Não se
-presumem testes de validação, cancelamento, repetição, outras origens ou cenários
-não citados. Proprietário do Lead e Responsável da tarefa seguem adiados até
-haver identidade confiável. A validação local PostgreSQL real foi concluída em
+navegação para `/oportunidades` (D9/D11, aprovadas em 13/12/2026). As regras de
+validação, cancelamento e prevenção de duplicidade estão confirmadas, mas isso
+não equivale a aceite manual. Proprietário e Responsável seguem adiados até
+existirem usuários/identidade confiável, sem identidade livre ou fictícia. A
+validação local PostgreSQL real foi concluída em
 13/12/2026 com 117 testes em container isolado PostgreSQL 17 (`npm run
-test:postgres`); após D10, nova execução passou com 120 testes. Acompanhar
-a execução remota do CI após push, sem afirmar que já ocorreu.
+test:postgres`); após D10, nova execução passou com 120 testes. O job remoto do
+GitHub Actions foi confirmado como aprovado pela usuária; não há run ID nem
+data exata registrados.
 
 ---
 
@@ -529,8 +539,8 @@ motivo de desqualificação. Riscos comerciais se vazarem.
 de API desnecessárias; manter dados no banco local; minimizar o que é copiado entre Lead e
 oportunidade (copiar só o necessário à §7); considerar que "Dados Inválidos" como motivo de
 desqualificação não exige guardar o dado inválido para provar o motivo. A decisão D-07 (expandir
-`contacts` com endereço) **amplia a superfície de dado pessoal persistido**: o endereço do
-contato passa a ser copiado para `contacts` na conversão e deve entrar na minimização/retensão,
+`contacts` com endereço, já implementada, **amplia a superfície de dado pessoal persistido**:
+o endereço do contato é copiado para `contacts` na conversão e deve entrar na minimização/retensão,
 não apenas no Lead. A definição de base legal (consentimento/legítimo interesse) é externa a
 este documento.
 
@@ -547,7 +557,7 @@ este documento.
 | D-03 | Após converter, o Lead permanece `Qualificado` (sem estado "Convertido") (23/11/2026) | QA-03 | §5, §6: `Qualificado` + `converted_at`/`opportunity_id` preenchidos |
 | D-05 | Bloco `contact_*` inteiro é **opcional** no Lead (23/11/2026) | QA-16 | §3.2: todos nullable; `contact_same_address` default sugerido `1`, não decidido |
 | D-06 | Qualificação Comercial e Comunicação são **opcionais** (23/11/2026) | QA-18 | §3.3, §3.4: todos nullable |
-| D-07 | `contacts` será **expandido** com endereço (23/11/2026) | QA-09 | §11.2: colunas novas de endereço em `contacts` (decidido, ainda não implementado) |
+| D-07 | `contacts` foi **expandida** com endereço (decisão de 23/11/2026, implementada) | QA-09 | Migration SQLite 005; schema ativo e conversão copiam endereço para `contacts` (§7, §11.2). |
 | D-08 | Sem `UNIQUE` em e-mail; validar formato e, no máximo, avisar duplicidade na consulta/UI (23/11/2026) | QA-06 | §6.8: `contact_email` sem unicidade |
 | D-10 | A conversão exige `contact_first_name` e `contact_email` válido, ainda que o Lead possa ser salvo sem contato (23/11/2026) | QA-22 | §6.13, §7: pré-condição da transação; sobrenome opcional na composição de `full_name` |
 | D-11 | Usuário pode solicitar `Qualificado` a partir de qualquer status diferente de `Qualificado`, inclusive `Desqualificado` (09/12/2026) | — | §5–7: conversão abre ao selecionar o status na régua do topo; só efetiva no sucesso |
@@ -557,18 +567,26 @@ este documento.
 
 ### 10.2 Questões abertas
 
+As confirmações abaixo fecham as questões de domínio não bloqueantes levantadas
+na análise. A coluna final indica apenas em que circunstância uma decisão já
+registrada poderia ser reavaliada; não representa pendência para esta entrega.
+Integrações externas de Comunicação permanecem fora do escopo e só serão
+especificadas se surgir requisito futuro (QA-08). Atribuição de Proprietário e
+Responsável também segue adiada até existirem usuários e identidade confiável
+(D5/D15); não usar identidade livre ou fictícia.
+
 | # | Pergunta | Por que importa | Recomendação | Classificação | Se a resposta for outra |
 |---|---|---|---|---|---|
-| QA-07 | CNPJ do Lead deve ser único? | AGENTS.md proíbe inventar unicidade | **Não**; apenas validar formato | Não bloqueia | Se único, verificar duplicados existentes antes do índice |
-| QA-08 | Como a Comunicação do Lead é levada à oportunidade ("se possível")? `Tipo de Interação` não mapeia 1:1 para `tasks.contact_type` | Afeta o que é copiado e onde | Decidir o que copiar e se próxima interação cria tarefa; não presumir envio ou criação automática | Não bloqueia enquanto a decisão estiver explícita no fluxo implementado | Se não levar nada, a Comunicação permanece exclusiva do Lead |
-| QA-10 | Lead pede Nome/Sobrenome separados; `contacts` usa `full_name` | Define a composição na conversão | Compor `full_name = contact_first_name + " " + contact_last_name`; se o CRM evoluir para Nome/Sobrenome, reavaliar `contacts` | Não bloqueia | Se separar em `contacts`, migration e migração de dados |
-| QA-11 | O Lead tem exatamente um contato, ou pode ter vários? (contato agora é opcional) | Afeta a cardinalidade do value object e a conversão | Exatamente um quando houver (a fonte só descreve um) | Não bloqueia | Se N contatos, modelo passa a tabela filha e a conversão cria N linhas |
-| QA-12 | "Origem do Lead" e "Origem do Contato" usam a mesma lista — é a mesma tabela de referência? | Evita duas listas duplicadas | Compartilhar uma lista de origem entre Lead e Contato | Não bloqueia | Se distintas, duas tabelas de referência |
-| QA-13 | A lista de UFs da fonte omite SP, SE e TO (lista com 24); a ficha de Empresa diz "27 UFs" | Define o enum de `state` | Usar as 27 UFs oficiais (incluir SP, SE, TO) | Não bloqueia (correção óbvia) | Se mantiver a lista literal, usuários de SP/SE/TO não conseguem cadastrar |
-| QA-14 | Budget do Lead é sempre BRL ou reusa o enum de moedas (`BRL/USD/EUR/PES`)? | Afeta o tipo de `budget` | BRL fixo no Lead (a fonte diz "moeda BRL") | Não bloqueia | Se multimoeda, adicionar `budget_currency` como em `opportunities` |
-| QA-17 | "Hora da Próxima Interação" é hora civil (HH:MM) sem fuso? A "próxima interação" pode ser data passada? | Define tipo e validação | Hora civil `HH:MM`; data pode ser hoje ou futura (é agenda, não histórico) | Não bloqueia | Se exigir instante, armazenar ISO-8601 com fuso |
-| QA-19 | "Tipo de Integração" é o canal da próxima interação (Ligação/E-mail/WhatsApp/Reunião/Demonstração) ou uma integração de sistema? | O rótulo sugere integração, mas os valores são canais de contato | Tratar como canal da próxima interação; rótulo "Tipo de Interação" | Não bloqueia | Se for integração de sistema, é outro conceito e outro campo |
-| QA-20 | O Lead tem desativação (soft delete) como `clients`/`contacts`, ou só sai de cena por `Desqualificado`? | Define `is_active` e o filtro padrão das listagens | Manter `is_active` por consistência com o repositório, com `Desqualificado` como estado de negócio distinto | Não bloqueia | Se não houver desativação, remover `is_active` e ajustar listagem/filtros |
+| QA-07 | CNPJ do Lead deve ser único? | AGENTS.md proíbe inventar unicidade | Confirmado: não; apenas validar formato | Decidido, não bloqueante | Reavaliar apenas com novo requisito e análise prévia de duplicados |
+| QA-08 | Há integração externa de Comunicação (e-mail/WhatsApp) além do registro interno? | Define se há envio/sincronização fora do CRM | Confirmado: sem integração externa nesta etapa; Comunicação é registro interno e não cria tarefa automaticamente | Decisão futura, não bloqueante | Reabrir somente se surgir requisito; especificar antes de implementar |
+| QA-10 | Lead pede Nome/Sobrenome separados; `contacts` usa `full_name` | Define a composição na conversão | Confirmado: compor `full_name` com nome e sobrenome, se houver | Decidido, não bloqueante | Se o modelo de contatos mudar, avaliar migration e migração de dados |
+| QA-11 | O Lead tem exatamente um contato, ou pode ter vários? (contato agora é opcional) | Afeta a cardinalidade do value object e a conversão | Confirmado: um contato quando houver | Decidido, não bloqueante | Reavaliar cardinalidade se surgir requisito para múltiplos contatos |
+| QA-12 | "Origem do Lead" e "Origem do Contato" usam a mesma lista — é a mesma tabela de referência? | Evita duas listas duplicadas | Confirmado: compartilhar uma lista de origem | Decidido, não bloqueante | Reavaliar somente se o domínio exigir valores distintos |
+| QA-13 | A lista de UFs da fonte omite SP, SE e TO (lista com 24); a ficha de Empresa diz "27 UFs" | Define o enum de `state` | Confirmado: usar as 27 UFs oficiais, incluindo SP, SE e TO | Decidido, não bloqueante | — |
+| QA-14 | Budget do Lead é sempre BRL ou reusa o enum de moedas (`BRL/USD/EUR/PES`)? | Afeta o tipo de `budget` | Confirmado: BRL fixo no Lead | Decidido, não bloqueante | Reavaliar se surgir requisito multimoeda |
+| QA-17 | "Hora da Próxima Interação" é hora civil (HH:MM) sem fuso? A "próxima interação" pode ser data passada? | Define tipo e validação | Confirmado: hora civil HH:MM; data pode ser hoje ou futura | Decidido, não bloqueante | Reavaliar somente se o campo passar a representar um instante |
+| QA-19 | "Tipo de Integração" é o canal da próxima interação ou uma integração de sistema? | O rótulo sugere integração, mas os valores são canais de contato | Confirmado: representa canal/tipo da próxima interação; não é integração externa | Decidido, não bloqueante | Reabrir se surgir requisito de integração de sistema |
+| QA-20 | O Lead tem desativação (soft delete) como `clients`/`contacts`, ou só sai de cena por `Desqualificado`? | Define `is_active` e o filtro padrão das listagens | Confirmado: manter `is_active`; desqualificação é estado de negócio distinto | Decidido, não bloqueante | Reavaliar apenas com mudança explícita de requisito |
 
 ---
 
@@ -603,7 +621,7 @@ este documento.
 | Departamento | não existe | coluna nova |
 | E-mail corporativo (com duplicidade) | existe `email` (sem unicidade) | colisão de regra — decidido sem UNIQUE (D-08) |
 | Telefone fixo / Celular/WhatsApp | existem `phone` e `mobile` | reuso |
-| Endereço completo do contato | **não existe** (nenhuma coluna de endereço) | colunas novas — decidido (D-07), não implementado |
+| Endereço completo do contato | Existe desde a migration 005 (rua, número, complemento, bairro, cidade, estado, CEP e país) | A conversão copia o endereço próprio do contato; quando `contact_same_address = 1`, copia o endereço da empresa (§7). |
 | Idioma preferencial | não existe | coluna nova |
 | Papel no processo de compra | não existe | coluna nova (enum) |
 | Nível de relacionamento | não existe | coluna nova (enum) |
