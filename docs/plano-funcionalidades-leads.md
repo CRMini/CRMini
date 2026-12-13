@@ -8,9 +8,10 @@
 > A **ficha do Lead** foi implementada; D2/D3/D6/D13 foram aprovadas, mas a
 > usuária confirmou manualmente o comportamento da ficha e fluxos: régua/status,
 > modal de qualificação, criação/listagem de tarefas e comportamento visual dos
-> modais. Esse aceite não cobre conversão concluída nem itens não mencionados.
-> D9/D11 foram aprovadas: manter o modal atual e navegar para `/oportunidades`
-> após sucesso. O aceite manual anterior não confirma conversão concluída.
+> modais. Esse aceite não cobre itens não mencionados. Em confirmação posterior,
+> a usuária informou que uma conversão bem-sucedida funcionou como esperado:
+> nome obrigatório, valor/horas opcionais, campos restantes vazios/padrão e
+> navegação para `/oportunidades` (D9/D11).
 > O quadro da §5 registra
 > o que foi entregue. A §3 e os critérios da §4 descrevem o escopo desejado, inclusive o que falta.
 
@@ -199,8 +200,9 @@ existente e permitir correção de validação sem descartar o que foi preenchid
 da oportunidade obrigatório; valor e horas opcionais. Empresa e contato são
 gerados a partir do Lead persistido; demais campos da oportunidade ficam vazios
 ou com os padrões (`BRL`, `Em andamento`, data de abertura). **D11 aprovada:**
-após sucesso, ir à listagem `/oportunidades`. Não há aceite manual registrado
-da conversão concluída.
+após sucesso, ir à listagem `/oportunidades`. A usuária confirmou que uma
+conversão bem-sucedida funcionou como esperado com esses campos e destino; isso
+não confirma validação, cancelamento, repetição, outras origens ou cenários não mencionados.
 
 Comportamento requerido:
 
@@ -289,20 +291,23 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
 | F2b — Ciclo de vida e tela geral de tarefas | Concluída | Migrations SQLite 010 / PostgreSQL 004 (`343da9c`), validação, API e OpenAPI (`f18340f`), listagem e edição em `/tarefas` (`56856d6`). |
 | Grid/Kanban | Aceite manual registrado (13/12/2026) | Usuária confirmou Grid/Kanban, status somente leitura e abertura da ficha pelo registro/card. D4/D12 aprovadas. |
 | Ficha do Lead | Aceite manual registrado (13/12/2026) | Usuária confirmou ficha e fluxos abrangidos: régua/alteração de status, modal de qualificação, criação/listagem de tarefa e comportamento visual dos modais. D2/D3/D6/D13 aprovadas. |
-| Modal de qualificação/conversão | Parcialmente aceito; conversão não confirmada | Usuária aceitou manualmente o fluxo/modal dentro do escopo informado. Isso não confirma conversão bem-sucedida. D9/D11 aprovadas em 13/12/2026 (campos atuais, destino `/oportunidades`); alterações locais precisam ser salvas antes da conversão. |
+| Modal de qualificação/conversão | Aceite manual da conversão bem-sucedida registrado (13/12/2026) | Usuária informou que a conversão concluída funcionou como esperado: nome obrigatório, valor/horas opcionais, demais campos vazios/padrão e navegação para `/oportunidades` (D9/D11). Não presumir cobertura de validação, cancelamento, repetição ou outras origens. Alterações locais precisam ser salvas antes da conversão. |
 | Animação dos modais | Aceita visualmente no escopo da validação manual | Implementada em `342761b`, `a2e64bf`, com testes automatizados e respeito a `prefers-reduced-motion`; aceite visual manual dos modais informado pela usuária. |
 | Grid responsiva (601–900px) | Aceite manual registrado no escopo da Grid | `be5c334`: células posicionadas para evitar sobreposição. A validação manual da Grid foi confirmada; não extrapolar para larguras ou cenários não mencionados. |
 | Proprietário do Lead e Responsável da tarefa | Adiados | Sem atribuição provisória enquanto não houver identidade confiável. |
-| PostgreSQL real | Pendente se `CRM_TEST_POSTGRES_URL` não estiver disponível | Executar validação contra banco descartável quando a variável estiver configurada. |
+| PostgreSQL real | Pendente | Retomar validação contra banco descartável se `CRM_TEST_POSTGRES_URL` estiver disponível; caso contrário, registrar a limitação e manter a pendência. |
 
 **Aceite manual (13/12/2026):** a usuária confirmou que a validação manual da
 ficha e dos fluxos abrangidos está funcionando como esperado. O aceite inclui
 Grid/Kanban com status somente leitura e abertura da ficha pelo registro/card;
 régua e alteração de status; modal de qualificação; criação e listagem de tarefas;
-e comportamento visual dos modais. Não registra confirmação de conversão
-bem-sucedida, nem valida itens além dos citados. D9/D11 foram aprovadas
-separadamente: campos atuais do modal e destino `/oportunidades`. Proprietário/Responsável seguem
-adiados. PostgreSQL real permanece pendente caso `CRM_TEST_POSTGRES_URL` não exista.
+e comportamento visual dos modais. Em confirmação posterior, informou que uma
+conversão bem-sucedida funcionou como esperado: nome obrigatório, valor/horas
+opcionais, demais campos vazios/padrão e navegação para `/oportunidades`
+(D9/D11). Não se presumem testes de validação, cancelamento, repetição, outras
+origens ou cenários não citados. Proprietário/Responsável seguem adiados.
+PostgreSQL real permanece pendente até validação em banco descartável se
+`CRM_TEST_POSTGRES_URL` estiver disponível; caso contrário, registrar a limitação.
 
 **Validação técnica integrada reportada (12/12/2026):** os testes direcionados
 passaram (473/473). `npm test`: 2.027 passaram e 104 foram pulados. `npm run
@@ -312,9 +317,9 @@ executado porque `CRM_TEST_POSTGRES_URL` não estava disponível.
 
 Os testes automatizados e a inspeção anterior que não chegou às telas (Electron
 travado em `Page.enable`) não substituem o aceite manual registrado acima. O
-aceite manual limita-se aos itens explicitamente confirmados; não afirma teste de
-conversão bem-sucedida nem de outros cenários visuais. D9/D11 foram aprovadas
-posteriormente, sem ampliar o escopo do aceite manual.
+aceite manual limita-se aos itens explicitamente confirmados; a conversão
+bem-sucedida foi confirmada posteriormente, sem afirmar teste de validação,
+cancelamento, repetição, outras origens ou cenários não citados.
 
 **Validação técnica da ficha (11/12/2026, antes dos commits de animação e
 responsividade):** `npm test` e `npm run coverage`:
@@ -368,12 +373,10 @@ na [especificação de domínio](./especificacao-dominio-lead.md).
 
 ### Retomada para a próxima sessão
 
-1. Validar manualmente a conversão bem-sucedida com D9/D11 aprovadas, sem
-   presumir aceite desse cenário.
-2. Executar validação contra PostgreSQL real em banco descartável se
+1. Executar validação contra PostgreSQL real em banco descartável se
    `CRM_TEST_POSTGRES_URL` estiver disponível; se não existir, registrar essa
    limitação e manter a pendência.
-3. Proprietário/Responsável permanecem adiados até existir identidade confiável.
+2. Proprietário/Responsável permanecem adiados até existir identidade confiável.
    Captura de último contato real também não faz parte desta entrega. Manter Grid
    e Kanban com status somente leitura.
 

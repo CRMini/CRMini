@@ -5,11 +5,14 @@
 > histórico/API e tarefas gerais estão entregues; Grid/Kanban, ficha e fluxos
 > abrangidos receberam aceite manual da usuária em 13/12/2026: status somente
 > leitura e abertura da ficha, régua/alteração de status, modal de qualificação,
-> criação/listagem de tarefa e comportamento visual dos modais. O aceite não
-> confirma conversão bem-sucedida nem itens não citados. D9/D11 permanecem sem
-> resolução no aceite manual; D9/D11 foram aprovadas depois, sem validar uma
-> conversão bem-sucedida. Proprietário/Responsável estão adiados. PostgreSQL real segue
-> pendente se `CRM_TEST_POSTGRES_URL` não estiver disponível. Consulte o plano
+> criação/listagem de tarefa e comportamento visual dos modais. Em confirmação
+> posterior, a usuária informou que uma conversão bem-sucedida ocorreu e tudo
+> funcionou como esperado: nome obrigatório, valor/horas opcionais, campos
+> restantes vazios/padrão e navegação para `/oportunidades` (D9/D11, aprovadas
+> em 13/12/2026). Não se presumem testes de validação, cancelamento, repetição,
+> outras origens ou cenários não citados. Proprietário/Responsável estão adiados.
+> Próximo passo: PostgreSQL real em banco descartável se
+> `CRM_TEST_POSTGRES_URL` estiver disponível. Consulte o plano
 > para entregas, limites de validação e próximos passos.
 > Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
 > especificação anterior de 23/11/2026 foi preservado.
@@ -464,13 +467,15 @@ salvas antes de confirmar a conversão, que usa os dados persistidos.
 **Aceite manual (13/12/2026).** A usuária confirmou a ficha e os fluxos
 abrangidos: Grid/Kanban com status somente leitura e abertura da ficha pelo
 registro/card; régua e alteração de status; modal de qualificação; criação e
-listagem de tarefa; e comportamento visual dos modais. Isso registra o aceite
-desses itens, não a conversão bem-sucedida nem testes de outros cenários. D9
-(campos/validação do modal) e D11 (destino após conversão) não faziam parte
-daquele aceite e foram aprovadas separadamente; a conversão concluída ainda
-não recebeu aceite manual. Proprietário do Lead e Responsável da tarefa seguem
-adiados até haver identidade confiável. A validação PostgreSQL real permanece
-pendente caso `CRM_TEST_POSTGRES_URL` não exista.
+listagem de tarefa; e comportamento visual dos modais. Em confirmação posterior,
+a usuária informou que uma conversão bem-sucedida ocorreu e tudo funcionou como
+esperado: nome obrigatório, valor/horas opcionais, demais campos vazios/padrão e
+navegação para `/oportunidades` (D9/D11, aprovadas em 13/12/2026). Não se
+presumem testes de validação, cancelamento, repetição, outras origens ou cenários
+não citados. Proprietário do Lead e Responsável da tarefa seguem adiados até
+haver identidade confiável. Próximo passo: validar PostgreSQL real em banco
+descartável se `CRM_TEST_POSTGRES_URL` estiver disponível; caso contrário,
+manter a pendência.
 
 ---
 
