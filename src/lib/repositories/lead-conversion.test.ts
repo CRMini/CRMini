@@ -79,7 +79,9 @@ describe("conversão do lead", () => {
     const id = await leadIn("Novo");
     const context = { type: "lead", id } as const;
     const task = await createTask({
-      context, subject: "Retorno", contact_type: "Ligar",
+      context,
+      subject: "Retorno",
+      contact_type: "Ligar",
       scheduled_at: "2027-01-01T12:00:00Z",
     });
     expect(await convertLead(id, { name: "Projeto" })).not.toBeNull();
@@ -89,7 +91,9 @@ describe("conversão do lead", () => {
   });
 
   it("cria empresa, contato e oportunidade e promove o lead", async () => {
-    const id = await leadIn("Em contato", { lead_source_id: "lead-source-site" });
+    const id = await leadIn("Em contato", {
+      lead_source_id: "lead-source-site",
+    });
 
     const result = await convertLead(id, { name: "Oportunidade ERP" });
 
@@ -158,6 +162,35 @@ describe("conversão do lead", () => {
     });
   });
 
+  it.each([
+    ["lead-source-site", null, "Site"],
+    ["lead-source-outro", "indicação local", "Outro — indicação local"],
+    ["lead-source-outro", null, "Outro"],
+  ])(
+    "preserva origem %s com detalhe %s em empresa",
+    async (sourceId, detail, expected) => {
+      const id = await leadIn("Novo", {
+        lead_source_id: sourceId,
+        ...(sourceId === "lead-source-outro"
+          ? { lead_source_other: detail ?? "detalhe removido" }
+          : {}),
+      });
+      // Registro legado sem detalhe: a validação de novas entradas exige detalhe para Outro.
+      if (sourceId === "lead-source-outro" && !detail) {
+        getDb()
+          .prepare("UPDATE leads SET lead_source_other = NULL WHERE id = ?")
+          .run(id);
+      }
+      const result = await convertLead(id, { name: "Projeto" });
+      expect(
+        getDb()
+          .prepare("SELECT lead_source, notes FROM companies WHERE id = ?")
+          .get(result!.company_id),
+      ).toEqual({ lead_source: expected, notes: null });
+      expect((await getLead(id))?.lead_source_other).toBe(detail);
+    },
+  );
+
   it("persiste valor e horas opcionais informados sem copiar os demais dados do Lead", async () => {
     const id = await leadIn("Novo", { contact_history: "Anotação do Lead" });
     const result = await convertLead(id, {
@@ -220,7 +253,9 @@ describe("conversão do lead", () => {
     expect(result).not.toBeNull();
     expect((await getLead(id))?.status).toBe("Qualificado");
     const history = await listLeadStatusHistory(id);
-    expect(history?.map((event) => [event.from_status, event.to_status])).toEqual([
+    expect(
+      history?.map((event) => [event.from_status, event.to_status]),
+    ).toEqual([
       [null, "Novo"],
       ["Novo", "Qualificado"],
     ]);
@@ -253,12 +288,16 @@ describe("conversão do lead", () => {
     expect(getDb().prepare("SELECT count(*) c FROM companies").get()).toEqual({
       c: 1,
     });
-    expect(getDb().prepare("SELECT count(*) c FROM opportunities").get()).toEqual({
+    expect(
+      getDb().prepare("SELECT count(*) c FROM opportunities").get(),
+    ).toEqual({
       c: 1,
     });
-    expect((await listLeadStatusHistory(id))?.filter(
-      (event) => event.to_status === "Qualificado",
-    )).toHaveLength(1);
+    expect(
+      (await listLeadStatusHistory(id))?.filter(
+        (event) => event.to_status === "Qualificado",
+      ),
+    ).toHaveLength(1);
   });
 
   it("faz rollback da conversão inteira se não puder gravar o histórico", async () => {
@@ -270,15 +309,17 @@ describe("conversão do lead", () => {
        BEGIN SELECT RAISE(ABORT, 'history write rejected'); END`,
     );
 
-    await expect(
-      convertLead(id, { name: "Oportunidade" }),
-    ).rejects.toThrow("history write rejected");
+    await expect(convertLead(id, { name: "Oportunidade" })).rejects.toThrow(
+      "history write rejected",
+    );
 
     expect((await getLead(id))?.status).toBe("Em contato");
     expect(getDb().prepare("SELECT count(*) c FROM companies").get()).toEqual({
       c: 0,
     });
-    expect(getDb().prepare("SELECT count(*) c FROM opportunities").get()).toEqual({
+    expect(
+      getDb().prepare("SELECT count(*) c FROM opportunities").get(),
+    ).toEqual({
       c: 0,
     });
     expect(await listLeadStatusHistory(id)).toHaveLength(2);

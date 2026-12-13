@@ -577,6 +577,39 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
       });
     });
 
+    it.each([
+      ["lead-source-site", null, "Site"],
+      ["lead-source-outro", "indicação local", "Outro — indicação local"],
+      ["lead-source-outro", null, "Outro"],
+    ])(
+      "preserva origem %s com detalhe %s em empresa",
+      async (sourceId, detail, expected) => {
+        const body = convertibleLead({
+          lead_source_id: sourceId,
+          ...(sourceId === "lead-source-outro"
+            ? { lead_source_other: detail ?? "detalhe removido" }
+            : {}),
+        });
+        const created = await repo.createLead(body);
+        if (sourceId === "lead-source-outro" && !detail) {
+          // Registro legado sem detalhe, não permitido para novas entradas.
+          await client.query(
+            "UPDATE leads SET lead_source_other = NULL WHERE id = $1",
+            [created!.id],
+          );
+        }
+        const result = await repo.convertLead(created!.id, { name: "Projeto" });
+        const company = await client.query(
+          "SELECT lead_source, notes FROM companies WHERE id = $1",
+          [result!.company_id],
+        );
+        expect(company.rows[0]).toEqual({ lead_source: expected, notes: null });
+        expect((await repo.getLead(created!.id))?.lead_source_other).toBe(
+          detail,
+        );
+      },
+    );
+
     it("converte um lead Novo e registra o histórico sem resíduo", async () => {
       const id = await leadIn("Novo");
 

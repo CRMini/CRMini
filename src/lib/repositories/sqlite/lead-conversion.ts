@@ -54,8 +54,7 @@ export async function convertLead(
       .prepare("SELECT * FROM leads WHERE id = ? AND is_active = 1")
       .get(id) as Record<string, any> | undefined;
     if (!lead) throw new Error("LEAD_NOT_FOUND");
-    if (lead.status === "Qualificado")
-      throw new Error("LEAD_NOT_CONVERTIBLE");
+    if (lead.status === "Qualificado") throw new Error("LEAD_NOT_CONVERTIBLE");
 
     const nameOf = (table: string, reference: unknown): string | null => {
       if (!reference) return null;
@@ -86,6 +85,11 @@ export async function convertLead(
     const contactCountry = sameAddress
       ? nameOf("countries", lead.country_id)
       : nameOf("countries", lead.contact_country_id);
+    const source = nameOf("lead_sources", lead.lead_source_id);
+    const leadSource =
+      source === "Outro" && lead.lead_source_other?.trim()
+        ? `Outro — ${lead.lead_source_other.trim()}`
+        : source;
 
     const companyId = randomUUID();
     db.prepare(
@@ -112,7 +116,7 @@ export async function convertLead(
       street_number: lead.street_number,
       complement: lead.complement,
       neighborhood: lead.neighborhood,
-      lead_source: nameOf("lead_sources", lead.lead_source_id),
+      lead_source: leadSource,
       city: nameOf("cities", lead.city_id),
       state: lead.state,
       country: nameOf("countries", lead.country_id),
@@ -176,9 +180,7 @@ export async function convertLead(
     if (promoted.changes === 0) throw new Error("LEAD_NOT_CONVERTIBLE");
 
     const reasonSnapshot =
-      lead.status === "Desqualificado"
-        ? lead.disqualification_reason
-        : null;
+      lead.status === "Desqualificado" ? lead.disqualification_reason : null;
     db.prepare(
       `INSERT INTO lead_status_history
         (id, lead_id, from_status, to_status, changed_at, event_order,
@@ -189,14 +191,7 @@ export async function convertLead(
           FROM lead_status_history WHERE lead_id = ?),
          ?
        )`,
-    ).run(
-      randomUUID(),
-      id,
-      lead.status,
-      changedAt,
-      id,
-      reasonSnapshot,
-    );
+    ).run(randomUUID(), id, lead.status, changedAt, id, reasonSnapshot);
 
     return {
       company_id: companyId,

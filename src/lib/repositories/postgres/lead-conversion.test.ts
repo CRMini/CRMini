@@ -48,6 +48,38 @@ beforeEach(() => {
 });
 
 describe("convertLead (PostgreSQL) sem banco real", () => {
+  it.each([
+    ["Site", "Site", "Site"],
+    ["Outro", "indicação local", "Outro — indicação local"],
+    ["Outro", null, "Outro"],
+  ])(
+    "grava origem %s com detalhe %s sem duplicar",
+    async (source, detail, expected) => {
+      clientQuery.mockImplementation(async (sql: string) => {
+        if (sql.includes("SELECT * FROM leads"))
+          return {
+            rows: [
+              {
+                ...leadRecord("Novo"),
+                lead_source_id: "source-1",
+                lead_source_other: detail,
+              },
+            ],
+          };
+        if (sql.includes("SELECT name FROM lead_sources"))
+          return { rows: [{ name: source }] };
+        if (sql.includes("UPDATE leads")) return { rowCount: 1, rows: [] };
+        return { rows: [], rowCount: 1 };
+      });
+      await convertLead("lead-1", { name: "Projeto" });
+      const companyCall = clientQuery.mock.calls.find(([sql]) =>
+        String(sql).includes("INSERT INTO companies"),
+      );
+      expect(companyCall?.[1][14]).toBe(expected);
+      expect(companyCall?.[1][18]).toBeUndefined();
+    },
+  );
+
   it("converte um lead Novo e grava a transição no histórico", async () => {
     clientQuery.mockImplementation(async (sql: string) => {
       if (sql.includes("SELECT * FROM leads")) {

@@ -53,8 +53,7 @@ export async function convertLead(
     );
     const lead = leadResult.rows[0] as Record<string, any> | undefined;
     if (!lead) throw new Error("LEAD_NOT_FOUND");
-    if (lead.status === "Qualificado")
-      throw new Error("LEAD_NOT_CONVERTIBLE");
+    if (lead.status === "Qualificado") throw new Error("LEAD_NOT_CONVERTIBLE");
 
     const nameOf = async (
       table: string,
@@ -89,6 +88,11 @@ export async function convertLead(
     const contactCountry = sameAddress
       ? await nameOf("countries", lead.country_id)
       : await nameOf("countries", lead.contact_country_id);
+    const source = await nameOf("lead_sources", lead.lead_source_id);
+    const leadSource =
+      source === "Outro" && lead.lead_source_other?.trim()
+        ? `Outro — ${lead.lead_source_other.trim()}`
+        : source;
 
     const companyId = randomUUID();
     await client.query(
@@ -112,7 +116,7 @@ export async function convertLead(
         lead.street_number,
         lead.complement,
         lead.neighborhood,
-        await nameOf("lead_sources", lead.lead_source_id),
+        leadSource,
         await nameOf("cities", lead.city_id),
         lead.state,
         await nameOf("countries", lead.country_id),
@@ -155,7 +159,10 @@ export async function convertLead(
     await client.query(
       `INSERT INTO opportunities (id, ${columns.join(", ")})
        VALUES ($1, ${columns.map((_, index) => `$${index + 2}`).join(", ")})`,
-      [opportunityId, ...columns.map((column) => values[column as keyof typeof values])],
+      [
+        opportunityId,
+        ...columns.map((column) => values[column as keyof typeof values]),
+      ],
     );
 
     const changedAt = new Date().toISOString();
@@ -169,9 +176,7 @@ export async function convertLead(
     if (promoted.rowCount === 0) throw new Error("LEAD_NOT_CONVERTIBLE");
 
     const reasonSnapshot =
-      lead.status === "Desqualificado"
-        ? lead.disqualification_reason
-        : null;
+      lead.status === "Desqualificado" ? lead.disqualification_reason : null;
     await client.query(
       `INSERT INTO lead_status_history
         (id, lead_id, from_status, to_status, changed_at, event_order,
