@@ -11,19 +11,19 @@ const modalStyles = css.slice(css.indexOf("dialog {"), css.indexOf("body {"));
 describe("transições nativas dos modais", () => {
   it("entra com zoom e @starting-style e anima em cascata o conteúdo principal", () => {
     expect(modalStyles).toMatch(
-      /dialog\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*scale\(0\.94\)/,
+      /dialog\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*scale\(0\.2\)/,
     );
     expect(modalStyles).toMatch(
       /dialog\[open\]\s*\{[^}]*opacity:\s*1;[^}]*transform:\s*scale\(1\)/,
     );
     expect(modalStyles).toMatch(
-      /@starting-style\s*\{\s*dialog\[open\]\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*scale\(0\.94\)/,
+      /@starting-style\s*\{\s*dialog\[open\]\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*scale\(0\.2\)/,
     );
     expect(modalStyles).toMatch(/@keyframes modal-content-enter/);
     expect(modalStyles).toMatch(/translateY\(-12px\)/);
-    expect(modalStyles).toMatch(/nth-child\(2\)[^}]*animation-delay:\s*55ms/);
-    expect(modalStyles).toMatch(/nth-child\(3\)[^}]*animation-delay:\s*110ms/);
-    expect(modalStyles).toMatch(/nth-child\(4\)[^}]*animation-delay:\s*165ms/);
+    expect(modalStyles).toMatch(/nth-child\(2\)[^}]*animation-delay:\s*150ms/);
+    expect(modalStyles).toMatch(/nth-child\(3\)[^}]*animation-delay:\s*250ms/);
+    expect(modalStyles).toMatch(/nth-child\(4\)[^}]*animation-delay:\s*350ms/);
     expect(modalStyles).toMatch(/form-grid/);
     expect(modalStyles).not.toMatch(/input|select|textarea|button/);
   });
