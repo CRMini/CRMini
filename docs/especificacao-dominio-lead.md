@@ -11,8 +11,11 @@
 > restantes vazios/padrão e navegação para `/oportunidades` (D9/D11, aprovadas
 > em 13/12/2026). Não se presumem testes de validação, cancelamento, repetição,
 > outras origens ou cenários não citados. Proprietário/Responsável estão adiados.
-> Próximo passo: PostgreSQL real em banco descartável se
-> `CRM_TEST_POSTGRES_URL` estiver disponível. Consulte o plano
+> Validação local PostgreSQL real concluída em 13/12/2026: `npm run test:postgres`
+> passou com 117 testes em container isolado PostgreSQL 17; após D10, nova
+> execução passou com 120 testes. O runner cria seu próprio serviço Docker.
+> CI está configurado; a execução remota só será
+> observável após push/CI. Consulte o plano
 > para entregas, limites de validação e próximos passos.
 > Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
 > especificação anterior de 23/11/2026 foi preservado.
@@ -413,7 +416,7 @@ oportunidade.
 
 | Passo | O que é criado/atualizado | Fonte |
 |---|---|---|
-| 1 | `clients` (empresa) | snapshot da Empresa do Lead (§3.1) |
+| 1 | `companies` (empresa) | snapshot da Empresa do Lead (§3.1) |
 | 2 | `contacts` (contato) | snapshot do Contato do Lead (§3.2) |
 | 3 | `opportunities` | nome, valor e horas informados no modal; demais campos vazios/padrão (D9) |
 | 4 | histórico da transição | status anterior → `Qualificado`; incluir snapshot de `disqualification_reason` quando a origem for `Desqualificado` |
@@ -421,11 +424,19 @@ oportunidade.
 
 | Destino | Fonte (Lead) → campo de destino |
 |---|---|
-| `clients` | `company_name` → `company_name`; `trade_name` → `trade_name`; `tax_id` → `tax_id`; `industry_id` → `industry`; `segment_id` → (coluna nova `segment` — §11); `revenue_band` → (nova); `employee_band` → (nova); `street`/`street_number`/`complement`/`neighborhood`/`city_id`/`state`/`postal_code`/`country_id` → endereço; `website` → `website`; `description` → `notes` (ou nova `description`); `lead_source_id` → (nova `lead_source`) |
-| `contacts` | `contact_first_name` + `contact_last_name` → `full_name` (composição; QA-10); `contact_job_title_id` → `job_title` (nome resolvido em `job_titles`); `contact_email` → `email`; `contact_phone` → `phone` (e/ou `mobile`); endereço do contato → colunas novas de endereço em `contacts` (D-07, ainda não implementado) |
+| `companies` | `company_name`, `trade_name`, `tax_id`, `revenue_band`, `employee_band`, `website`, `postal_code`, `street`, `street_number`, `complement`, `neighborhood`, `state` → colunas homônimas; `industry_id`, `segment_id`, `city_id`, `country_id` → nomes resolvidos em `industry`, `segment`, `city`, `country`; `description` → `notes`; `lead_source_id` → nome da origem em `lead_source`, exceto `Outro` com detalhe: `Outro — <lead_source_other>` no mesmo campo, sem duplicar em `notes`. |
+| `contacts` | `contact_first_name` + `contact_last_name` → `full_name` (composição; QA-10); `contact_job_title_id` → `job_title` (nome resolvido); `contact_email` → `email`; `contact_phone` → `phone`, sem duplicar em `mobile`; endereço homônimo do contato → `street`, `street_number`, `complement`, `neighborhood`, `state`, `postal_code`, com `contact_city_id`/`contact_country_id` resolvidos em `city`/`country`. Quando `contact_same_address = 1`, usa-se o endereço da empresa. |
 | `opportunities` | nome obrigatório, valor e horas opcionais informados no modal (D9); empresa e contato vinculados aos registros criados do Lead; demais campos vazios/padrão, sem copiar budget, solução, dor ou Comunicação do Lead |
 
-**O que permanece exclusivo do Lead (não é copiado para empresa/contato/oportunidade):**
+**D10 resolvido em 13/12/2026:** copiar ao máximo os dados de Empresa e
+Contato com correspondência direta, conforme acima, sem alterar schema.
+Origem regular mantém o nome da referência; `Outro` sem detalhe mantém `Outro`
+(compatibilidade com registros legados). Detalhe de `Outro` permanece também no
+Lead. Comunicação e qualificação não são copiadas para Empresa, Contato,
+Oportunidade ou Tarefas; tarefas existentes permanecem vinculadas ao Lead,
+sem transferência ou duplicação.
+
+**O que permanece exclusivo do Lead (não é copiado para empresa/contato/oportunidade/tarefa):**
 `priority`, `expected_timeframe`, o bloco BANT completo, `budget`,
 `desired_solution`, `identified_pain`, o histórico do motivo de
 desqualificação, `contact_history` e a Comunicação. Esses dados descrevem a
@@ -473,9 +484,10 @@ esperado: nome obrigatório, valor/horas opcionais, demais campos vazios/padrão
 navegação para `/oportunidades` (D9/D11, aprovadas em 13/12/2026). Não se
 presumem testes de validação, cancelamento, repetição, outras origens ou cenários
 não citados. Proprietário do Lead e Responsável da tarefa seguem adiados até
-haver identidade confiável. Próximo passo: validar PostgreSQL real em banco
-descartável se `CRM_TEST_POSTGRES_URL` estiver disponível; caso contrário,
-manter a pendência.
+haver identidade confiável. A validação local PostgreSQL real foi concluída em
+13/12/2026 com 117 testes em container isolado PostgreSQL 17 (`npm run
+test:postgres`); após D10, nova execução passou com 120 testes. Acompanhar
+a execução remota do CI após push, sem afirmar que já ocorreu.
 
 ---
 

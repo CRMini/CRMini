@@ -295,7 +295,7 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
 | Animação dos modais | Aceita visualmente no escopo da validação manual | Implementada em `342761b`, `a2e64bf`, com testes automatizados e respeito a `prefers-reduced-motion`; aceite visual manual dos modais informado pela usuária. |
 | Grid responsiva (601–900px) | Aceite manual registrado no escopo da Grid | `be5c334`: células posicionadas para evitar sobreposição. A validação manual da Grid foi confirmada; não extrapolar para larguras ou cenários não mencionados. |
 | Proprietário do Lead e Responsável da tarefa | Adiados | Sem atribuição provisória enquanto não houver identidade confiável. |
-| PostgreSQL real | Pendente | Retomar validação contra banco descartável se `CRM_TEST_POSTGRES_URL` estiver disponível; caso contrário, registrar a limitação e manter a pendência. |
+| PostgreSQL real | Validação local concluída (13/12/2026) | `npm run test:postgres`: 117 testes passaram inicialmente e 120 após D10, em container isolado PostgreSQL 17, incluindo testes reais dos repositórios e suíte de migrations. O runner cria seu próprio serviço Docker. CI está configurado; a execução remota só poderá ser observada após push/CI. |
 
 **Aceite manual (13/12/2026):** a usuária confirmou que a validação manual da
 ficha e dos fluxos abrangidos está funcionando como esperado. O aceite inclui
@@ -306,8 +306,11 @@ conversão bem-sucedida funcionou como esperado: nome obrigatório, valor/horas
 opcionais, demais campos vazios/padrão e navegação para `/oportunidades`
 (D9/D11). Não se presumem testes de validação, cancelamento, repetição, outras
 origens ou cenários não citados. Proprietário/Responsável seguem adiados.
-PostgreSQL real permanece pendente até validação em banco descartável se
-`CRM_TEST_POSTGRES_URL` estiver disponível; caso contrário, registrar a limitação.
+PostgreSQL real validado localmente em 13/12/2026: `npm run test:postgres`
+passou com 117 testes inicialmente e 120 após D10 em container isolado
+PostgreSQL 17, incluindo testes reais dos repositórios e suíte de migrations.
+O runner cria seu próprio serviço Docker.
+CI está configurado, mas sua execução remota só será observável após push/CI.
 
 **Validação técnica integrada reportada (12/12/2026):** os testes direcionados
 passaram (473/473). `npm test`: 2.027 passaram e 104 foram pulados. `npm run
@@ -373,9 +376,8 @@ na [especificação de domínio](./especificacao-dominio-lead.md).
 
 ### Retomada para a próxima sessão
 
-1. Executar validação contra PostgreSQL real em banco descartável se
-   `CRM_TEST_POSTGRES_URL` estiver disponível; se não existir, registrar essa
-   limitação e manter a pendência.
+1. A validação local de PostgreSQL real foi concluída; observar a execução remota
+   do job GitHub Actions após push/CI, sem presumir que já ocorreu.
 2. Proprietário/Responsável permanecem adiados até existir identidade confiável.
    Captura de último contato real também não faz parte desta entrega. Manter Grid
    e Kanban com status somente leitura.
@@ -430,7 +432,7 @@ na [especificação de domínio](./especificacao-dominio-lead.md).
 | **D7** | Qual comportamento da próxima interação da Comunicação em relação à tarefa? | Criar tarefa é uma ação explícita pelo botão **Criar Tarefa**; não criar/atualizar tarefa implicitamente ao preencher a próxima interação. Se for necessária sincronização ou associação entre os campos, definir regra para evitar duplicidades. |
 | **D8** | O que significa “Comunicação” além do histórico interno? | Confirmar se envolve apenas registro de canal/histórico ou envio/integradores; integração externa não existe no comportamento inspecionado. |
 | **D9** | Que campos do formulário de oportunidade serão obrigatórios no modal? | Aprovado (13/12/2026): manter nome obrigatório, valor e horas opcionais; empresa/contato vêm do Lead; demais campos de oportunidade vazios/padrão. Sem expandir o modal. |
-| **D10** | Que dados do Lead são copiados para oportunidade, empresa, contato ou tarefa? | Confirmar transferência de Comunicação, qualificação, Proprietário e próxima interação; evitar cópia implícita de dados ou duplicação de atividades. |
+| **D10** | Que dados do Lead são copiados para oportunidade, empresa, contato ou tarefa? | Resolvido (13/12/2026): copiar ao máximo os campos com correspondência direta para Empresa e Contato; `lead_source_id` resolve o nome em `companies.lead_source`, com `Outro — <detalhe>` quando a origem é Outro e há `lead_source_other` (sem duplicá-lo em outro campo). Origens regulares mantêm seu nome. Qualificação e Comunicação continuam somente no Lead, sem cópia para Empresa, Contato, Oportunidade ou Tarefa. Tarefas permanecem vinculadas ao Lead, sem mudança nem duplicação. Oportunidade segue D9. Mapeamento detalhado na especificação §7. |
 | **D11** | Que destino após conversão? | Aprovado (13/12/2026): navegar para `/oportunidades` após sucesso. |
 | **D12** | Qual data rege a ordenação dos cards Kanban? | Aprovado: menor instante de tarefa Agendada do Lead (inclui atrasadas); reunião inclui Reunião/compromisso. Comunicação não é fallback; sem data ao final; desempate por nome fantasia/razão social e ID. Último contato: Não registrado, sem inferência (§3.2). |
 | **D13** | Como definir “mais recentes primeiro” na lista de tarefas da ficha? | Aprovado: criação decrescente. |
