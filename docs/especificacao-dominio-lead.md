@@ -1,11 +1,17 @@
 # Especificação de domínio — Lead e agregados
 
-> Revisão de 11/12/2026. Este documento descreve o domínio e a experiência desejada.
+> Revisão de 12/12/2026. Este documento descreve o domínio e a experiência desejada.
 > Para retomar a implementação, consulte o [plano de Leads, §5](./plano-funcionalidades-leads.md#5-acompanhamento-da-implementação):
 > histórico/API e tarefas gerais estão entregues; Grid/Kanban e modal no Kanban
 > estão implementados, validados pelo usuário e commitados (referências no plano).
-> A Grid apenas exibe o status. Régua, tarefas e modal na ficha implementados,
-> aguardando validação do usuário (D2, D3, D6 e D13 do plano aprovadas).
+> A Grid apenas exibe o status. Régua, histórico/duração, tarefas e modal de
+> conversão na ficha implementados; ficha e integração entre fluxos aguardam
+> validação do usuário (regras D2, D3, D6 e D13 aprovadas). Animação dos modais
+> e correção responsiva da Grid até 900px também implementadas, com testes
+> automatizados, mas sem validação visual em browser registrada. Consulte o
+> plano para entregas, limites de validação e pendências. A suíte automatizada
+> integrada passou, mas não equivale a E2E visual: a inspeção não chegou às telas
+> por travamento do Electron em `Page.enable`; aceite manual segue pendente.
 > Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
 > especificação anterior de 23/11/2026 foi preservado.
 > Escopo: modelo de domínio do Lead (entidades, value objects, campos, enumerações,

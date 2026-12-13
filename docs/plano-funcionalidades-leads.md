@@ -1,10 +1,16 @@
 # Plano — funcionalidades de Leads
 
-> **Ponto de retomada — 11/12/2026.** F1, F2a, F2b e Grid/Kanban com datas reais
+> **Ponto de retomada — 12/12/2026.** F1, F2a, F2b e Grid/Kanban com datas reais
 > foram validados pelo usuário e commitados. A Grid tem status somente leitura;
 > controles de status e modal de conversão estão integrados ao Kanban.
 > D4 e D12 foram aprovadas; as regras estão em §3.2.
-> A **ficha do Lead** foi implementada e aguarda validação do usuário.
+> A **ficha do Lead** foi implementada; D2/D3/D6/D13 foram aprovadas, mas a
+> ficha e os fluxos integrados ainda aguardam validação do usuário.
+> Animações de modal e correção responsiva da Grid (601–900px) foram implementadas
+> e têm testes automatizados; não há validação visual em browser registrada.
+> Na validação integrada mais recente, os testes automatizados passaram, mas a
+> inspeção visual não chegou às telas devido ao travamento do Electron em
+> `Page.enable`; aceite manual segue pendente.
 > O quadro da §5 registra
 > o que foi entregue. A §3 e os critérios da §4 descrevem o escopo desejado, inclusive o que falta.
 
@@ -276,12 +282,27 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
 | F2a — Contexto das tarefas | Concluída | Vínculos nos dois bancos (`25775db`); API e repositórios (`43bad3c`). Cada tarefa criada pela API recebe um contexto na mesma transação. A obrigatoriedade não depende de FK circular. |
 | F2b — Ciclo de vida e tela geral de tarefas | Concluída | Migrations SQLite 010 / PostgreSQL 004 (`343da9c`), validação, API e OpenAPI (`f18340f`), listagem e edição em `/tarefas` (`56856d6`). |
 | Grid/Kanban | Concluído e validado | Agenda e ordenação nos dois drivers (`cea8199`); Grid com cabeçalho único, status somente leitura e abertura da ficha pela linha; Kanban horizontal com controles de status (`5089c60`). D4/D12 aprovadas. Sem migration. |
-| Ficha do Lead | Implementada; aguarda validação | Régua, histórico e dias por fase; criação e lista de tarefas na Comunicação. D2/D3/D6/D13 aprovadas. Sem migration ou commit. |
-| Modal de conversão | Integrado à ficha; Kanban validado | Diálogos (`6c32ab2`) do Kanban (`5089c60`) reutilizados na régua; seção legada removida. Campos e destino preservados. |
+| Ficha do Lead | Implementada; aguarda validação do usuário | Régua com seis status, histórico e duração por fase; tarefas na Comunicação. D2/D3 aprovadas (ordem e regra de duração); D6 (vínculo após conversão) e D13 (ordenação) aprovadas. Implementação em `b49fada`; sem migration. Não confundir aprovação das regras com validação da ficha integrada. |
+| Modal de conversão na ficha | Integrado; validação integrada pendente | A régua reutiliza o modal do Kanban; campos existentes e destino `/oportunidades` preservados. Alterações locais precisam ser salvas antes da conversão. D9/D11 seguem abertas quanto ao escopo mais amplo; o fluxo implementado não as resolve. |
+| Animação dos modais | Implementada; não validada visualmente em browser | `342761b`, `a2e64bf`: entrada com zoom, cascata do conteúdo principal, saída com transição discreta e respeito a `prefers-reduced-motion`; testes automatizados de estilos. Testes não comprovam aparência/comportamento visual em navegador. |
+| Grid responsiva (601–900px) | Correção implementada; não validada visualmente em browser | `be5c334`: células explicitamente posicionadas para evitar sobreposição em larguras até 900px; teste de layout/CSS e renderização da Grid adicionados. Sem alegação de validação visual em browser. |
 | Proprietário do Lead e Responsável da tarefa | Adiados | Sem atribuição provisória enquanto não houver identidade confiável. |
 | Validação integrada | Pendente | Validar os fluxos entre as telas após a integração. |
 
-**Validação técnica da ficha (11/12/2026):** `npm test` e `npm run coverage`:
+**Validação técnica integrada reportada (12/12/2026):** os testes direcionados
+passaram (473/473). `npm test`: 2.027 passaram e 104 foram pulados. `npm run
+coverage`: 88,11% de statements, 84,93% de branches, 84,32% de functions e
+89,80% de lines. Lint, build e `git diff --check` passaram. PostgreSQL não foi
+executado porque `CRM_TEST_POSTGRES_URL` não estava disponível.
+
+Essa validação automática não é um E2E visual. A inspeção visual não chegou às
+telas: o Electron travou em `Page.enable`. Portanto, não se afirma que Grid,
+modal, foco ou outros detalhes visuais tenham sido verificados em browser.
+O aceite manual da ficha e dos fluxos integrados continua pendente. As
+aprovações de regras D2/D3/D6/D13 permanecem válidas; D9/D11 continuam abertas.
+
+**Validação técnica da ficha (11/12/2026, antes dos commits de animação e
+responsividade):** `npm test` e `npm run coverage`:
 2.018 testes passaram e 104 foram pulados. Cobertura: 88,06% de instruções,
 84,87% de ramificações, 84,34% de funções e 89,76% de linhas. Lint, build e
 `git diff --check` passaram. `tsc --noEmit --incremental false` apontou erros
@@ -331,9 +352,11 @@ na [especificação de domínio](./especificacao-dominio-lead.md).
 
 ### Retomada para a próxima sessão
 
-1. Validar a ficha com o usuário e os fluxos entre ficha, Kanban, tarefas
-   gerais e oportunidades. D9/D11 continuam abertas para mudanças nos campos
-   ou destino do modal.
+1. Obter aceite manual da ficha e dos fluxos entre ficha, Kanban, tarefas gerais
+   e oportunidades. D9/D11 continuam abertas para decisões sobre campos e
+   destino do modal. A inspeção visual não chegou às telas devido ao travamento
+   do Electron em `Page.enable`; não há verificação em browser de Grid, modal
+   ou foco.
 2. Proprietário/Responsável continuam adiados por ausência de identidade
    confiável. Captura de último contato real também não faz parte desta entrega.
 3. Manter a Grid somente leitura para status e as seis colunas do Kanban lado a
