@@ -82,13 +82,29 @@ O schema também pode ser aplicado isoladamente com `npm run db:migrate:postgres
 
 `npm run db:migrate:postgres` aplica as migrations versionadas de `database/postgresql/migrations` em ordem e, em seguida, reaplica `database/postgresql/init.sql` de forma idempotente. Em banco novo, o `init.sql` cria tudo e as migrations entram apenas no registro (`schema_migrations`); em banco existente, só as migrations pendentes rodam, cada uma em transação com `BEGIN`/`COMMIT`/`ROLLBACK`, antes do schema atual. O comando precisa ser executado antes de subir a aplicação. O banco começa vazio: `npm run db:seed` continua sendo exclusivo do SQLite. No desktop, o Electron força `sqlite` e ignora essas variáveis.
 
-Os testes de integração PostgreSQL usam um banco descartável e só rodam quando a variável está definida:
+Os testes PostgreSQL usam o serviço **separado** `postgres-test` (container
+`crm-postgres-test`, porta local `127.0.0.1:55432`, usuário `test`, banco
+`crm_test` e dados temporários em `tmpfs`). Docker e Docker Compose são
+necessários. O comando sobe **somente** esse serviço, espera o healthcheck,
+roda testes de repositório e de migrations e remove automaticamente o
+container de teste ao terminar (inclusive em caso de falha):
 
 ```bash
-CRM_TEST_POSTGRES_URL=postgres://test:test@localhost:55432/crm_test npm test
+npm run test:postgres
 ```
 
-Com essa variável presente, o Vitest executa os arquivos em série para evitar colisões no mesmo banco. No CI, os testes de integração rodam em um job próprio (`integration-tests`), com serviço `postgres:17-alpine` descartável e check separado no PR. O job `unit-tests` mantém a suíte SQLite e o piso de cobertura.
+**Atenção:** esses testes apagam registros, e a suíte de migrations executa
+`DROP TABLE ... CASCADE` no banco de teste. Não aponte
+`CRM_TEST_POSTGRES_URL` para um banco de desenvolvimento: o runner e o setup do
+Vitest recusam host, porta, usuário e nome de banco diferentes do destino
+isolado. Se a porta 55432 já estiver ocupada, libere-a antes de executar.
+Não use `docker compose down -v`: o volume `crm-postgres-data` do serviço dev
+deve ser preservado. O `tmpfs` de teste perde seus dados quando o container é
+removido. Com a URL de teste presente, o Vitest roda os arquivos em série para
+evitar colisões. No CI, o job `integration-tests` usa um serviço
+`postgres:17-alpine` próprio em `127.0.0.1:5432/crm_test` e habilita
+`CRM_TEST_POSTGRES_DISPOSABLE=1` para executar também as migrations; o job
+`unit-tests` mantém SQLite e os pisos de cobertura.
 
 ## Executar no Electron
 

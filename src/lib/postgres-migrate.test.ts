@@ -604,9 +604,11 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
     const { Client } = require("pg") as typeof import("pg");
 
     async function dropCrmTables(client: import("pg").Client) {
-      await client.query(
-        `DROP TABLE IF EXISTS schema_migrations, lead_status_history, leads, events, tasks, opportunities, contacts, companies, clients CASCADE;`,
-      );
+      // O schema criado pela migration contém também tabelas auxiliares. Cada
+      // caso precisa começar com public vazio para testar o caminho legado.
+      const { assertTestUrl } = require("../../scripts/test-postgres.cjs");
+      assertTestUrl(testUrl, process.env.GITHUB_ACTIONS === "true");
+      await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     }
 
     it("renomeia clients para companies preservando dados e FKs", async () => {

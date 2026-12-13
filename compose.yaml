@@ -19,6 +19,24 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+  # Banco exclusivamente para testes destrutivos. Não inicia com `db:up`.
+  postgres-test:
+    profiles: ["test"]
+    image: postgres:17-alpine
+    container_name: crm-postgres-test
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: crm_test
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U test -d crm_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
 volumes:
   crm-postgres-data:

@@ -181,7 +181,24 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
 
       const { start, end } = saoPauloDayRange("2026-10-12");
       expect(await repo.listTasks(start, end, "Concluída")).toHaveLength(0);
-      expect(await repo.listTasks(start, end, "Agendada")).toHaveLength(2);
+      expect(await repo.listTasks(start, end, "Agendada")).toHaveLength(0);
+      expect(await repo.listTasks(start, end, "Atrasada")).toHaveLength(2);
+
+      const { companyId, contactId } = await createCompany(
+        "Empresa Futura Ltda.",
+      );
+      await repo.createTask({
+        ...baseTask(companyId, contactId),
+        subject: "Atividade futura",
+        scheduled_at: new Date(
+          Date.now() + 365 * 24 * 60 * 60 * 1000,
+        ).toISOString(),
+      });
+      expect(
+        (await repo.listTasks(null, null, "Agendada")).map(
+          (task) => task.subject,
+        ),
+      ).toEqual(["Atividade futura"]);
     });
 
     it("deriva Atrasada sem persistir o estado", async () => {

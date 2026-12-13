@@ -22,6 +22,7 @@
     "format": "prettier --write \"**/*.{js,jsx,ts,tsx,json,css,md,yml,yaml,mjs,cjs,mts}\"",
     "format:check": "prettier --check \"**/*.{js,jsx,ts,tsx,json,css,md,yml,yaml,mjs,cjs,mts}\"",
     "test": "vitest run",
+    "test:postgres": "node scripts/test-postgres.cjs",
     "coverage": "vitest run --coverage",
     "test:components": "vitest run",
     "db:seed": "node database/seed.mjs",

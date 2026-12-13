@@ -93,6 +93,7 @@ jobs:
           --health-retries 12
     env:
       CRM_TEST_POSTGRES_URL: postgres://test:test@127.0.0.1:5432/crm_test
+      CRM_TEST_POSTGRES_DISPOSABLE: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -109,7 +110,7 @@ jobs:
       # Se o serviço não estiver disponível, os arquivos de integração seriam
       # pulados. Este passo impede que a configuração regrida em silêncio.
       - name: Conferir conexão de teste PostgreSQL
-        run: test -n "$CRM_TEST_POSTGRES_URL"
+        run: node -e "require('./scripts/test-postgres.cjs').assertTestUrl(process.env.CRM_TEST_POSTGRES_URL, true)"
 
       - name: Executar testes de integração
-        run: npx vitest run src/lib/repositories/postgres/
+        run: npm run test:postgres -- --ci

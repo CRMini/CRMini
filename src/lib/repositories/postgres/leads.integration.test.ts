@@ -531,7 +531,11 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
     it("cria empresa, contato e oportunidade e promove o lead", async () => {
       const id = await leadIn("Em contato");
 
-      const result = await repo.convertLead(id, { name: "Oportunidade ERP" });
+      const result = await repo.convertLead(id, {
+        name: "Oportunidade ERP",
+        value: "120000.00",
+        project_hours: "80.00",
+      });
 
       expect(result).toBeTruthy();
       const lead = await repo.getLead(id);
@@ -560,14 +564,16 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
       });
 
       const opportunityRow = await client.query(
-        "SELECT name, customer_need, offered_solution, budget FROM opportunities WHERE id = $1",
+        "SELECT name, value, project_hours, customer_need, offered_solution, budget FROM opportunities WHERE id = $1",
         [result!.opportunity_id],
       );
       expect(opportunityRow.rows[0]).toMatchObject({
         name: "Oportunidade ERP",
-        customer_need: "Sistemas legados",
-        offered_solution: "Migração de ERP",
-        budget: "250000.00",
+        value: "120000.00",
+        project_hours: "80.00",
+        customer_need: null,
+        offered_solution: null,
+        budget: null,
       });
     });
 
