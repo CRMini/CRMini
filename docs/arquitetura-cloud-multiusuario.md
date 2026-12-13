@@ -4,6 +4,18 @@
 
 O CRMini é uma aplicação desktop que atualmente utiliza SQLite como banco de dados local.
 
+## Direção de produto validada pelo usuário
+
+As definições abaixo registram requisitos e direção para o planejamento; não determinam por si só uma arquitetura ou implementação:
+
+- O modo desktop permanece sem login, com SQLite local isolado. O modo cloud é autenticado e permite colaboração dentro de uma empresa.
+- A pessoa que criar a primeira empresa será seu único administrador inicial. Não há venda ou planos neste momento. O cadastro da primeira empresa ficará habilitado temporariamente apenas para permitir a criação dessa primeira empresa; o mecanismo operacional para habilitá-lo e encerrá-lo continua em aberto.
+- O administrador adicionará pessoas por convite enviado por e-mail, para que acessem e configurem uma senha. O formato e o escopo exatos do convite ainda precisam ser definidos.
+- No futuro, uma pessoa poderá pertencer a mais de uma empresa. A experiência de seleção e troca de empresa fica adiada, não sendo requisito imediato. O bloqueio de um membro pelo administrador se aplica somente à associação daquela empresa, não à conta global.
+- Ao optar pelo modo cloud, o usuário deseja migrar os dados locais para a nuvem. Também deseja, futuramente, poder baixar dados cloud para SQLite, mas isso não é prioritário nem imediato. O fluxo de migração, inclusive tratamento de conflitos e dados divergentes, permanece em aberto.
+- A execução local de toda a estrutura cloud é requisito, incluindo simulação de autenticação com serviços locais.
+- A direção de infraestrutura pretendida é Azure Container Apps para execução da aplicação/backend e Supabase para banco de dados e autenticação. Isso expressa uma intenção de produto, não uma decisão final de implementação; avaliar compatibilidade e responsabilidades antes de recomendar a arquitetura.
+
 O objetivo é evoluir o produto para permitir que diferentes usuários, utilizando computadores distintos, possam acessar e interagir com os mesmos dados de maneira segura, consistente e colaborativa.
 
 Pretende-se utilizar o Supabase como principal fornecedor de infraestrutura cloud, avaliando o uso dos seguintes serviços:
@@ -186,11 +198,12 @@ Caso substituir a persistência atual pelo Supabase seja mais simples do que man
 
 ## 6. Autenticação
 
-Planeje a utilização do Supabase Auth como provedor de identidade.
+Planeje a autenticação do modo cloud, considerando Supabase Auth como direção pretendida, sujeita à avaliação técnica. O modo desktop local permanece sem login.
 
 Avalie:
 
 - Cadastro de usuários.
+- Cadastro temporário da primeira empresa, restrito à criação inicial; mecanismo operacional para habilitar e encerrar esse cadastro ainda em aberto.
 - Login com e-mail e senha.
 - Confirmação de e-mail.
 - Recuperação de senha.
@@ -258,6 +271,7 @@ Planeje os seguintes fluxos:
 - Criação de uma organização.
 - Associação do primeiro usuário como proprietário.
 - Convite de novos membros.
+- Convite enviado ao e-mail para acesso e configuração de senha; formato e escopo do convite ainda em aberto.
 - Aceitação, expiração e cancelamento de convites.
 - Associação de usuários já existentes a novas organizações.
 - Alteração de papéis.
@@ -268,6 +282,8 @@ Planeje os seguintes fluxos:
 - Exclusão de organizações.
 - Recuperação de acesso.
 - Prevenção da remoção acidental do último proprietário.
+
+Como requisito de produto, o primeiro criador da empresa é o único administrador inicial. Um bloqueio de membro deve afetar apenas a associação à empresa, nunca bloquear globalmente a conta. A experiência de seleção/troca entre empresas fica adiada; não detalhar como fluxo da primeira entrega sem nova validação.
 
 Diferencie claramente:
 
@@ -387,6 +403,8 @@ Priorize o Supabase Storage inicialmente caso sua integração simplifique a imp
 
 Elabore uma estratégia para migrar os dados atualmente armazenados no SQLite para a arquitetura proposta.
 
+O modo cloud deve oferecer migração dos dados locais quando a pessoa optar por utilizá-lo. A direção futura também contempla baixar dados cloud para SQLite, sem prioridade para a primeira entrega. Mecanismo, escopo, conflitos entre bancos locais e cloud, e eventual reconciliação permanecem decisões em aberto; não presumir sincronização bidirecional.
+
 Considere:
 
 - Mapeamento entre o schema SQLite e o PostgreSQL.
@@ -460,6 +478,7 @@ Considere também:
 
 - Separação de ambientes de desenvolvimento, homologação e produção.
 - Desenvolvimento local com Supabase CLI.
+- Execução local de toda a estrutura cloud, inclusive simulação de autenticação usando serviços locais, é requisito.
 - Versionamento das migrations.
 - Versionamento das políticas RLS.
 - Estratégia de CI/CD.
@@ -533,10 +552,10 @@ Identifique quais etapas são necessárias para uma primeira versão funcional e
 
 Priorize a entrega de uma primeira versão em que:
 
-1. Um usuário consiga criar uma conta.
-2. Um usuário consiga criar ou acessar uma organização.
+1. O fluxo cloud autenticado permita criar/acessar uma empresa conforme o processo temporário de primeira empresa, cujo mecanismo operacional ainda precisa ser definido.
+2. O primeiro criador seja o único administrador inicial.
 3. Os dados existentes possam ser migrados com segurança.
-4. Outro usuário possa ser convidado para a organização.
+4. O administrador possa convidar outra pessoa por e-mail, para acesso e configuração de senha (formato/escopo a definir).
 5. Ambos possam acessar os mesmos dados em computadores diferentes.
 6. As alterações sejam disponibilizadas aos demais usuários de maneira consistente.
 7. Usuários não autorizados não consigam acessar os dados.
