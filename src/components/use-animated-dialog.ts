@@ -7,12 +7,21 @@ export function useAnimatedDialog() {
   const closing = useRef(false);
   const finish = useRef<(() => void) | null>(null);
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const transitionListener = useRef<((event: TransitionEvent) => void) | null>(
+    null,
+  );
 
   useEffect(() => {
     const trigger = document.activeElement as HTMLElement | null;
-    dialog.current?.showModal();
+    const element = dialog.current;
+    element?.showModal();
     return () => {
       if (timeout.current) clearTimeout(timeout.current);
+      if (transitionListener.current)
+        element?.removeEventListener(
+          "transitionend",
+          transitionListener.current,
+        );
       finish.current = null;
       trigger?.focus();
     };
@@ -27,6 +36,11 @@ export function useAnimatedDialog() {
       if (timeout.current) clearTimeout(timeout.current);
       timeout.current = null;
       element.removeEventListener("transitionend", onTransitionEnd);
+      transitionListener.current = null;
+      if (element.open) {
+        if (typeof element.close === "function") element.close();
+        else element.removeAttribute("open");
+      }
       const done = finish.current;
       finish.current = null;
       done?.();
@@ -36,15 +50,14 @@ export function useAnimatedDialog() {
         complete();
     };
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      element.close?.();
       complete();
       return;
     }
+    element.dataset.closing = "";
+    transitionListener.current = onTransitionEnd;
     element.addEventListener("transitionend", onTransitionEnd);
-    // The timeout also covers browsers without discrete transitions and interrupted transitions.
+    // The timeout covers browsers without transitions and interrupted transitions.
     timeout.current = setTimeout(complete, EXIT_TIMEOUT_MS);
-    if (typeof element.close === "function") element.close();
-    else element.removeAttribute("open");
   }
 
   return { dialog, close };

@@ -689,12 +689,14 @@ describe("Edição de lead", () => {
     });
     fireEvent.click(dialog.getByText("Salvar"));
     await waitFor(() =>
-      expect(document.querySelector("dialog")).not.toHaveAttribute("open"),
+      expect(document.querySelector("dialog")).toHaveAttribute("data-closing"),
     );
+    expect(document.querySelector("dialog")).toHaveAttribute("open");
     expect(screen.queryByText("Retorno")).toBeNull();
     fireEvent.transitionEnd(document.querySelector("dialog")!, {
       propertyName: "opacity",
     });
+    expect(document.querySelector("dialog")).toBeNull();
     expect(await screen.findByText("Retorno")).toBeVisible();
     expect(screen.getByText("Ligar · Agendada")).toBeVisible();
     expect(rows).toMatchObject([
@@ -709,6 +711,8 @@ describe("Edição de lead", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByText("Cancelar"));
     const closingDialog = document.querySelector("dialog")!;
     expect(closingDialog).toBeInTheDocument();
+    expect(closingDialog).toHaveAttribute("open");
+    expect(closingDialog).toHaveAttribute("data-closing");
     fireEvent.transitionEnd(closingDialog, { propertyName: "opacity" });
     expect(closingDialog).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -792,6 +796,12 @@ describe("Edição de lead", () => {
     ).toContain("Prazo");
     fireEvent.change(reason, { target: { value: "Prazo" } });
     fireEvent.click(screen.getByText("Confirmar desqualificação"));
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toHaveAttribute("data-closing"),
+    );
+    fireEvent.transitionEnd(screen.getByRole("dialog"), {
+      propertyName: "opacity",
+    });
     expect(
       await screen.findByText("Atual: Desqualificado · Motivo: Prazo"),
     ).toBeVisible();
@@ -860,6 +870,12 @@ describe("Conversão do lead", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
 
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toHaveAttribute("data-closing"),
+    );
+    fireEvent.transitionEnd(screen.getByRole("dialog"), {
+      propertyName: "opacity",
+    });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/oportunidades"));
 
     const call = fetchMock.mock.calls.find(
@@ -982,6 +998,12 @@ describe("Máscara de valores monetários", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
 
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toHaveAttribute("data-closing"),
+    );
+    fireEvent.transitionEnd(screen.getByRole("dialog"), {
+      propertyName: "opacity",
+    });
     await waitFor(() => expect(push).toHaveBeenCalledWith("/oportunidades"));
     const call = fetchMock.mock.calls.find(
       ([url, init]) =>

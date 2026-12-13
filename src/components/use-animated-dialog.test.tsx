@@ -36,11 +36,15 @@ describe("fechamento animado de dialog", () => {
     vi.useFakeTimers();
     const finished = vi.fn();
     render(<Modal finished={finished} />);
+    const dialog = screen.getByRole("dialog");
     fireEvent.click(screen.getByText("Fechar"));
+    expect(dialog).toHaveAttribute("open");
+    expect(dialog).toHaveAttribute("data-closing");
     expect(finished).not.toHaveBeenCalled();
     vi.advanceTimersByTime(429);
     expect(finished).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
+    expect(dialog).not.toHaveAttribute("open");
     expect(finished).toHaveBeenCalledOnce();
   });
 
@@ -48,7 +52,10 @@ describe("fechamento animado de dialog", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     const finished = vi.fn();
     render(<Modal finished={finished} />);
+    const dialog = screen.getByRole("dialog");
     fireEvent.click(screen.getByText("Fechar"));
+    expect(dialog).not.toHaveAttribute("open");
+    expect(dialog).not.toHaveAttribute("data-closing");
     expect(finished).toHaveBeenCalledOnce();
   });
 
@@ -63,10 +70,30 @@ describe("fechamento animado de dialog", () => {
     render(<Modal finished={finished} />);
     expect(screen.getByRole("dialog")).toHaveAttribute("open");
     fireEvent.click(screen.getByText("Fechar"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("open");
+    expect(dialog).toHaveAttribute("data-closing");
+    fireEvent.transitionEnd(dialog, { propertyName: "transform" });
+    expect(finished).not.toHaveBeenCalled();
     fireEvent.transitionEnd(document.querySelector("dialog")!, {
       propertyName: "opacity",
     });
+    expect(dialog).not.toHaveAttribute("open");
     vi.advanceTimersByTime(500);
+    expect(finished).toHaveBeenCalledOnce();
+  });
+
+  it("ignora eventos filhos e pedidos repetidos enquanto aguarda a saída", () => {
+    const finished = vi.fn();
+    render(<Modal finished={finished} />);
+    const dialog = screen.getByRole("dialog");
+    const button = screen.getByText("Fechar");
+    fireEvent.click(button);
+    fireEvent.click(button);
+    fireEvent.transitionEnd(button, { propertyName: "opacity" });
+    expect(dialog).toHaveAttribute("open");
+    expect(finished).not.toHaveBeenCalled();
+    fireEvent.transitionEnd(dialog, { propertyName: "opacity" });
     expect(finished).toHaveBeenCalledOnce();
   });
 });

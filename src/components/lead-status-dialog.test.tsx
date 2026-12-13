@@ -109,16 +109,18 @@ describe("diálogo de status do Lead", () => {
     expect(onSaved).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
     await vi.waitFor(() =>
-      expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
-        "open",
-      ),
+      expect(screen.getByRole("dialog")).toHaveAttribute("data-closing"),
     );
+    expect(screen.getByRole("dialog")).toHaveAttribute("open");
     expect(onSaved).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
-    fireEvent.transitionEnd(screen.getByRole("dialog", { hidden: true }), {
+    fireEvent.transitionEnd(screen.getByRole("dialog"), {
       propertyName: "opacity",
     });
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
+      "open",
+    );
     expect(fetchMock).toHaveBeenLastCalledWith(
       "/api/leads/lead-1/convert",
       expect.objectContaining({
@@ -166,15 +168,17 @@ describe("diálogo de status do Lead", () => {
       screen.getByRole("button", { name: "Confirmar desqualificação" }),
     );
     await vi.waitFor(() =>
-      expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
-        "open",
-      ),
+      expect(screen.getByRole("dialog")).toHaveAttribute("data-closing"),
     );
+    expect(screen.getByRole("dialog")).toHaveAttribute("open");
     expect(onSaved).not.toHaveBeenCalled();
-    fireEvent.transitionEnd(screen.getByRole("dialog", { hidden: true }), {
+    fireEvent.transitionEnd(screen.getByRole("dialog"), {
       propertyName: "opacity",
     });
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
+      "open",
+    );
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/leads/lead-1",
       expect.objectContaining({
@@ -206,12 +210,15 @@ describe("diálogo de status do Lead", () => {
     const { onClose } = open();
     const dialog = screen.getByRole("dialog");
     fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(dialog).toHaveAttribute("open");
+    expect(dialog).toHaveAttribute("data-closing");
     expect(onClose).not.toHaveBeenCalled();
     fireEvent(dialog, new Event("cancel", { cancelable: true }));
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.transitionEnd(dialog, { propertyName: "transform" });
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.transitionEnd(dialog, { propertyName: "opacity" });
+    expect(dialog).not.toHaveAttribute("open");
     expect(onClose).toHaveBeenCalledOnce();
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -222,8 +229,11 @@ describe("diálogo de status do Lead", () => {
     const cancel = new Event("cancel", { cancelable: true });
     fireEvent(dialog, cancel);
     expect(cancel.defaultPrevented).toBe(true);
+    expect(dialog).toHaveAttribute("open");
+    expect(dialog).toHaveAttribute("data-closing");
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.transitionEnd(dialog, { propertyName: "opacity" });
+    expect(dialog).not.toHaveAttribute("open");
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -249,11 +259,10 @@ describe("diálogo de status do Lead", () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     resolve(ok());
     await vi.waitFor(() =>
-      expect(screen.getByRole("dialog", { hidden: true })).not.toHaveAttribute(
-        "open",
-      ),
+      expect(screen.getByRole("dialog")).toHaveAttribute("data-closing"),
     );
-    fireEvent.transitionEnd(screen.getByRole("dialog", { hidden: true }), {
+    expect(screen.getByRole("dialog")).toHaveAttribute("open");
+    fireEvent.transitionEnd(screen.getByRole("dialog"), {
       propertyName: "opacity",
     });
     await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());

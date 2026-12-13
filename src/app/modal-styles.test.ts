@@ -8,7 +8,7 @@ const css = fs.readFileSync(
 );
 const modalStyles = css.slice(css.indexOf("dialog {"), css.indexOf("body {"));
 
-describe("transições nativas dos modais", () => {
+describe("transições dos modais", () => {
   it("entra com zoom e @starting-style e anima em cascata o conteúdo principal", () => {
     expect(modalStyles).toMatch(
       /dialog\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*scale\(0\.2\)/,
@@ -28,7 +28,7 @@ describe("transições nativas dos modais", () => {
     expect(modalStyles).not.toMatch(/input|select|textarea|button/);
   });
 
-  it("mantém o dialog visível na saída de close(), method=dialog e cancel nativos", () => {
+  it("mantém o dialog aberto na top-layer durante a saída explícita", () => {
     expect(modalStyles).toMatch(/dialog\s*\{[^}]*display:\s*none;/);
     expect(modalStyles).toMatch(/dialog\[open\]\s*\{[^}]*display:\s*block;/);
     const transition = modalStyles.match(
@@ -36,12 +36,10 @@ describe("transições nativas dos modais", () => {
     );
     expect(transition?.[1]).toMatch(/opacity\s+380ms\s+ease-out/);
     expect(transition?.[1]).toMatch(/transform\s+380ms\s+ease-out/);
-    expect(transition?.[1]).toMatch(
-      /display\s+380ms\s+ease-out\s+allow-discrete/,
+    expect(modalStyles).toMatch(
+      /dialog\[open\]\[data-closing\]\s*\{[^}]*opacity:\s*0;[^}]*transform:\s*scale\(0\.2\)/,
     );
-    expect(transition?.[1]).toMatch(
-      /overlay\s+380ms\s+ease-out\s+allow-discrete/,
-    );
+    expect(transition?.[1]).not.toMatch(/display|overlay/);
     expect(modalStyles).toMatch(/@keyframes modal-content-enter/);
   });
 

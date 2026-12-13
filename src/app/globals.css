@@ -23,14 +23,16 @@ dialog {
   transform-origin: center;
   transition:
     opacity 380ms ease-out,
-    transform 380ms ease-out,
-    display 380ms ease-out allow-discrete,
-    overlay 380ms ease-out allow-discrete;
+    transform 380ms ease-out;
 }
 dialog[open] {
   display: block;
   opacity: 1;
   transform: scale(1);
+}
+dialog[open][data-closing] {
+  opacity: 0;
+  transform: scale(0.2);
 }
 @starting-style {
   dialog[open] {
