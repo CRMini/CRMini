@@ -14,6 +14,15 @@ import {
 } from "@/lib/lead-status";
 import { compareLeadAgenda } from "@/lib/lead-agenda";
 
+const KANBAN_STATUSES = [
+  "Novo",
+  "Em contato",
+  "Qualificando",
+  "Reunião agendada",
+  "Qualificado",
+  "Desqualificado",
+] satisfies readonly LeadStatus[];
+
 type Lead = {
   id: string;
   company_name: string;
@@ -403,7 +412,7 @@ export default function LeadsView() {
           aria-label="Kanban de leads"
           tabIndex={0}
         >
-          {LEAD_STATUSES.map((status) => {
+          {KANBAN_STATUSES.map((status) => {
             const cards = leads
               .filter((lead) => lead.status === status)
               .sort(compareLeadAgenda);

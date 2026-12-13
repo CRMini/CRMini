@@ -235,6 +235,18 @@ describe("Tela de leads", () => {
     const column = screen.getByRole("region", { name: "Novo" });
     const board = screen.getByRole("region", { name: "Kanban de leads" });
     expect(within(board).getAllByRole("region")).toHaveLength(6);
+    expect(
+      within(board)
+        .getAllByRole("region")
+        .map((item) => item.getAttribute("aria-label")),
+    ).toEqual([
+      "Novo",
+      "Em contato",
+      "Qualificando",
+      "Reunião agendada",
+      "Qualificado",
+      "Desqualificado",
+    ]);
     expect(board).toHaveAttribute("tabindex", "0");
     board.focus();
     expect(board).toHaveFocus();

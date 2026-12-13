@@ -747,8 +747,8 @@ describe("Edição de lead", () => {
       "Novo",
       "Em contato",
       "Qualificando",
-      "Qualificado",
       "Reunião agendada",
+      "Qualificado",
       "Desqualificado",
     ]);
     expect(buttons[0]).toBeDisabled();

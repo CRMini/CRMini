@@ -18,6 +18,15 @@ export type SavedLead = {
   disqualification_reason: string | null;
 };
 
+const LEAD_RAIL_STATUSES = [
+  "Novo",
+  "Em contato",
+  "Qualificando",
+  "Reunião agendada",
+  "Qualificado",
+  "Desqualificado",
+] satisfies readonly LeadStatus[];
+
 function duration(days?: number | null) {
   return days == null ? "—" : `${days} ${days === 1 ? "dia" : "dias"}`;
 }
@@ -91,7 +100,7 @@ export default function LeadProgress({
         </div>
       </div>
       <div className="lead-phases">
-        {LEAD_STATUSES.map((phase) => {
+        {LEAD_RAIL_STATUSES.map((phase) => {
           const allowed =
             phase === "Qualificado"
               ? status !== phase
