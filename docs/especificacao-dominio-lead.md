@@ -2,9 +2,10 @@
 
 > Revisão de 12/12/2026. Este documento descreve o domínio e a experiência desejada.
 > Para retomar a implementação, consulte o [plano de Leads, §5](./plano-funcionalidades-leads.md#5-acompanhamento-da-implementação):
-> histórico/API e tarefas gerais estão entregues; Grid/Kanban e modal no Kanban
-> estão implementados, validados pelo usuário e commitados (referências no plano).
-> A Grid apenas exibe o status. Régua, histórico/duração, tarefas e modal de
+> histórico/API e tarefas gerais estão entregues; Grid/Kanban foram implementados
+> e o ajuste posterior de status somente leitura em ambos aguarda validação
+> (referências no plano). O modal segue na ficha/régua.
+> Régua, histórico/duração, tarefas e modal de
 > conversão na ficha implementados; ficha e integração entre fluxos aguardam
 > validação do usuário (regras D2, D3, D6 e D13 aprovadas). Animação dos modais
 > e correção responsiva da Grid até 900px também implementadas, com testes
@@ -299,11 +300,10 @@ Estados: `Novo`, `Em contato`, `Qualificando`, `Qualificado`, `Reunião agendada
   idempotente. `Desqualificado` permanece um status de origem elegível para
   solicitar `Qualificado`; isso não autoriza por si só outras transições de
   saída de `Desqualificado`.
-- Por ajuste de UX solicitado pelo usuário, a Grid é somente consulta de status:
-  para alterá-lo a partir dessa vista, é necessário abrir o registro. O Kanban
-  mantém seu controle de status. A mudança para `Qualificado` pode ser solicitada
-  no dropdown do Kanban ou na
-  régua horizontal segmentada no topo do formulário do Lead. A escolha abre um
+- Por ajuste posterior de UX solicitado pelo usuário, Grid e Kanban são somente
+  consulta de status: para alterá-lo, é necessário abrir o registro. A mudança
+  para `Qualificado` pode ser solicitada na régua horizontal segmentada no topo
+  do formulário do Lead. A escolha abre um
   modal com o formulário de criação da oportunidade; não há ação de conversão
   no rodapé da ficha.
 - Cancelar o modal fecha-o e restaura o status anterior sem persistir
@@ -394,8 +394,8 @@ Regras no nível do domínio (não de UI), expressas de forma testável:
 
 ## 7. Conversão do Lead — contrato de fronteira
 
-A conversão é solicitada quando o usuário escolhe `Qualificado` no dropdown do Kanban
-ou na régua horizontal segmentada do topo do formulário. A escolha abre um modal
+A conversão é solicitada quando o usuário escolhe `Qualificado` na régua
+horizontal segmentada do topo do formulário. A escolha abre um modal
 com o formulário de criação da oportunidade; não há ação de conversão no rodapé
 da ficha. É **atômica** e **tudo ou nada** (D-02).
 
@@ -449,12 +449,12 @@ continua existindo como histórico da qualificação, referenciando a oportunida
 readonly/arquivado na listagem é decisão de produto, não de domínio.
 
 **Implementação em 11/12/2026.** A API aceita Leads ativos de qualquer status
-não qualificado, inclusive `Desqualificado`. O Kanban abre o modal ao
+não qualificado, inclusive `Desqualificado`. A régua da ficha abre o modal ao
 selecionar `Qualificado`, sem persistência antecipada; cancelamento mantém o
 estado anterior e erros preservam os valores. O modal mantém os campos existentes
 (nome obrigatório, valor e horas opcionais) e o destino `/oportunidades` após
 sucesso, sem encerrar as decisões mais amplas D9/D11 do plano.
-A Grid exibe o status apenas como texto, sem dropdown nem modal; sua linha e
+A Grid e o Kanban exibem o status apenas como texto, sem dropdown nem modal; sua linha e
 os links da empresa abrem a ficha para edição.
 A régua da ficha usa o mesmo modal. Alterações locais da ficha precisam ser
 salvas antes de confirmar a conversão, que usa os dados persistidos.
@@ -520,7 +520,7 @@ este documento.
 | D-07 | `contacts` será **expandido** com endereço (23/11/2026) | QA-09 | §11.2: colunas novas de endereço em `contacts` (decidido, ainda não implementado) |
 | D-08 | Sem `UNIQUE` em e-mail; validar formato e, no máximo, avisar duplicidade na consulta/UI (23/11/2026) | QA-06 | §6.8: `contact_email` sem unicidade |
 | D-10 | A conversão exige `contact_first_name` e `contact_email` válido, ainda que o Lead possa ser salvo sem contato (23/11/2026) | QA-22 | §6.13, §7: pré-condição da transação; sobrenome opcional na composição de `full_name` |
-| D-11 | Usuário pode solicitar `Qualificado` a partir de qualquer status diferente de `Qualificado`, inclusive `Desqualificado` (09/12/2026) | — | §5–7: conversão abre ao selecionar o status no Kanban ou régua do topo; só efetiva no sucesso |
+| D-11 | Usuário pode solicitar `Qualificado` a partir de qualquer status diferente de `Qualificado`, inclusive `Desqualificado` (09/12/2026) | — | §5–7: conversão abre ao selecionar o status na régua do topo; só efetiva no sucesso |
 | D-12 | A seleção de `Qualificado` abre modal de conversão; cancelar restaura o status anterior, erro de validação mantém modal e dados, sem ação no rodapé (09/12/2026) | — | §5, §7: modal iniciado pela mudança de status; campos permanecem para correção; cancelamento não persiste a conversão |
 | D-13 | Ao converter de `Desqualificado`, preservar o motivo como histórico no próprio Lead (09/12/2026) | — | §5–7: snapshot do motivo é gravado no histórico de transição, na mesma transação; o campo corrente pode ser limpo para respeitar a constraint legado |
 | D-14 | O Lead deve manter histórico de transições e dados para duração em cada status (09/12/2026) | QA-23 | `lead_status_history` registra origem, destino, instante, ordem e snapshot do motivo. Contagem aprovada em §5. |

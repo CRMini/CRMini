@@ -2,7 +2,8 @@
 
 > **Ponto de retomada — 12/12/2026.** F1, F2a, F2b e Grid/Kanban com datas reais
 > foram validados pelo usuário e commitados. A Grid tem status somente leitura;
-> controles de status e modal de conversão estão integrados ao Kanban.
+> atualização posterior: Grid e Kanban exibem status somente leitura; mudanças e
+> modal de conversão são acessados pela ficha/régua. O Kanban anterior era editável.
 > D4 e D12 foram aprovadas; as regras estão em §3.2.
 > A **ficha do Lead** foi implementada; D2/D3/D6/D13 foram aprovadas, mas a
 > ficha e os fluxos integrados ainda aguardam validação do usuário.
@@ -30,13 +31,13 @@ notificações ou integração da régua com o pipeline de oportunidades.
 | Área | Comportamento atual no código |
 |---|---|
 | Cadastro | `src/components/lead-form.tsx` tem dados da empresa, contato opcional, qualificação comercial e Comunicação. Não há campo Proprietário. Existem listas de referência editáveis para setor, segmento, cidade, país, cargo e origem. |
-| Listagem | `src/components/leads-view.tsx` alterna Grid/Kanban, com busca e filtros. Grid inicia selecionada, com status somente leitura; Kanban mantém controle de status. A preferência não é persistida. |
+| Listagem | `src/components/leads-view.tsx` alterna Grid/Kanban, com busca e filtros. Grid inicia selecionada; ambas exibem status somente leitura e abrem a ficha pelo registro. A preferência não é persistida. |
 | Status | O seletor segue `src/lib/lead-status.ts`. Desqualificar exige motivo; `Qualificado` só é gravado pela conversão. |
 | Histórico e duração | `GET /api/leads/{id}/history` alimenta a régua e o histórico de passagens na ficha. |
 | Tarefas | A ficha cria e lista tarefas por `GET /api/tasks?lead_id=…` e `POST /api/tasks`. A tela geral também permite editar, concluir e cancelar. |
 | Comunicação | O formulário grava texto de histórico, tipo de interação e data/hora da próxima interação. Isso não envia e-mail/WhatsApp e não cria automaticamente uma tarefa. |
 | Conversão | `POST /api/leads/{id}/convert` aceita Lead ativo não qualificado, inclusive `Desqualificado`, respeitadas as pré-condições de contato. Cria empresa, contato e oportunidade, promove o Lead e registra o histórico na mesma transação, preservando o motivo anterior quando aplicável. |
-| Interface de conversão | Kanban e régua abrem o mesmo modal ao escolher `Qualificado`, com nome da oportunidade, valor e horas, preservando o contrato e o destino `/oportunidades`. Grid tem status somente leitura. |
+| Interface de conversão | A régua da ficha abre o modal ao escolher `Qualificado`, com nome da oportunidade, valor e horas, preservando o contrato e o destino `/oportunidades`. Grid e Kanban têm status somente leitura. |
 | Usuário atual | Não foi encontrado mecanismo de autenticação ou identidade atual confiável que permita atribuir Proprietário automaticamente. |
 
 O schema ativo usa as tabelas `leads`, `companies`, `contacts`, `opportunities`
@@ -87,11 +88,10 @@ apresentação e ordenação explicitadas em §8.
   antiga para a mais distante, conforme a decisão D12 registrada abaixo;
   não inventar data nem substituir ausência por uma ordem cronológica fictícia.
 - Permitir busca e filtros para encontrar leads e acompanhar seus status.
-- Por ajuste solicitado pelo usuário, na Grid o status é somente leitura: a
-  pessoa abre o registro para alterá-lo. No Kanban, manter dropdown acessível e
-  claramente rotulado, com confirmação/formulário específico quando necessário.
-- Incluir `Qualificado` como opção acionável no dropdown: ao escolhê-la, abrir o
-  modal de conversão, em vez de gravar o status diretamente.
+- Por ajuste posterior solicitado pelo usuário, Grid e Kanban exibem status
+  somente leitura: a pessoa abre a ficha para alterá-lo pela régua.
+- Incluir `Qualificado` como opção acionável na régua da ficha: ao escolhê-la,
+  abrir o modal de conversão, em vez de gravar o status diretamente.
 - Ao escolher `Desqualificado`, solicitar e registrar um motivo da lista exata
   da especificação atual: `Orçamento`, `Prazo`, `Sem Resposta`, `Fechado com o
   Concorrente`, `Optou por Solução Interna`, `Sem Capacidade de Entrega` ou
@@ -122,20 +122,21 @@ apresentação e ordenação explicitadas em §8.
   que comprove contato realizado. Não inferir de `updated_at`, `contact_history`
   nem de `scheduled_at` de tarefa concluída; capturá-lo fica fora desta etapa.
 - Proprietário segue adiado e aparece como **Não disponível**, sem pessoa fictícia.
-- O dropdown oferece somente transições manuais permitidas e a solicitação
-  `Qualificado` no Kanban; na Grid há apenas texto. Lead já qualificado é terminal. Desqualificação abre diálogo
-  com motivo obrigatório; conversão abre modal sem mudar o status antecipadamente.
+- Na Grid e no Kanban há apenas texto de status. A régua da ficha oferece
+  transições permitidas e a solicitação `Qualificado`. Lead já qualificado é
+  terminal. Desqualificação abre diálogo com motivo obrigatório; conversão
+  abre modal sem mudar o status antecipadamente.
 
-A referência visual fornecida mostra uma grade/listagem e dropdowns. Embora
-`Qualificado` não apareça no dropdown da referência, deve estar disponível como
-opção: escolhê-lo inicia a conversão e não grava o status diretamente. A
+A referência visual fornecida mostra uma grade/listagem e dropdowns; o pedido
+posterior de status somente leitura nas duas vistas prevalece. `Qualificado`
+permanece disponível na régua da ficha para iniciar a conversão. A
 especificação de domínio lista os seis estados e sete motivos de desqualificação
 acima; a interface deve seguir esses valores.
 
 ### 3.3 Status, régua e histórico de duração
 
-- Disponibilizar alteração de status tanto pelo dropdown do Kanban quanto pela
-  régua horizontal segmentada no topo do formulário de Lead.
+- Disponibilizar alteração de status pela régua horizontal segmentada no topo
+  do formulário de Lead, não pelas vistas da listagem.
 - D2/D3 aprovadas: seis status na ordem do Kanban. Contar viradas de data em
   São Paulo, até a saída ou hoje (mesmo dia = 0), parando na conversão.
   Somar reentradas, detalhar cada passagem e exibir “—” sem registro.
@@ -147,7 +148,7 @@ acima; a interface deve seguir esses valores.
   devem ser tratadas como instantes.
 
 **Qualificado:** pode ser escolhido a partir de qualquer status atual, inclusive
-`Desqualificado`, tanto no dropdown do Kanban como pela régua no topo do
+`Desqualificado`, pela régua no topo do
 formulário. A escolha abre o modal de conversão; o status só é persistido após
 sucesso. Cancelar restaura exatamente o status anterior e, quando aplicável, o
 motivo de desqualificação anterior. Em conversão bem-sucedida a partir de
@@ -199,7 +200,7 @@ existente e permitir correção de validação sem descartar o que foi preenchid
 Comportamento requerido:
 
 1. Permitir escolher `Qualificado` a partir de qualquer status atual, inclusive
-   `Desqualificado`, pelo dropdown do Kanban ou pela régua no topo do formulário;
+   `Desqualificado`, pela régua no topo do formulário;
    abrir o modal como consequência dessa escolha.
 2. Não persistir `Qualificado` nem criar empresa, contato ou oportunidade antes
    de a conversão ser confirmada com sucesso.
@@ -232,7 +233,7 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
    contato, data do último contato e data da reunião. A ordenação aprovada segue
    a regra cronológica da reunião/atividade, da mais antiga para a mais distante,
    incluindo tratamento definido para datas ausentes ou conflitantes.
-4. A Grid apenas exibe status; mudanças são acessíveis pelo Kanban e pela régua do topo da ficha.
+4. Grid e Kanban apenas exibem status; mudanças são acessíveis pela régua do topo da ficha.
    Selecionar `Desqualificado` requer um motivo dentre os sete valores da
    especificação, e o motivo é preservado conforme o domínio.
 5. O usuário consegue consultar o histórico de mudanças e dias por fase, com
@@ -253,7 +254,7 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
    válidos sem criar empresa/contato antes da conversão, salvo decisão de domínio
    explícita. A Comunicação não cria envios externos nem tarefas implicitamente.
 10. Escolher `Qualificado` a partir de qualquer status atual, inclusive
-   `Desqualificado`, pelo dropdown do Kanban ou pela régua abre o modal do
+   `Desqualificado`, pela régua abre o modal do
    formulário de oportunidade.
 11. Cancelar fecha o modal e restaura exatamente o status anterior; se era
    `Desqualificado`, preserva também o motivo anterior, sem persistir partes da
@@ -281,9 +282,9 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
 | F1 — Histórico de status | Concluída | Schema e migrations SQLite 008 / PostgreSQL 002 (`05267a3`); registro transacional, consulta do histórico e conversão a partir de qualquer status não qualificado (`492dddc`). |
 | F2a — Contexto das tarefas | Concluída | Vínculos nos dois bancos (`25775db`); API e repositórios (`43bad3c`). Cada tarefa criada pela API recebe um contexto na mesma transação. A obrigatoriedade não depende de FK circular. |
 | F2b — Ciclo de vida e tela geral de tarefas | Concluída | Migrations SQLite 010 / PostgreSQL 004 (`343da9c`), validação, API e OpenAPI (`f18340f`), listagem e edição em `/tarefas` (`56856d6`). |
-| Grid/Kanban | Concluído e validado | Agenda e ordenação nos dois drivers (`cea8199`); Grid com cabeçalho único, status somente leitura e abertura da ficha pela linha; Kanban horizontal com controles de status (`5089c60`). D4/D12 aprovadas. Sem migration. |
+| Grid/Kanban | Atualizado; aguarda validação do ajuste | Agenda e ordenação nos dois drivers (`cea8199`); Grid com cabeçalho único e abertura da ficha pela linha; Kanban horizontal com card inteiro navegável. Ambos exibem status somente leitura; controle anterior do Kanban (`5089c60`) foi superado por pedido posterior. D4/D12 aprovadas. Sem migration. |
 | Ficha do Lead | Implementada; aguarda validação do usuário | Régua com seis status, histórico e duração por fase; tarefas na Comunicação. D2/D3 aprovadas (ordem e regra de duração); D6 (vínculo após conversão) e D13 (ordenação) aprovadas. Implementação em `b49fada`; sem migration. Não confundir aprovação das regras com validação da ficha integrada. |
-| Modal de conversão na ficha | Integrado; validação integrada pendente | A régua reutiliza o modal do Kanban; campos existentes e destino `/oportunidades` preservados. Alterações locais precisam ser salvas antes da conversão. D9/D11 seguem abertas quanto ao escopo mais amplo; o fluxo implementado não as resolve. |
+| Modal de conversão na ficha | Integrado; validação integrada pendente | A régua utiliza o modal compartilhado; campos existentes e destino `/oportunidades` preservados. Alterações locais precisam ser salvas antes da conversão. D9/D11 seguem abertas quanto ao escopo mais amplo; o fluxo implementado não as resolve. |
 | Animação dos modais | Implementada; não validada visualmente em browser | `342761b`, `a2e64bf`: entrada com zoom, cascata do conteúdo principal, saída com transição discreta e respeito a `prefers-reduced-motion`; testes automatizados de estilos. Testes não comprovam aparência/comportamento visual em navegador. |
 | Grid responsiva (601–900px) | Correção implementada; não validada visualmente em browser | `be5c334`: células explicitamente posicionadas para evitar sobreposição em larguras até 900px; teste de layout/CSS e renderização da Grid adicionados. Sem alegação de validação visual em browser. |
 | Proprietário do Lead e Responsável da tarefa | Adiados | Sem atribuição provisória enquanto não houver identidade confiável. |
@@ -343,8 +344,9 @@ da Grid, preservando navegação por teclado e clique na linha por link sobrepos
 No Kanban o resumo da empresa permanece compacto. No Chromium a linha mediu
 88px em 1440px, com cabeçalho alinhado às células. O status da Grid é apenas
 texto, sem dropdown ou abertura de modal; alterações exigem entrar no registro.
-O Kanban preserva o controle de status e os diálogos;
-responsividade e suíte completa revalidadas.
+Atualização posterior: o Kanban também passou a exibir status somente leitura,
+com navegação pelo card à ficha; os diálogos permanecem disponíveis pela régua.
+Esta alteração ainda não teve validação visual em navegador.
 
 Ao entregar cada etapa, atualizar este quadro com o escopo validado, commits,
 pendências e próximo ponto de retomada. Alterações nas regras também devem constar
