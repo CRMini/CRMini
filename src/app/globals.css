@@ -3534,24 +3534,11 @@ main.records-page .lead-readonly-status {
   color: #606760;
   overflow-wrap: anywhere;
 }
-main.records-page .lead-row .lead-status-control {
-  position: relative;
-  z-index: 2;
-}
 main.records-page .lead-row .contact-list-details {
   display: contents;
 }
 main.records-page .lead-row .contact-list-details > span {
   white-space: normal;
-}
-main.records-page .lead-row .lead-status-control > label {
-  display: none;
-}
-main.records-page .lead-status-control .form-field-error {
-  white-space: normal;
-  overflow: visible;
-  color: #a33;
-  font-size: 11px;
 }
 main.records-page .lead-filters {
   grid-template-columns: minmax(0, 1fr) auto auto auto;
@@ -3583,21 +3570,10 @@ main.records-page .lead-view-toggle [aria-pressed="true"] {
   color: var(--accent-dark);
 }
 main.records-page .lead-row .contact-list-company a,
-main.records-page .lead-kanban-card > a {
+main.records-page .lead-card-company {
   display: grid;
   gap: 5px;
   overflow-wrap: anywhere;
-}
-main.records-page .lead-status-control {
-  min-width: 0;
-}
-main.records-page .lead-status-control select {
-  width: 100%;
-  min-width: 0;
-  height: 38px;
-  font:
-    12px "DM Sans",
-    sans-serif;
 }
 main.records-page .lead-kanban {
   display: grid;
@@ -3631,6 +3607,7 @@ main.records-page .lead-kanban-column > p {
   font-size: 11px;
 }
 main.records-page .lead-kanban-card {
+  position: relative;
   display: grid;
   gap: 12px;
   padding: 14px;
@@ -3746,12 +3723,6 @@ main.records-page .lead-status-dialog p {
     font-size: 9px;
     font-weight: 600;
     text-transform: uppercase;
-  }
-  main.records-page .lead-row .lead-status-control > label {
-    display: block;
-  }
-  main.records-page .lead-row .lead-status-control {
-    grid-column: 3;
   }
 }
 @media (max-width: 600px) {

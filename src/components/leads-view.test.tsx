@@ -174,35 +174,25 @@ describe("Tela de leads", () => {
     expect(trade).toHaveTextContent("Não informado");
   });
 
-  it("mantém filtros ao alternar e remove o card após desqualificação bem-sucedida", async () => {
+  it("mantém filtros ao alternar e não altera status pelo Kanban", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(ok([lead({ status: "Novo" })]))
-      .mockResolvedValueOnce(ok([lead({ status: "Novo" })]))
-      .mockResolvedValueOnce(ok({ status: "Desqualificado" }))
-      .mockResolvedValueOnce(ok([]));
+      .mockResolvedValueOnce(ok([lead({ status: "Novo" })]));
     render(<LeadsView />);
     await screen.findByRole("table", { name: "Leads" });
     fireEvent.click(screen.getByLabelText("Novo"));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
     expect(screen.getByRole("checkbox", { name: "Novo" })).toBeChecked();
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "Desqualificado" },
-    });
-    fireEvent.change(screen.getByLabelText("Motivo da desqualificação *"), {
-      target: { value: "Prazo" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Confirmar desqualificação" }),
-    );
-    await screen.findByRole("heading", { name: "Nenhum lead encontrado" });
+    expect(screen.getByText("Status: Novo")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?status=Novo");
     expect(screen.getByRole("button", { name: "Kanban" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("inicia na Grid e alterna para seis colunas com agenda real, datas em São Paulo e sem último contato fictício", async () => {
@@ -258,6 +248,29 @@ describe("Tela de leads", () => {
     const later = within(column).getByRole("article", { name: "Depois" });
     expect(later).toHaveTextContent("11/12/2026, 22:00");
     expect(later).toHaveTextContent("Último contatoNão registrado");
+    expect(within(later).getAllByRole("link")).toHaveLength(1);
+    const cardLink = within(later).getByRole("link", {
+      name: "Abrir edição do lead Empresa Alfa Ltda.",
+    });
+    expect(cardLink).toHaveAttribute("href", "/leads/later/editar");
+    expect(cardLink).toHaveClass("lead-row-link");
+    expect(cardLink).not.toHaveAttribute("aria-hidden");
+    expect(cardLink).not.toHaveAttribute("tabindex", "-1");
+    expect(cardLink.querySelector("a")).toBeNull();
+    expect(later.querySelector(".lead-card-company")).toHaveTextContent(
+      "DepoisEmpresa Alfa Ltda.",
+    );
+    expect(later.querySelector(".lead-card-company a")).toBeNull();
+    const onClick = vi.fn((event: MouseEvent) => event.preventDefault());
+    cardLink.addEventListener("click", onClick);
+    fireEvent.click(cardLink);
+    expect(onClick).toHaveBeenCalledOnce();
+    cardLink.focus();
+    expect(cardLink).toHaveFocus();
+    expect(fireEvent.keyDown(cardLink, { key: "Enter" })).toBe(true);
+    expect(within(later).getByText("Status: Novo")).toBeInTheDocument();
+    expect(within(later).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
       screen.getByRole("region", { name: "Qualificado" }),
     ).toHaveTextContent("Nenhum lead neste status.");
@@ -267,77 +280,7 @@ describe("Tela de leads", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("atualiza o status com payload parcial e recarrega os filtros atuais", async () => {
-    const fetchMock = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(ok([lead({ status: "Novo" })]))
-      .mockResolvedValueOnce(ok({ status: "Em contato" }))
-      .mockResolvedValueOnce(ok([lead({ status: "Em contato" })]));
-    render(<LeadsView />);
-    await screen.findByRole("table", { name: "Leads" });
-    fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
-    const select = await screen.findByRole("combobox");
-    fireEvent.change(select, { target: { value: "Em contato" } });
-    await vi.waitFor(() =>
-      expect(screen.getByRole("combobox")).toHaveValue("Em contato"),
-    );
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/leads/lead-1",
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify({ status: "Em contato" }),
-      }),
-    );
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/leads");
-  });
-
-  it("mantém status anterior e exibe erro junto ao controle quando há conflito", async () => {
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(ok([lead({ status: "Novo" })]))
-      .mockResolvedValueOnce({
-        ok: false,
-        json: async () => ({
-          error: "O status do lead mudou. Atualize e tente novamente.",
-        }),
-      } as Response);
-    render(<LeadsView />);
-    await screen.findByRole("table", { name: "Leads" });
-    fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
-    const select = await screen.findByRole("combobox");
-    fireEvent.change(select, { target: { value: "Em contato" } });
-    expect(await screen.findByRole("alert")).toHaveClass("form-field-error");
-    expect(select).toHaveValue("Novo");
-    expect(select).toHaveAttribute("aria-invalid", "true");
-  });
-
-  it.each(["Qualificado", "Desqualificado"])(
-    "solicitar %s abre diálogo sem persistir; cancelar restaura status e foco",
-    async (target) => {
-      const fetchMock = vi
-        .spyOn(globalThis, "fetch")
-        .mockResolvedValue(ok([lead({ status: "Novo" })]));
-      render(<LeadsView />);
-      await screen.findByRole("table", { name: "Leads" });
-      fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
-      const select = await screen.findByRole("combobox");
-      select.focus();
-      fireEvent.change(select, { target: { value: target } });
-      expect(screen.getByRole("dialog")).toBeInTheDocument();
-      expect(select).toHaveValue("Novo");
-      expect(fetchMock).toHaveBeenCalledOnce();
-      fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
-      const dialog = document.querySelector("dialog")!;
-      expect(dialog).toBeInTheDocument();
-      expect(dialog).not.toHaveAttribute("open");
-      fireEvent.transitionEnd(dialog, { propertyName: "opacity" });
-      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(dialog).not.toBeInTheDocument();
-      expect(select).toHaveValue("Novo");
-      expect(select).toHaveFocus();
-    },
-  );
-
-  it("permite converter Desqualificado sem alterar o motivo ao cancelar, e bloqueia Qualificado terminal", async () => {
+  it("mostra status terminais sem controle de edição no Kanban", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       ok([
         lead({ status: "Desqualificado", disqualification_reason: "Prazo" }),
@@ -351,20 +294,10 @@ describe("Tela de leads", () => {
     render(<LeadsView />);
     await screen.findByRole("table", { name: "Leads" });
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
-    const select = await screen.findByRole("combobox", {
-      name: "Status do lead Empresa Alfa Ltda.",
-    });
-    expect(
-      within(select)
-        .getAllByRole("option")
-        .map((option) => option.textContent),
-    ).toEqual(["Desqualificado", "Qualificado"]);
-    expect(
-      screen.getByRole("combobox", { name: "Status do lead Convertida" }),
-    ).toBeDisabled();
-    fireEvent.change(select, { target: { value: "Qualificado" } });
-    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
-    expect(select).toHaveValue("Desqualificado");
+    expect(screen.getByText("Status: Desqualificado")).toBeInTheDocument();
+    expect(screen.getByText("Status: Qualificado")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("exibe o cabeçalho com breadcrumb, eyebrow, título e subheading", async () => {

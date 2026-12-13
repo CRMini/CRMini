@@ -3,15 +3,9 @@
 import Link from "next/link";
 import Breadcrumbs from "@/components/breadcrumbs";
 import EmptyState from "@/components/empty-state";
-import { RowActionLink } from "@/components/row-action";
-import LeadStatusDialog from "@/components/lead-status-dialog";
 import { useEffect, useState } from "react";
 import { formatBrazilDateTime } from "@/lib/brazil-date";
-import {
-  LEAD_STATUSES,
-  allowedLeadStatusTransitions,
-  type LeadStatus,
-} from "@/lib/lead-status";
+import { LEAD_STATUSES, type LeadStatus } from "@/lib/lead-status";
 import { compareLeadAgenda } from "@/lib/lead-agenda";
 
 const KANBAN_STATUSES = [
@@ -68,16 +62,6 @@ export default function LeadsView() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<"grid" | "kanban">("grid");
-  const [revision, setRevision] = useState(0);
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState<{
-    id: string;
-    message: string;
-  } | null>(null);
-  const [pending, setPending] = useState<{
-    lead: Lead;
-    target: "Qualificado" | "Desqualificado";
-  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -114,7 +98,7 @@ export default function LeadsView() {
     return () => {
       active = false;
     };
-  }, [query, statuses, revision]);
+  }, [query, statuses]);
 
   const hasFilter = query.trim() !== "" || statuses.length > 0;
 
@@ -123,79 +107,6 @@ export default function LeadsView() {
       current.includes(status)
         ? current.filter((item) => item !== status)
         : [...current, status],
-    );
-  }
-
-  async function changeStatus(lead: Lead, target: LeadStatus) {
-    if (target === lead.status || savingId) return;
-    setStatusError(null);
-    if (target === "Qualificado" || target === "Desqualificado") {
-      setPending({ lead, target });
-      return;
-    }
-    setSavingId(lead.id);
-    try {
-      const response = await fetch(`/api/leads/${lead.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: target }),
-      });
-      const data = await response.json();
-      if (!response.ok)
-        throw new Error(data.error || "Não foi possível salvar o status.");
-      setRevision((current) => current + 1);
-    } catch (failure) {
-      setStatusError({
-        id: lead.id,
-        message:
-          failure instanceof Error
-            ? failure.message
-            : "Não foi possível salvar o status.",
-      });
-    } finally {
-      setSavingId(null);
-    }
-  }
-
-  function statusControl(lead: Lead) {
-    const message = statusError?.id === lead.id ? statusError.message : "";
-    return (
-      <div
-        className={`form-field lead-status-control${message ? " has-error" : ""}`}
-      >
-        <label htmlFor={`lead-status-${lead.id}`}>Status</label>
-        <select
-          id={`lead-status-${lead.id}`}
-          aria-label={`Status do lead ${lead.company_name}`}
-          value={lead.status}
-          disabled={lead.status === "Qualificado" || savingId !== null}
-          onChange={(event) =>
-            void changeStatus(lead, event.target.value as LeadStatus)
-          }
-          aria-invalid={message ? true : undefined}
-          aria-describedby={
-            message ? `lead-status-error-${lead.id}` : undefined
-          }
-        >
-          <option value={lead.status}>{lead.status}</option>
-          {allowedLeadStatusTransitions(lead.status).map((status) => (
-            <option key={status}>{status}</option>
-          ))}
-          {lead.status !== "Qualificado" && <option>Qualificado</option>}
-        </select>
-        {savingId === lead.id && (
-          <small role="status">Salvando status...</small>
-        )}
-        {message && (
-          <span
-            id={`lead-status-error-${lead.id}`}
-            className="form-field-error"
-            role="alert"
-          >
-            {message}
-          </span>
-        )}
-      </div>
     );
   }
 
@@ -219,16 +130,6 @@ export default function LeadsView() {
           </>
         )}
       </Link>
-    );
-  }
-
-  function editLink(lead: Lead) {
-    return (
-      <RowActionLink
-        href={`/leads/${lead.id}/editar`}
-        icon="✎"
-        label={`Editar lead ${lead.company_name}`}
-      />
     );
   }
 
@@ -432,7 +333,10 @@ export default function LeadsView() {
                     key={lead.id}
                     aria-label={lead.trade_name || lead.company_name}
                   >
-                    {companyLink(lead)}
+                    <div className="lead-card-company">
+                      <b>{lead.trade_name || lead.company_name}</b>
+                      {lead.trade_name && <small>{lead.company_name}</small>}
+                    </div>
                     <p>{contactName(lead)}</p>
                     <dl>
                       <div>
@@ -456,27 +360,18 @@ export default function LeadsView() {
                         </dd>
                       </div>
                     </dl>
-                    {statusControl(lead)}
-                    <span className="contact-row-actions">
-                      {editLink(lead)}
-                    </span>
+                    <Link
+                      className="lead-row-link"
+                      href={`/leads/${lead.id}/editar`}
+                      aria-label={`Abrir edição do lead ${lead.company_name}`}
+                    />
+                    <p className="lead-readonly-status">Status: {lead.status}</p>
                   </article>
                 ))}
               </section>
             );
           })}
         </div>
-      )}
-      {pending && (
-        <LeadStatusDialog
-          lead={pending.lead}
-          target={pending.target}
-          onClose={() => setPending(null)}
-          onSaved={() => {
-            setPending(null);
-            setRevision((current) => current + 1);
-          }}
-        />
       )}
     </main>
   );
