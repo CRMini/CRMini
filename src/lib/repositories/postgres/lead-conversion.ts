@@ -3,7 +3,6 @@ import type { LeadConversionResult } from "../contracts";
 import { getPostgresPool } from "./connection";
 
 function opportunityValues(
-  lead: Record<string, any>,
   body: Record<string, unknown>,
   companyId: string,
   contactId: string,
@@ -27,11 +26,11 @@ function opportunityValues(
     currency: pick("currency", "BRL"),
     service_type: pick("service_type"),
     resources: pick("resources"),
-    budget: decimal(pick("budget", lead.budget)),
-    budget_currency: pick("budget_currency", lead.budget ? "BRL" : null),
-    notes: pick("notes", lead.contact_history),
-    customer_need: pick("customer_need", lead.identified_pain),
-    offered_solution: pick("offered_solution", lead.desired_solution),
+    budget: decimal(pick("budget")),
+    budget_currency: pick("budget_currency"),
+    notes: pick("notes"),
+    customer_need: pick("customer_need"),
+    offered_solution: pick("offered_solution"),
     project_hours: decimal(pick("project_hours")),
     opened_at: pick("opened_at", new Date().toISOString().slice(0, 10)),
     expected_close_at: pick("expected_close_at"),
@@ -150,7 +149,7 @@ export async function convertLead(
       ],
     );
 
-    const values = opportunityValues(lead, opportunity, companyId, contactId);
+    const values = opportunityValues(opportunity, companyId, contactId);
     const columns = Object.keys(values);
     const opportunityId = randomUUID();
     await client.query(

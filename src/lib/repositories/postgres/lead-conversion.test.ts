@@ -24,6 +24,10 @@ function leadRecord(
     contact_first_name: "Pessoa",
     contact_last_name: "Teste",
     contact_email: "pessoa@example.com",
+    budget: "250000.00",
+    contact_history: "Anotação do Lead",
+    identified_pain: "Dor do Lead",
+    desired_solution: "Solução do Lead",
     contact_same_address: 0,
     industry_id: null,
     segment_id: null,
@@ -60,6 +64,30 @@ describe("convertLead (PostgreSQL) sem banco real", () => {
       contact_id: expect.any(String),
       opportunity_id: expect.any(String),
     });
+    const opportunityCall = clientQuery.mock.calls.find(([sql]) =>
+      String(sql).includes("INSERT INTO opportunities"),
+    );
+    const columns = String(opportunityCall?.[0])
+      .split("VALUES")[0]
+      .split("INSERT INTO opportunities (")[1]
+      .replace(")", "")
+      .split(", ")
+      .map((column) => column.trim());
+    const values = Object.fromEntries(
+      columns.map((column, index) => [column, opportunityCall?.[1][index]]),
+    );
+    expect(values).toMatchObject({
+      name: "Oportunidade",
+      value: null,
+      project_hours: null,
+      budget: null,
+      budget_currency: null,
+      notes: null,
+      customer_need: null,
+      offered_solution: null,
+      currency: "BRL",
+      status: "Em andamento",
+    });
     const historyCall = clientQuery.mock.calls.find(([sql]) =>
       String(sql).includes("INSERT INTO lead_status_history"),
     );
@@ -71,6 +99,26 @@ describe("convertLead (PostgreSQL) sem banco real", () => {
       null,
     ]);
     expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("grava valor e horas informados mesmo quando o Lead tem budget", async () => {
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("SELECT * FROM leads"))
+        return { rows: [leadRecord("Novo")] };
+      if (sql.includes("UPDATE leads")) return { rowCount: 1, rows: [] };
+      return { rows: [], rowCount: 1 };
+    });
+    await convertLead("lead-1", {
+      name: "Projeto",
+      value: "1234.56",
+      project_hours: "0",
+    });
+    const call = clientQuery.mock.calls.find(([sql]) =>
+      String(sql).includes("INSERT INTO opportunities"),
+    );
+    expect(call?.[1]).toContain("1234.56");
+    expect(call?.[1]).toContain("0");
+    expect(call?.[1]).not.toContain("250000.00");
   });
 
   it("preserva snapshot do motivo ao converter lead desqualificado", async () => {

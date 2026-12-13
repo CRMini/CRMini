@@ -139,17 +139,46 @@ describe("conversão do lead", () => {
 
     const opportunity = getDb()
       .prepare(
-        "SELECT name, status, customer_need, offered_solution, budget, company_id, contact_id FROM opportunities WHERE id = ?",
+        "SELECT name, status, customer_need, offered_solution, budget, budget_currency, notes, value, project_hours, currency, company_id, contact_id FROM opportunities WHERE id = ?",
       )
       .get(result!.opportunity_id);
     expect(opportunity).toEqual({
       name: "Oportunidade ERP",
       status: "Em andamento",
-      customer_need: "Sistemas legados",
-      offered_solution: "Migração de ERP",
-      budget: "250000.00",
+      customer_need: null,
+      offered_solution: null,
+      budget: null,
+      budget_currency: null,
+      notes: null,
+      value: null,
+      project_hours: null,
+      currency: "BRL",
       company_id: result!.company_id,
       contact_id: result!.contact_id,
+    });
+  });
+
+  it("persiste valor e horas opcionais informados sem copiar os demais dados do Lead", async () => {
+    const id = await leadIn("Novo", { contact_history: "Anotação do Lead" });
+    const result = await convertLead(id, {
+      name: "Projeto",
+      value: "1234.56",
+      project_hours: "0",
+    });
+
+    expect(
+      getDb()
+        .prepare(
+          "SELECT value, project_hours, budget, notes, customer_need, offered_solution FROM opportunities WHERE id = ?",
+        )
+        .get(result!.opportunity_id),
+    ).toEqual({
+      value: "1234.56",
+      project_hours: "0",
+      budget: null,
+      notes: null,
+      customer_need: null,
+      offered_solution: null,
     });
   });
 

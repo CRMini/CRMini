@@ -930,6 +930,55 @@ describe("Conversão do lead", () => {
     );
     expect(push).not.toHaveBeenCalled();
   });
+
+  it("exige apenas o nome no modal e mantém valor e horas vazios na conversão", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url === "/api/leads/references" && !init?.method)
+          return jsonResponse(references);
+        if (url === "/api/leads/lead-1" && !init?.method)
+          return jsonResponse({ ...storedLead, status: "Novo" });
+        if (url.endsWith("/history") || url.startsWith("/api/tasks?"))
+          return jsonResponse([]);
+        if (url === "/api/leads/lead-1/convert" && init?.method === "POST")
+          return jsonResponse({ opportunity_id: "opp-1" }, 201);
+        throw new Error(`fetch inesperado: ${url}`);
+      });
+    render(<LeadForm leadId="lead-1" />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Qualificado/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
+    expect(
+      await screen.findByText("Informe o nome da oportunidade."),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      "/api/leads/lead-1/convert",
+      expect.anything(),
+    );
+    fireEvent.change(screen.getByLabelText("Nome da oportunidade *"), {
+      target: { value: "Projeto" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Criar oportunidade" }));
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toHaveAttribute("data-closing"),
+    );
+    fireEvent.transitionEnd(screen.getByRole("dialog"), {
+      propertyName: "opacity",
+    });
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/oportunidades"));
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url) === "/api/leads/lead-1/convert" && init?.method === "POST",
+    );
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+      name: "Projeto",
+      value: "",
+      project_hours: "",
+    });
+  });
 });
 
 describe("Máscara de valores monetários", () => {
