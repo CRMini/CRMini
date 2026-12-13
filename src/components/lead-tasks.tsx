@@ -188,6 +188,8 @@ export function LeadTaskDialog({
             Empresa
             <input readOnly value={lead.company_name} />
           </label>
+        </div>
+        <div className="form-grid">
           <label className="form-field">
             Tipo *
             <select name="contact_type" required>

@@ -52,6 +52,20 @@ function open(target: "Qualificado" | "Desqualificado" = "Qualificado") {
 }
 
 describe("diálogo de status do Lead", () => {
+  it("abre o formulário de qualificação em blocos sequenciais da cascata", () => {
+    open();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("open");
+    expect(dialog).toHaveClass("lead-status-dialog");
+    const form = dialog.querySelector("form")!;
+    expect(
+      Array.from(form.children)
+        .slice(0, 4)
+        .map((element) => element.tagName),
+    ).toEqual(["H2", "P", "P", "DIV"]);
+    expect(form.children[3]).toHaveClass("form-grid");
+  });
+
   it("valida nome e horas sem gravar nem apagar os valores", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(ok());
     open();
