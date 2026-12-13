@@ -1,17 +1,16 @@
 # Plano — funcionalidades de Leads
 
-> **Ponto de retomada — 12/12/2026.** F1, F2a, F2b e Grid/Kanban com datas reais
-> foram validados pelo usuário e commitados. A Grid tem status somente leitura;
-> atualização posterior: Grid e Kanban exibem status somente leitura; mudanças e
-> modal de conversão são acessados pela ficha/régua. O Kanban anterior era editável.
-> D4 e D12 foram aprovadas; as regras estão em §3.2.
+> **Ponto de retomada — 13/12/2026.** F1, F2a, F2b, Grid/Kanban e ficha/fluxos
+> abrangidos pela validação manual foram aceitos pela usuária. Grid e Kanban
+> exibem status somente leitura e cards/registros abrem a ficha; alterações e
+> modal de qualificação/conversão são acessados pela régua. D4 e D12 foram aprovadas;
+> as regras estão em §3.2.
 > A **ficha do Lead** foi implementada; D2/D3/D6/D13 foram aprovadas, mas a
-> ficha e os fluxos integrados ainda aguardam validação do usuário.
-> Animações de modal e correção responsiva da Grid (601–900px) foram implementadas
-> e têm testes automatizados; não há validação visual em browser registrada.
-> Na validação integrada mais recente, os testes automatizados passaram, mas a
-> inspeção visual não chegou às telas devido ao travamento do Electron em
-> `Page.enable`; aceite manual segue pendente.
+> usuária confirmou manualmente o comportamento da ficha e fluxos: régua/status,
+> modal de qualificação, criação/listagem de tarefas e comportamento visual dos
+> modais. Esse aceite não cobre conversão concluída nem itens não mencionados.
+> D9/D11 foram aprovadas: manter o modal atual e navegar para `/oportunidades`
+> após sucesso. O aceite manual anterior não confirma conversão concluída.
 > O quadro da §5 registra
 > o que foi entregue. A §3 e os critérios da §4 descrevem o escopo desejado, inclusive o que falta.
 
@@ -36,7 +35,7 @@ notificações ou integração da régua com o pipeline de oportunidades.
 | Histórico e duração | `GET /api/leads/{id}/history` alimenta a régua e o histórico de passagens na ficha. |
 | Tarefas | A ficha cria e lista tarefas por `GET /api/tasks?lead_id=…` e `POST /api/tasks`. A tela geral também permite editar, concluir e cancelar. |
 | Comunicação | O formulário grava texto de histórico, tipo de interação e data/hora da próxima interação. Isso não envia e-mail/WhatsApp e não cria automaticamente uma tarefa. |
-| Conversão | `POST /api/leads/{id}/convert` aceita Lead ativo não qualificado, inclusive `Desqualificado`, respeitadas as pré-condições de contato. Cria empresa, contato e oportunidade, promove o Lead e registra o histórico na mesma transação, preservando o motivo anterior quando aplicável. |
+| Conversão | `POST /api/leads/{id}/convert` aceita Lead ativo não qualificado, inclusive `Desqualificado`, respeitadas as pré-condições de contato. Cria empresa, contato e oportunidade, promove o Lead e registra o histórico na mesma transação, preservando o motivo anterior quando aplicável. A oportunidade criada pelo modal recebe apenas nome, valor e horas; demais campos ficam vazios/padrão, sem cópia implícita da qualificação do Lead. |
 | Interface de conversão | A régua da ficha abre o modal ao escolher `Qualificado`, com nome da oportunidade, valor e horas, preservando o contrato e o destino `/oportunidades`. Grid e Kanban têm status somente leitura. |
 | Usuário atual | Não foi encontrado mecanismo de autenticação ou identidade atual confiável que permita atribuir Proprietário automaticamente. |
 
@@ -196,6 +195,12 @@ Quando o usuário escolher `Qualificado`, abrir um **modal com o formulário de
 criação da oportunidade**; não manter uma ação de conversão no rodapé da ficha.
 O formulário deve solicitar os dados de oportunidade necessários ao contrato
 existente e permitir correção de validação sem descartar o que foi preenchido.
+**D9 aprovada (13/12/2026):** manter o modal atual, sem expandir campos: nome
+da oportunidade obrigatório; valor e horas opcionais. Empresa e contato são
+gerados a partir do Lead persistido; demais campos da oportunidade ficam vazios
+ou com os padrões (`BRL`, `Em andamento`, data de abertura). **D11 aprovada:**
+após sucesso, ir à listagem `/oportunidades`. Não há aceite manual registrado
+da conversão concluída.
 
 Comportamento requerido:
 
@@ -282,13 +287,22 @@ Lead. Não presumir envio ou cópia adicional da Comunicação.
 | F1 — Histórico de status | Concluída | Schema e migrations SQLite 008 / PostgreSQL 002 (`05267a3`); registro transacional, consulta do histórico e conversão a partir de qualquer status não qualificado (`492dddc`). |
 | F2a — Contexto das tarefas | Concluída | Vínculos nos dois bancos (`25775db`); API e repositórios (`43bad3c`). Cada tarefa criada pela API recebe um contexto na mesma transação. A obrigatoriedade não depende de FK circular. |
 | F2b — Ciclo de vida e tela geral de tarefas | Concluída | Migrations SQLite 010 / PostgreSQL 004 (`343da9c`), validação, API e OpenAPI (`f18340f`), listagem e edição em `/tarefas` (`56856d6`). |
-| Grid/Kanban | Atualizado; aguarda validação do ajuste | Agenda e ordenação nos dois drivers (`cea8199`); Grid com cabeçalho único e abertura da ficha pela linha; Kanban horizontal com card inteiro navegável. Ambos exibem status somente leitura; controle anterior do Kanban (`5089c60`) foi superado por pedido posterior. D4/D12 aprovadas. Sem migration. |
-| Ficha do Lead | Implementada; aguarda validação do usuário | Régua com seis status, histórico e duração por fase; tarefas na Comunicação. D2/D3 aprovadas (ordem e regra de duração); D6 (vínculo após conversão) e D13 (ordenação) aprovadas. Implementação em `b49fada`; sem migration. Não confundir aprovação das regras com validação da ficha integrada. |
-| Modal de conversão na ficha | Integrado; validação integrada pendente | A régua utiliza o modal compartilhado; campos existentes e destino `/oportunidades` preservados. Alterações locais precisam ser salvas antes da conversão. D9/D11 seguem abertas quanto ao escopo mais amplo; o fluxo implementado não as resolve. |
-| Animação dos modais | Implementada; não validada visualmente em browser | `342761b`, `a2e64bf`: entrada com zoom, cascata do conteúdo principal, saída com transição discreta e respeito a `prefers-reduced-motion`; testes automatizados de estilos. Testes não comprovam aparência/comportamento visual em navegador. |
-| Grid responsiva (601–900px) | Correção implementada; não validada visualmente em browser | `be5c334`: células explicitamente posicionadas para evitar sobreposição em larguras até 900px; teste de layout/CSS e renderização da Grid adicionados. Sem alegação de validação visual em browser. |
+| Grid/Kanban | Aceite manual registrado (13/12/2026) | Usuária confirmou Grid/Kanban, status somente leitura e abertura da ficha pelo registro/card. D4/D12 aprovadas. |
+| Ficha do Lead | Aceite manual registrado (13/12/2026) | Usuária confirmou ficha e fluxos abrangidos: régua/alteração de status, modal de qualificação, criação/listagem de tarefa e comportamento visual dos modais. D2/D3/D6/D13 aprovadas. |
+| Modal de qualificação/conversão | Parcialmente aceito; conversão não confirmada | Usuária aceitou manualmente o fluxo/modal dentro do escopo informado. Isso não confirma conversão bem-sucedida. D9/D11 aprovadas em 13/12/2026 (campos atuais, destino `/oportunidades`); alterações locais precisam ser salvas antes da conversão. |
+| Animação dos modais | Aceita visualmente no escopo da validação manual | Implementada em `342761b`, `a2e64bf`, com testes automatizados e respeito a `prefers-reduced-motion`; aceite visual manual dos modais informado pela usuária. |
+| Grid responsiva (601–900px) | Aceite manual registrado no escopo da Grid | `be5c334`: células posicionadas para evitar sobreposição. A validação manual da Grid foi confirmada; não extrapolar para larguras ou cenários não mencionados. |
 | Proprietário do Lead e Responsável da tarefa | Adiados | Sem atribuição provisória enquanto não houver identidade confiável. |
-| Validação integrada | Pendente | Validar os fluxos entre as telas após a integração. |
+| PostgreSQL real | Pendente se `CRM_TEST_POSTGRES_URL` não estiver disponível | Executar validação contra banco descartável quando a variável estiver configurada. |
+
+**Aceite manual (13/12/2026):** a usuária confirmou que a validação manual da
+ficha e dos fluxos abrangidos está funcionando como esperado. O aceite inclui
+Grid/Kanban com status somente leitura e abertura da ficha pelo registro/card;
+régua e alteração de status; modal de qualificação; criação e listagem de tarefas;
+e comportamento visual dos modais. Não registra confirmação de conversão
+bem-sucedida, nem valida itens além dos citados. D9/D11 foram aprovadas
+separadamente: campos atuais do modal e destino `/oportunidades`. Proprietário/Responsável seguem
+adiados. PostgreSQL real permanece pendente caso `CRM_TEST_POSTGRES_URL` não exista.
 
 **Validação técnica integrada reportada (12/12/2026):** os testes direcionados
 passaram (473/473). `npm test`: 2.027 passaram e 104 foram pulados. `npm run
@@ -296,11 +310,11 @@ coverage`: 88,11% de statements, 84,93% de branches, 84,32% de functions e
 89,80% de lines. Lint, build e `git diff --check` passaram. PostgreSQL não foi
 executado porque `CRM_TEST_POSTGRES_URL` não estava disponível.
 
-Essa validação automática não é um E2E visual. A inspeção visual não chegou às
-telas: o Electron travou em `Page.enable`. Portanto, não se afirma que Grid,
-modal, foco ou outros detalhes visuais tenham sido verificados em browser.
-O aceite manual da ficha e dos fluxos integrados continua pendente. As
-aprovações de regras D2/D3/D6/D13 permanecem válidas; D9/D11 continuam abertas.
+Os testes automatizados e a inspeção anterior que não chegou às telas (Electron
+travado em `Page.enable`) não substituem o aceite manual registrado acima. O
+aceite manual limita-se aos itens explicitamente confirmados; não afirma teste de
+conversão bem-sucedida nem de outros cenários visuais. D9/D11 foram aprovadas
+posteriormente, sem ampliar o escopo do aceite manual.
 
 **Validação técnica da ficha (11/12/2026, antes dos commits de animação e
 responsividade):** `npm test` e `npm run coverage`:
@@ -354,16 +368,14 @@ na [especificação de domínio](./especificacao-dominio-lead.md).
 
 ### Retomada para a próxima sessão
 
-1. Obter aceite manual da ficha e dos fluxos entre ficha, Kanban, tarefas gerais
-   e oportunidades. D9/D11 continuam abertas para decisões sobre campos e
-   destino do modal. A inspeção visual não chegou às telas devido ao travamento
-   do Electron em `Page.enable`; não há verificação em browser de Grid, modal
-   ou foco.
-2. Proprietário/Responsável continuam adiados por ausência de identidade
-   confiável. Captura de último contato real também não faz parte desta entrega.
-3. Manter a Grid somente leitura para status e as seis colunas do Kanban lado a
-   lado com rolagem própria. PostgreSQL real ainda precisa de validação em banco
-   descartável quando `CRM_TEST_POSTGRES_URL` estiver disponível.
+1. Validar manualmente a conversão bem-sucedida com D9/D11 aprovadas, sem
+   presumir aceite desse cenário.
+2. Executar validação contra PostgreSQL real em banco descartável se
+   `CRM_TEST_POSTGRES_URL` estiver disponível; se não existir, registrar essa
+   limitação e manter a pendência.
+3. Proprietário/Responsável permanecem adiados até existir identidade confiável.
+   Captura de último contato real também não faz parte desta entrega. Manter Grid
+   e Kanban com status somente leitura.
 
 ## 6. Dependências
 
@@ -414,9 +426,9 @@ na [especificação de domínio](./especificacao-dominio-lead.md).
 | **D6** | Vínculo da tarefa ao Lead | Aprovado: manter no Lead após conversão, sem duplicar. |
 | **D7** | Qual comportamento da próxima interação da Comunicação em relação à tarefa? | Criar tarefa é uma ação explícita pelo botão **Criar Tarefa**; não criar/atualizar tarefa implicitamente ao preencher a próxima interação. Se for necessária sincronização ou associação entre os campos, definir regra para evitar duplicidades. |
 | **D8** | O que significa “Comunicação” além do histórico interno? | Confirmar se envolve apenas registro de canal/histórico ou envio/integradores; integração externa não existe no comportamento inspecionado. |
-| **D9** | Que campos do formulário de oportunidade serão obrigatórios no modal? | Atual seção atual tem nome, valor e horas; o formulário existente de oportunidade tem campos adicionais. Definir reaproveitamento e validação. |
+| **D9** | Que campos do formulário de oportunidade serão obrigatórios no modal? | Aprovado (13/12/2026): manter nome obrigatório, valor e horas opcionais; empresa/contato vêm do Lead; demais campos de oportunidade vazios/padrão. Sem expandir o modal. |
 | **D10** | Que dados do Lead são copiados para oportunidade, empresa, contato ou tarefa? | Confirmar transferência de Comunicação, qualificação, Proprietário e próxima interação; evitar cópia implícita de dados ou duplicação de atividades. |
-| **D11** | Que destino após conversão? | Permanecer na ficha, abrir oportunidade recém-criada ou ir para a listagem; o fluxo atual navega para `/oportunidades`. |
+| **D11** | Que destino após conversão? | Aprovado (13/12/2026): navegar para `/oportunidades` após sucesso. |
 | **D12** | Qual data rege a ordenação dos cards Kanban? | Aprovado: menor instante de tarefa Agendada do Lead (inclui atrasadas); reunião inclui Reunião/compromisso. Comunicação não é fallback; sem data ao final; desempate por nome fantasia/razão social e ID. Último contato: Não registrado, sem inferência (§3.2). |
 | **D13** | Como definir “mais recentes primeiro” na lista de tarefas da ficha? | Aprovado: criação decrescente. |
 | **D14** | Atraso | Implementado: somente `Agendada` com `scheduled_at` anterior ao instante atual aparece como `Atrasada`. Comparação por instante UTC; exibição em São Paulo. |

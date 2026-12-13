@@ -1,18 +1,16 @@
 # Especificação de domínio — Lead e agregados
 
-> Revisão de 12/12/2026. Este documento descreve o domínio e a experiência desejada.
+> Revisão de 13/12/2026. Este documento descreve o domínio e a experiência desejada.
 > Para retomar a implementação, consulte o [plano de Leads, §5](./plano-funcionalidades-leads.md#5-acompanhamento-da-implementação):
-> histórico/API e tarefas gerais estão entregues; Grid/Kanban foram implementados
-> e o ajuste posterior de status somente leitura em ambos aguarda validação
-> (referências no plano). O modal segue na ficha/régua.
-> Régua, histórico/duração, tarefas e modal de
-> conversão na ficha implementados; ficha e integração entre fluxos aguardam
-> validação do usuário (regras D2, D3, D6 e D13 aprovadas). Animação dos modais
-> e correção responsiva da Grid até 900px também implementadas, com testes
-> automatizados, mas sem validação visual em browser registrada. Consulte o
-> plano para entregas, limites de validação e pendências. A suíte automatizada
-> integrada passou, mas não equivale a E2E visual: a inspeção não chegou às telas
-> por travamento do Electron em `Page.enable`; aceite manual segue pendente.
+> histórico/API e tarefas gerais estão entregues; Grid/Kanban, ficha e fluxos
+> abrangidos receberam aceite manual da usuária em 13/12/2026: status somente
+> leitura e abertura da ficha, régua/alteração de status, modal de qualificação,
+> criação/listagem de tarefa e comportamento visual dos modais. O aceite não
+> confirma conversão bem-sucedida nem itens não citados. D9/D11 permanecem sem
+> resolução no aceite manual; D9/D11 foram aprovadas depois, sem validar uma
+> conversão bem-sucedida. Proprietário/Responsável estão adiados. PostgreSQL real segue
+> pendente se `CRM_TEST_POSTGRES_URL` não estiver disponível. Consulte o plano
+> para entregas, limites de validação e próximos passos.
 > Fonte principal: instruções do usuário de 09/12/2026; conteúdo não conflitante da
 > especificação anterior de 23/11/2026 foi preservado.
 > Escopo: modelo de domínio do Lead (entidades, value objects, campos, enumerações,
@@ -63,7 +61,7 @@ Lead (raiz)
 ├── Empresa do lead            (value object snapshot — materializado em clients na conversão)
 ├── Contato do lead            (value object snapshot, 1:1 — materializado em contacts na conversão)
 ├── Qualificação comercial     (value object — BANT, prioridade, prazo, budget; exclusivo do Lead)
-├── Comunicação                (value object — histórico, tipo, próxima interação; parcialmente levado à oportunidade)
+├── Comunicação                (value object — histórico, tipo, próxima interação; permanece no Lead nesta conversão)
 ├── Estado do lead             (enum de status + motivo de desqualificação + vínculo de conversão)
 └── Histórico de status        (registros ordenados em lead_status_history, associados por lead_id)
 ```
@@ -414,7 +412,7 @@ oportunidade.
 |---|---|---|
 | 1 | `clients` (empresa) | snapshot da Empresa do Lead (§3.1) |
 | 2 | `contacts` (contato) | snapshot do Contato do Lead (§3.2) |
-| 3 | `opportunities` | dados da qualificação levados (§3.3/§3.4) |
+| 3 | `opportunities` | nome, valor e horas informados no modal; demais campos vazios/padrão (D9) |
 | 4 | histórico da transição | status anterior → `Qualificado`; incluir snapshot de `disqualification_reason` quando a origem for `Desqualificado` |
 | 5 | promoção do Lead | `status = Qualificado` + `opportunity_id` + `converted_at`; limpar o campo corrente de motivo se necessário para a constraint |
 
@@ -422,11 +420,12 @@ oportunidade.
 |---|---|
 | `clients` | `company_name` → `company_name`; `trade_name` → `trade_name`; `tax_id` → `tax_id`; `industry_id` → `industry`; `segment_id` → (coluna nova `segment` — §11); `revenue_band` → (nova); `employee_band` → (nova); `street`/`street_number`/`complement`/`neighborhood`/`city_id`/`state`/`postal_code`/`country_id` → endereço; `website` → `website`; `description` → `notes` (ou nova `description`); `lead_source_id` → (nova `lead_source`) |
 | `contacts` | `contact_first_name` + `contact_last_name` → `full_name` (composição; QA-10); `contact_job_title_id` → `job_title` (nome resolvido em `job_titles`); `contact_email` → `email`; `contact_phone` → `phone` (e/ou `mobile`); endereço do contato → colunas novas de endereço em `contacts` (D-07, ainda não implementado) |
-| `opportunities` | `desired_solution` → `offered_solution`; `identified_pain` → `customer_need`; `budget` → `budget`/`value` (a confirmar); Comunicação → parcial (QA-08) |
+| `opportunities` | nome obrigatório, valor e horas opcionais informados no modal (D9); empresa e contato vinculados aos registros criados do Lead; demais campos vazios/padrão, sem copiar budget, solução, dor ou Comunicação do Lead |
 
 **O que permanece exclusivo do Lead (não é copiado para empresa/contato/oportunidade):**
-`priority`, `expected_timeframe`, o bloco BANT completo, o histórico do motivo de
-desqualificação, `contact_history` e a maior parte da Comunicação. Esses dados descrevem a
+`priority`, `expected_timeframe`, o bloco BANT completo, `budget`,
+`desired_solution`, `identified_pain`, o histórico do motivo de
+desqualificação, `contact_history` e a Comunicação. Esses dados descrevem a
 **qualificação**, não a conta.
 
 **Atomicidade e tudo ou nada.** Empresa + contato + oportunidade + promoção do Lead
@@ -453,11 +452,25 @@ não qualificado, inclusive `Desqualificado`. A régua da ficha abre o modal ao
 selecionar `Qualificado`, sem persistência antecipada; cancelamento mantém o
 estado anterior e erros preservam os valores. O modal mantém os campos existentes
 (nome obrigatório, valor e horas opcionais) e o destino `/oportunidades` após
-sucesso, sem encerrar as decisões mais amplas D9/D11 do plano.
+sucesso. D9/D11 aprovadas em 13/12/2026: não ampliar o modal; a oportunidade
+usa apenas nome (obrigatório), valor e horas (opcionais) informados nele,
+empresa/contato do Lead e demais campos vazios/padrão (`BRL`, `Em andamento`,
+data de abertura). Não há cópia implícita da qualificação do Lead.
 A Grid e o Kanban exibem o status apenas como texto, sem dropdown nem modal; sua linha e
 os links da empresa abrem a ficha para edição.
 A régua da ficha usa o mesmo modal. Alterações locais da ficha precisam ser
 salvas antes de confirmar a conversão, que usa os dados persistidos.
+
+**Aceite manual (13/12/2026).** A usuária confirmou a ficha e os fluxos
+abrangidos: Grid/Kanban com status somente leitura e abertura da ficha pelo
+registro/card; régua e alteração de status; modal de qualificação; criação e
+listagem de tarefa; e comportamento visual dos modais. Isso registra o aceite
+desses itens, não a conversão bem-sucedida nem testes de outros cenários. D9
+(campos/validação do modal) e D11 (destino após conversão) não faziam parte
+daquele aceite e foram aprovadas separadamente; a conversão concluída ainda
+não recebeu aceite manual. Proprietário do Lead e Responsável da tarefa seguem
+adiados até haver identidade confiável. A validação PostgreSQL real permanece
+pendente caso `CRM_TEST_POSTGRES_URL` não exista.
 
 ---
 
