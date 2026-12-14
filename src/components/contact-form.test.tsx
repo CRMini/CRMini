@@ -74,6 +74,23 @@ afterEach(() => {
 });
 
 describe("Novo contato", () => {
+  it("oferece apenas Leads ativos não qualificados e explica a restrição", async () => {
+    mockFetch((url) => {
+      if (url === "/api/companies") return jsonResponse(companies);
+      if (url === "/api/leads") return jsonResponse([
+        { id: "lead-1", company_name: "Lead aberto", status: "Novo", is_active: true },
+        { id: "lead-2", company_name: "Lead convertido", status: "Qualificado", is_active: true },
+        { id: "lead-3", company_name: "Lead inativo", status: "Novo", is_active: false },
+      ]);
+      return jsonResponse({});
+    });
+    render(<ContactForm />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Vincular a" }), { target: { value: "lead" } });
+    expect(await screen.findByRole("option", { name: "Lead aberto" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Lead convertido" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Lead inativo" })).not.toBeInTheDocument();
+    expect(screen.getByText("Leads qualificados ou inativos não aceitam novos contatos.")).toBeInTheDocument();
+  });
   it("renderiza os campos do contato e a navegação de retorno", async () => {
     const fetchMock = mockFetch();
     const { container } = render(<ContactForm />);
@@ -142,6 +159,37 @@ describe("Novo contato", () => {
     const placeholder = screen.getByRole("option", { name: "Selecione" });
     expect(placeholder).toHaveValue("");
     expect(placeholder).toBeDisabled();
+  });
+
+  it.each([
+    ["empresa", false],
+    ["Lead", true],
+  ])("exibe consentimento de e-mail marketing na criação para %s e envia a escolha", async (_source, lead) => {
+    const fetchMock = mockFetch((url) => {
+      if (url === "/api/companies") return jsonResponse(companies);
+      if (url === "/api/leads") return jsonResponse([{ id: "lead-1", company_name: "Lead aberto", status: "Novo", is_active: true }]);
+      return jsonResponse({ id: "contact-1" }, true, 201);
+    });
+    render(<ContactForm />);
+    if (lead) {
+      fireEvent.change(screen.getByRole("combobox", { name: "Vincular a" }), { target: { value: "lead" } });
+      await screen.findByRole("option", { name: "Lead aberto" });
+    } else {
+      await screen.findByRole("option", { name: "Aurora Tecnologia" });
+    }
+    const consent = screen.getByRole("combobox", { name: "Consentimento E-mail Marketing" });
+    expect(consent).toHaveValue("true");
+    expect(screen.getByRole("option", { name: "Não enviar (sem consentimento)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Envio autorizado" })).toBeInTheDocument();
+    fireEvent.change(consent, { target: { value: "false" } });
+    fireEvent.change(screen.getByRole("textbox", { name: /Nome completo/ }), { target: { value: "Pessoa Exemplo" } });
+    fireEvent.change(screen.getByRole("combobox", { name: lead ? /^Lead \*/ : /Empresa/ }), {
+      target: { value: lead ? "lead-1" : "client-1" },
+    });
+    fireEvent.click(submitButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/contatos"));
+    const [, init] = fetchMock.mock.calls.find(([url, request]) => url === "/api/contacts" && request?.method === "POST")!;
+    expect(JSON.parse(init!.body as string)).toMatchObject({ do_not_send: false });
   });
 
   it("avisa quando não consegue carregar as empresas", async () => {
@@ -343,6 +391,53 @@ describe("Editar contato", () => {
   }
 
   const saveButton = () => screen.getByRole("button", { name: "Salvar contato" });
+
+  it.each([
+    ["empresa", { do_not_send: false }, "false", "true", true],
+    ["Lead", { lead_id: "lead-1", do_not_send: true }, "true", "false", false],
+  ])("exibe o consentimento de e-mail marketing na edição de %s e persiste a alteração", async (_source, overrides, initial, selected, expected) => {
+    const fetchMock = mockEditFetch(overrides);
+    render(<ContactForm id="contact-1" />);
+    await screen.findByRole("heading", { level: 1, name: "Editar contato" });
+    const consent = screen.getByRole("combobox", { name: "Consentimento E-mail Marketing" });
+    expect(consent).toHaveValue(initial);
+    fireEvent.change(consent, { target: { value: selected } });
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/contatos"));
+    const [, init] = fetchMock.mock.calls.find(([url, request]) => url === "/api/contacts/contact-1" && request?.method === "PUT")!;
+    expect(JSON.parse(init!.body as string)).toMatchObject({ do_not_send: expected });
+  });
+
+  it.each([
+    ["vazio", null, ""],
+    ["preenchido", "Rua própria", "Rua própria"],
+  ])("não copia endereço da matriz para endereço próprio %s", async (_case, ownStreet, expected) => {
+    await renderLoadedContact({
+      address_mode: "headquarters",
+      street: "Rua da Matriz",
+      own_street: ownStreet,
+      own_city: null,
+      city: "Cidade da Matriz",
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Endereço" }), { target: { value: "own" } });
+    expect(screen.getByRole("textbox", { name: "Rua" })).toHaveValue(expected);
+    expect(screen.getByRole("textbox", { name: "Cidade" })).toHaveValue("");
+    fireEvent.change(screen.getByRole("combobox", { name: "Endereço" }), { target: { value: "headquarters" } });
+    expect(screen.queryByRole("textbox", { name: "Rua" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox", { name: "Endereço" }), { target: { value: "own" } });
+    expect(screen.getByRole("textbox", { name: "Rua" })).toHaveValue(expected);
+  });
+
+  it("preserva o endereço próprio digitado ao alternar para Matriz e voltar", async () => {
+    await renderLoadedContact({ address_mode: "own", street: "Rua inicial" });
+    const addressMode = screen.getByRole("combobox", { name: "Endereço" });
+    const street = screen.getByRole("textbox", { name: "Rua" });
+    fireEvent.change(street, { target: { value: "Rua digitada" } });
+    fireEvent.change(addressMode, { target: { value: "headquarters" } });
+    expect(screen.queryByRole("textbox", { name: "Rua" })).not.toBeInTheDocument();
+    fireEvent.change(addressMode, { target: { value: "own" } });
+    expect(screen.getByRole("textbox", { name: "Rua" })).toHaveValue("Rua digitada");
+  });
 
   it("mostra o carregamento enquanto o contato está pendente", async () => {
     let resolveContact!: (response: Response) => void;

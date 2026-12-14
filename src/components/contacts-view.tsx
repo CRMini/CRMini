@@ -17,10 +17,12 @@ type Contact = {
   phone?: string;
   mobile?: string;
   birthday?: string;
+  updated_at?: string | null;
   linkedin_url?: string;
   is_primary: boolean;
   is_active: boolean;
   company_id: string;
+  lead_id?: string;
   company_name: string;
   trade_name?: string;
   industry?: string;
@@ -63,12 +65,16 @@ export default function ContactsView() {
     if (contact.is_active && !window.confirm("Desativar este contato? O histórico será preservado.")) return;
     try {
       const response = await fetch(`/api/contacts/${contact.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ is_active: !contact.is_active }) });
-      let updated: { is_active: boolean } | undefined;
+      let updated: { is_active: boolean; updated_at?: string | null } | undefined;
       try { updated = await response.json(); } catch { updated = undefined; }
       if (!response.ok) { setActionError(updated && "error" in updated ? String((updated as { error: string }).error) : "Não foi possível atualizar o contato."); return; }
       if (!updated) throw new Error("Não foi possível atualizar o contato.");
       setActionError("");
-      setContacts((current) => includeInactive ? current.map((item) => item.id === contact.id ? { ...item, is_active: updated!.is_active } : item) : current.filter((item) => item.id !== contact.id));
+      setContacts((current) => includeInactive ? current.map((item) => item.id === contact.id ? {
+        ...item,
+        is_active: updated!.is_active,
+        updated_at: updated!.updated_at === undefined ? item.updated_at : updated!.updated_at,
+      } : item) : current.filter((item) => item.id !== contact.id));
     } catch {
       setActionError("Não foi possível atualizar o contato.");
     }
@@ -120,7 +126,7 @@ export default function ContactsView() {
         </label>
         <div className="contact-filter-meta">
           <span className="contact-count">{contacts.length} contato(s)</span>
-          <label className="contact-filter-toggle"><input type="checkbox" checked={includeInactive} onChange={(event) => setIncludeInactive(event.target.checked)} /><span>Mostrar desativados</span></label>
+          <label className="contact-filter-toggle"><input type="checkbox" checked={includeInactive} onChange={(event) => setIncludeInactive(event.target.checked)} /><span>Contatos inativos</span></label>
         </div>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -137,32 +143,34 @@ export default function ContactsView() {
           }
         />
       ) : (
-        <div className="contact-list">
+        <div className="contact-list" role="table" aria-label="Lista de contatos">
+          <div className="contact-list-header" role="row">
+            <span role="columnheader">Contato</span>
+            <span role="columnheader">Empresa/Lead</span>
+            <span role="columnheader">E-mail</span>
+            <span role="columnheader">Telefone</span>
+            <span role="columnheader">Cargo</span>
+            <span role="columnheader">Última Atualização</span>
+            <span role="columnheader">Proprietário</span>
+            <span role="columnheader">Ações</span>
+          </div>
           {contacts.map((contact) => (
-            <article className="contact-row" key={contact.id}>
-              <div className="contact-list-avatar">
-                {contact.full_name
-                  .split(/\s+/)
-                  .slice(0, 2)
-                  .map((part) => part[0])
-                  .join("")
-                  .toUpperCase()}
-              </div>
-              <div className="contact-list-person">
-                <div className="contact-name-line">
-                  <b>{contact.full_name}{!contact.is_active && " (Desativado)"}</b>
-                  {contact.is_primary && (
-                    <span className="primary-badge">Principal</span>
+            <article className="contact-row contact-row--contacts" role="row" key={contact.id}>
+              <div className="contact-list-person" role="cell">
+                <div className="contact-list-avatar" aria-hidden="true">
+                  {contact.full_name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}
+                </div>
+                <div className="contact-person-info">
+                  <div className="contact-name-line">
+                    <b>{contact.full_name}{!contact.is_active && " (Desativado)"}</b>
+                    {contact.is_primary && <span className="primary-badge">Principal</span>}
+                  </div>
+                  {contact.linkedin_url && (
+                    <a className="linkedin-link" href={contact.linkedin_url} target="_blank" rel="noreferrer" aria-label={`LinkedIn de ${contact.full_name}`}>in</a>
                   )}
                 </div>
-                <small>{contact.job_title || "Cargo não informado"}</small>
-                {contact.email ? (
-                  <a href={`mailto:${contact.email}`}>{contact.email}</a>
-                ) : (
-                  <span>E-mail não informado</span>
-                )}
               </div>
-              <div className="contact-list-company">
+              <div className="contact-list-company" role="cell">
                 {contact.logo_path ? (
                   <Image
                     src={contact.logo_path}
@@ -177,38 +185,23 @@ export default function ContactsView() {
                   </span>
                 )}
                 <span>
-                  <Link href={`/empresas/${contact.company_id}`}>
+                  <Link href={contact.lead_id ? `/leads/${contact.lead_id}` : `/empresas/${contact.company_id}`}>
                     {contact.trade_name || contact.company_name}
                   </Link>
-                  <small>{contact.industry || "Segmento não informado"}</small>
+                  <small>{contact.lead_id ? "Lead" : contact.industry || "Segmento não informado"}</small>
                 </span>
               </div>
-              <div className="contact-list-details">
-                <span>
-                  <b>Telefone</b>
-                  {contact.mobile || contact.phone || "—"}
-                </span>
-                <span>
-                  <b>Aniversário</b>
-                  {formatBrazilDate(contact.birthday)}
-                </span>
-              </div>
-              {contact.linkedin_url ? (
-                <a
-                  className="linkedin-link"
-                  href={contact.linkedin_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label={`LinkedIn de ${contact.full_name}`}
-                >
-                  in
-                </a>
-              ) : (
-                <span className="linkedin-placeholder" aria-hidden="true">
-                  in
-                </span>
-              )}
-              <span className="contact-row-actions">
+              <span className="contact-grid-value" role="cell" data-label="E-mail">
+                {contact.email ? <a href={`mailto:${contact.email}`}>{contact.email}</a> : "—"}
+              </span>
+              <span className="contact-grid-value" role="cell" data-label="Telefone">{contact.mobile || contact.phone || "—"}</span>
+              <span className="contact-grid-value" role="cell" data-label="Cargo">{contact.job_title || "—"}</span>
+              <span className="contact-grid-value" role="cell" data-label="Última Atualização">{formatBrazilDate(contact.updated_at)}</span>
+              <span className="contact-grid-owner" role="cell" data-label="Proprietário">
+                <span>Não disponível</span>
+              </span>
+              <span className="contact-grid-actions" role="cell" data-label="Ações">
+                <span className="contact-row-actions">
                 <RowActionLink
                   href={`/contatos/${contact.id}`}
                   icon="✎"
@@ -220,6 +213,7 @@ export default function ContactsView() {
                   label={`${contact.is_active ? "Desativar" : "Reativar"} contato ${contact.full_name}`}
                   onClick={() => void changeActive(contact)}
                 />
+                </span>
               </span>
             </article>
           ))}

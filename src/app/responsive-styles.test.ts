@@ -199,6 +199,16 @@ describe("Responsividade dos estilos globais", () => {
     expect(value(actions.body, "justify-self")).toBe("start");
   });
 
+  it("alinha as sete colunas de contato no desktop e empilha sem rolagem em telas estreitas", () => {
+    const header = rulesWithSelector(cleanCss, "main.records-page .contact-list-header").find((block) => value(block.body, "grid-template-columns"))!;
+    const row = rulesWithSelector(cleanCss, "main.records-page .contact-row--contacts").at(-1)!;
+    expect(value(header.body, "grid-template-columns")).toBe(value(row.body, "grid-template-columns"));
+    expect(value(ruleInMedia("(max-width: 900px)", "main.records-page .contact-list-header").body, "display")).toBe("none");
+    expect(value(ruleInMedia("(max-width: 900px)", "main.records-page .contact-row--contacts").body, "grid-template-columns")).toBe("repeat(2, minmax(0, 1fr))");
+    expect(value(ruleInMedia("(max-width: 600px)", "main.records-page .contact-row--contacts").body, "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(value(ruleInMedia("(max-width: 900px)", "main.records-page .contact-grid-value::before").body, "content")).toBe("attr(data-label)");
+  });
+
   it("mantém a borda inferior do último card de oportunidade em ≤ 600px", () => {
     const row = ruleInMedia("(max-width: 600px)", ".opportunity-table-row");
     expect(value(row.body, "border")).toBe("1px solid #e6e9e5");
