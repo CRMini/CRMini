@@ -2960,6 +2960,41 @@ main.records-page .client-detail-notes {
   }
 }
 
+/* Ficha da empresa: abas de histórico, tarefas e dados cadastrais. */
+main.records-page .company-detail-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+main.records-page .company-detail-tabs [role="tab"] {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px "DM Sans", sans-serif;
+  cursor: pointer;
+}
+main.records-page .company-detail-tabs [role="tab"]:hover,
+main.records-page .company-detail-tabs [role="tab"][aria-selected="true"] {
+  color: var(--accent-dark);
+  background: var(--accent-soft);
+}
+main.records-page .company-detail-tabs [role="tab"][aria-selected="true"] {
+  border-bottom-color: var(--accent);
+}
+main.records-page .company-detail-tabs [role="tab"]:focus-visible,
+main.records-page .detail-sections[role="tabpanel"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+main.records-page .detail-sections[role="tabpanel"][hidden] {
+  display: none;
+}
+
 /* Detalhe da oportunidade: consulta somente leitura, com o histórico em primeiro plano. */
 main.records-page .opportunity-detail-header {
   align-items: center;

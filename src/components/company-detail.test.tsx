@@ -1,4 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({
@@ -91,7 +98,9 @@ describe("CompanyDetail", () => {
     expect(
       await screen.findByRole("heading", { name: "Aurora Tecnologia" }),
     ).toBeInTheDocument();
-     expect(screen.getByRole("heading", { name: "Histórico de Contato" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Histórico de Contato" }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("heading", { name: "Nenhum evento registrado" }),
     ).toBeInTheDocument();
@@ -102,13 +111,72 @@ describe("CompanyDetail", () => {
     expect(screen.getByText("Empresa estratégica.")).toBeInTheDocument();
     expect(screen.getByText("12.345.678/0001-90")).toBeInTheDocument();
 
-    expect(screen.getByRole("link", { name: "Editar empresa" })).toHaveAttribute(
-      "href",
-      "/empresas/client-1/editar",
+    expect(
+      screen.getByRole("link", { name: "Editar empresa" }),
+    ).toHaveAttribute("href", "/empresas/client-1/editar");
+    fireEvent.click(screen.getByRole("tab", { name: "Dados da empresa" }));
+    expect(
+      screen.getByRole("link", { name: "Editar contatos" }),
+    ).toHaveAttribute("href", "/empresas/client-1/editar");
+  });
+
+  it("mostra uma aba por vez, preserva os dados e permite navegação por teclado", async () => {
+    mockFetch(() => jsonResponse(savedCompany()));
+    const { rerender } = render(<CompanyDetail id="client-1" />);
+    await screen.findByRole("heading", { name: "Aurora Tecnologia" });
+
+    const history = screen.getByRole("tab", { name: "Histórico de Contato" });
+    const tasks = screen.getByRole("tab", { name: "Tarefas" });
+    const company = screen.getByRole("tab", { name: "Dados da empresa" });
+    expect(
+      within(
+        screen.getByRole("tablist", { name: "Seções da empresa" }),
+      ).getAllByRole("tab"),
+    ).toHaveLength(3);
+    const historyPanel = document.getElementById(
+      history.getAttribute("aria-controls")!,
     );
-    expect(screen.getByRole("link", { name: "Editar contatos" })).toHaveAttribute(
-      "href",
-      "/empresas/client-1/editar",
+    const tasksPanel = document.getElementById(
+      tasks.getAttribute("aria-controls")!,
+    );
+    const companyPanel = document.getElementById(
+      company.getAttribute("aria-controls")!,
+    );
+    expect(historyPanel).toHaveAttribute("aria-labelledby", history.id);
+    expect(tasksPanel).toHaveAttribute("aria-labelledby", tasks.id);
+    expect(companyPanel).toHaveAttribute("aria-labelledby", company.id);
+    expect(history).toHaveAttribute("aria-selected", "true");
+    expect(historyPanel).not.toHaveAttribute("hidden");
+    expect(tasksPanel).toHaveAttribute("hidden");
+    expect(companyPanel).toHaveAttribute("hidden");
+
+    fireEvent.keyDown(history, { key: "ArrowRight" });
+    expect(tasks).toHaveFocus();
+    expect(tasks).toHaveAttribute("aria-selected", "true");
+    expect(tasks).toHaveAttribute("tabindex", "0");
+    expect(history).toHaveAttribute("tabindex", "-1");
+    expect(tasksPanel).not.toHaveAttribute("hidden");
+    expect(historyPanel).toHaveAttribute("hidden");
+    fireEvent.keyDown(tasks, { key: "End" });
+    expect(company).toHaveFocus();
+    expect(companyPanel).not.toHaveAttribute("hidden");
+    expect(within(companyPanel!).getByText("Ana Souza")).toBeInTheDocument();
+    expect(
+      within(companyPanel!).getByText("Empresa estratégica."),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(company, { key: "ArrowRight" });
+    expect(history).toHaveFocus();
+    fireEvent.click(company);
+    expect(company).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(company, { key: "Home" });
+    expect(history).toHaveFocus();
+
+    fireEvent.click(company);
+    rerender(<CompanyDetail id="client-2" />);
+    await waitFor(() =>
+      expect(
+        screen.getByRole("tab", { name: "Histórico de Contato" }),
+      ).toHaveAttribute("aria-selected", "true"),
     );
   });
 
@@ -125,18 +193,36 @@ describe("CompanyDetail", () => {
         this.removeAttribute("open");
       },
     });
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === "/api/tasks?company_id=client-1")
-        return jsonResponse([{ id: "t1", subject: "Ligar", display_status: "Agendada", scheduled_at: "2026-12-14T12:00:00.000Z" }]);
-      if (url.startsWith("/api/events")) return jsonResponse([]);
-      if (url.startsWith("/api/opportunities")) return jsonResponse([]);
-      return jsonResponse(savedCompany());
-    });
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "/api/tasks?company_id=client-1")
+          return jsonResponse([
+            {
+              id: "t1",
+              subject: "Ligar",
+              display_status: "Agendada",
+              scheduled_at: "2026-12-14T12:00:00.000Z",
+            },
+          ]);
+        if (url.startsWith("/api/events")) return jsonResponse([]);
+        if (url.startsWith("/api/opportunities")) return jsonResponse([]);
+        return jsonResponse(savedCompany());
+      });
     render(<CompanyDetail id="client-1" />);
     expect(await screen.findByText("Ligar")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Editar tarefa Ligar" })).toHaveAttribute("href", "/tarefas/t1/editar");
-    expect(fetchMock).toHaveBeenCalledWith("/api/tasks?company_id=client-1", expect.any(Object));
+    fireEvent.click(screen.getByRole("tab", { name: "Tarefas" }));
+    expect(screen.getByRole("tabpanel", { name: "Tarefas" })).toHaveTextContent(
+      "Ligar",
+    );
+    expect(
+      screen.getByRole("link", { name: "Editar tarefa Ligar" }),
+    ).toHaveAttribute("href", "/tarefas/t1/editar");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/tasks?company_id=client-1",
+      expect.any(Object),
+    );
     const create = screen.getByRole("button", { name: "Criar Tarefa" });
     create.click();
     expect(await screen.findByRole("dialog")).toBeInTheDocument();

@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import Breadcrumbs from "@/components/breadcrumbs";
 import DetailItem from "@/components/detail-item";
 import EventTimeline from "@/components/event-timeline";
@@ -55,6 +55,13 @@ const breadcrumbs = [
   { label: "Empresas", href: "/empresas" },
   { label: "Detalhes da empresa" },
 ];
+
+const detailTabs = [
+  { id: "history", label: "Histórico de Contato" },
+  { id: "tasks", label: "Tarefas" },
+  { id: "company", label: "Dados da empresa" },
+] as const;
+type DetailTab = (typeof detailTabs)[number]["id"];
 
 function ContactCard({ contact }: { contact: Contact }) {
   return (
@@ -110,6 +117,8 @@ export default function CompanyDetail({ id }: { id: string }) {
   const [error, setError] = useState("");
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [taskRevision, setTaskRevision] = useState(0);
+  const [activeTab, setActiveTab] = useState<DetailTab>("history");
+  const tabsId = useId();
   const tasks = useLeadList<{
     id: string;
     subject: string;
@@ -120,6 +129,7 @@ export default function CompanyDetail({ id }: { id: string }) {
   useEffect(() => {
     let active = true;
 
+    setActiveTab("history");
     setLoading(true);
     setError("");
 
@@ -127,7 +137,9 @@ export default function CompanyDetail({ id }: { id: string }) {
       .then(async (response) => {
         const result = await response.json();
         if (!response.ok)
-          throw new Error(result.error || "Não foi possível carregar a empresa.");
+          throw new Error(
+            result.error || "Não foi possível carregar a empresa.",
+          );
         if (active) {
           setCompany(result);
           setError("");
@@ -135,9 +147,7 @@ export default function CompanyDetail({ id }: { id: string }) {
       })
       .catch((reason: Error) => {
         if (active)
-          setError(
-            reason.message || "Não foi possível carregar a empresa.",
-          );
+          setError(reason.message || "Não foi possível carregar a empresa.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -154,6 +164,26 @@ export default function CompanyDetail({ id }: { id: string }) {
   const subtitle =
     [company?.trade_name, company?.industry].filter(Boolean).join(" · ") ||
     "Dados cadastrais da empresa.";
+
+  function handleTabKeyDown(
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) {
+    let nextIndex: number;
+    if (event.key === "ArrowRight") nextIndex = (index + 1) % detailTabs.length;
+    else if (event.key === "ArrowLeft")
+      nextIndex = (index - 1 + detailTabs.length) % detailTabs.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = detailTabs.length - 1;
+    else return;
+
+    event.preventDefault();
+    setActiveTab(detailTabs[nextIndex].id);
+    const tablist = event.currentTarget.parentElement;
+    tablist
+      ?.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+      [nextIndex]?.focus();
+  }
 
   return (
     <main className="records-page">
@@ -198,7 +228,35 @@ export default function CompanyDetail({ id }: { id: string }) {
               Editar empresa
             </Link>
           </header>
-          <div className="detail-sections">
+          <div
+            className="company-detail-tabs"
+            role="tablist"
+            aria-label="Seções da empresa"
+          >
+            {detailTabs.map((tab, index) => (
+              <button
+                key={tab.id}
+                id={`${tabsId}-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-controls={`${tabsId}-panel-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                tabIndex={activeTab === tab.id ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div
+            id={`${tabsId}-panel-history`}
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-tab-history`}
+            tabIndex={0}
+            hidden={activeTab !== "history"}
+            className="detail-sections"
+          >
             <EventTimeline
               clientId={id}
               title="Histórico de Contato"
@@ -207,11 +265,24 @@ export default function CompanyDetail({ id }: { id: string }) {
                 full_name: contact.full_name,
               }))}
             />
+          </div>
+          <div
+            id={`${tabsId}-panel-tasks`}
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-tab-tasks`}
+            tabIndex={0}
+            hidden={activeTab !== "tasks"}
+            className="detail-sections"
+          >
             <section className="form-section">
               <div className="form-section-heading">
                 <h2>Tarefas</h2>
                 {company.is_active !== false && (
-                  <button type="button" className="filter-button" onClick={() => setTaskDialogOpen(true)}>
+                  <button
+                    type="button"
+                    className="filter-button"
+                    onClick={() => setTaskDialogOpen(true)}
+                  >
                     Criar Tarefa
                   </button>
                 )}
@@ -219,25 +290,53 @@ export default function CompanyDetail({ id }: { id: string }) {
               {tasks.failed ? (
                 <p role="alert" className="form-error">
                   Não foi possível carregar as tarefas.{" "}
-                  <button type="button" className="text-link" onClick={tasks.reload}>Tentar novamente</button>
+                  <button
+                    type="button"
+                    className="text-link"
+                    onClick={tasks.reload}
+                  >
+                    Tentar novamente
+                  </button>
                 </p>
               ) : !tasks.rows ? (
                 <p role="status">Carregando tarefas...</p>
               ) : tasks.rows.length === 0 ? (
                 <p>Nenhuma tarefa vinculada.</p>
               ) : (
-                <ul className="lead-entries" aria-label="Tarefas da empresa por criação, mais recentes primeiro" tabIndex={0}>
+                <ul
+                  className="lead-entries"
+                  aria-label="Tarefas da empresa por criação, mais recentes primeiro"
+                  tabIndex={0}
+                >
                   {tasks.rows.map((task) => (
                     <li key={task.id}>
                       <strong>{task.subject}</strong>
                       <div>{task.display_status}</div>
-                      <time dateTime={task.scheduled_at}>{formatBrazilDateTime(task.scheduled_at)}</time>
-                      <div><Link className="text-link" href={`/tarefas/${task.id}/editar`}>Editar tarefa {task.subject}</Link></div>
+                      <time dateTime={task.scheduled_at}>
+                        {formatBrazilDateTime(task.scheduled_at)}
+                      </time>
+                      <div>
+                        <Link
+                          className="text-link"
+                          href={`/tarefas/${task.id}/editar`}
+                        >
+                          Editar tarefa {task.subject}
+                        </Link>
+                      </div>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
+          </div>
+          <div
+            id={`${tabsId}-panel-company`}
+            role="tabpanel"
+            aria-labelledby={`${tabsId}-tab-company`}
+            tabIndex={0}
+            hidden={activeTab !== "company"}
+            className="detail-sections"
+          >
             <section className="form-section">
               <div className="form-section-heading">
                 <div>
@@ -291,10 +390,7 @@ export default function CompanyDetail({ id }: { id: string }) {
                   <h2>Pessoas de contato</h2>
                   <p>Pessoas relacionadas a esta empresa.</p>
                 </div>
-                <Link
-                  className="filter-button"
-                  href={`/empresas/${id}/editar`}
-                >
+                <Link className="filter-button" href={`/empresas/${id}/editar`}>
                   Editar contatos
                 </Link>
               </div>
@@ -313,8 +409,8 @@ export default function CompanyDetail({ id }: { id: string }) {
             <section className="form-section">
               <div className="form-section-heading">
                 <div>
-                   <h2>Descrição da empresa</h2>
-                   <p>Apresentação da empresa e observações anteriores.</p>
+                  <h2>Descrição da empresa</h2>
+                  <p>Apresentação da empresa e observações anteriores.</p>
                 </div>
               </div>
               {company.description ? (
@@ -335,10 +431,14 @@ export default function CompanyDetail({ id }: { id: string }) {
         </>
       ) : null}
       {taskDialogOpen && company && (
-        <LeadTaskDialog company={company} onClose={() => setTaskDialogOpen(false)} onSaved={() => {
-          setTaskDialogOpen(false);
-          setTaskRevision((revision) => revision + 1);
-        }} />
+        <LeadTaskDialog
+          company={company}
+          onClose={() => setTaskDialogOpen(false)}
+          onSaved={() => {
+            setTaskDialogOpen(false);
+            setTaskRevision((revision) => revision + 1);
+          }}
+        />
       )}
     </main>
   );
