@@ -110,6 +110,13 @@ describe("PUT /api/contacts/[id]", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
+  it("recusa tentativa de trocar o Lead de um contato existente", async () => {
+    const response = await PUT(putRequest({ full_name: "Pessoa", lead_id: "lead-2" }), params);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Não é possível alterar o vínculo do contato." });
+    expect(updateContact).not.toHaveBeenCalled();
+  });
+
   it("retorna 400 para corpo que não é JSON", async () => {
     const response = await PUT(rawPutRequest("não é json"), params);
 

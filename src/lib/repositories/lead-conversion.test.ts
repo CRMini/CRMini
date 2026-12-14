@@ -6,6 +6,7 @@ vi.hoisted(() => {
 
 import { getDb } from "@/lib/db";
 import { createTask, listTasks } from "./tasks";
+import { createContact, getContact, listContacts, updateContact, deactivateContact, reactivateContact } from "./contacts";
 import {
   convertLead,
   createLead,
@@ -19,7 +20,7 @@ const segmentId = "segment-conversao";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+    "DELETE FROM tasks; DELETE FROM lead_contacts; DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -75,6 +76,43 @@ beforeEach(() => {
 });
 
 describe("conversão do lead", () => {
+  it("mantém os contatos vinculados ao Lead histórico após conversão sem alterar o consentimento", async () => {
+    const id = await leadIn("Novo");
+    const leadContact = await createContact({
+      lead_id: id, full_name: "Pessoa Lead", address_mode: "headquarters",
+      street: "Rua própria", owner_name: "Responsável",
+    });
+    const contactId = (leadContact as { id: string } | undefined)?.id;
+    expect(contactId).toBeTruthy();
+    expect(leadContact).toMatchObject({ lead_id: id, do_not_send: 1, address_mode: "headquarters" });
+    expect(await getContact(contactId!)).toMatchObject({
+      lead_id: id, street: "Rua da Empresa", own_street: "Rua própria", do_not_send: true,
+    });
+    expect((await listContacts("Pessoa Lead", null)).map((contact) => contact.id))
+      .toEqual([contactId]);
+
+    await updateContact(contactId!, { full_name: "Pessoa Lead", do_not_send: false });
+    expect(await getContact(contactId!)).toMatchObject({
+      owner_name: "Responsável", do_not_send: false, own_street: "Rua própria",
+    });
+    await deactivateContact(contactId!);
+    expect(await listContacts("Pessoa Lead", null)).toEqual([]);
+    expect(await listContacts("Pessoa Lead", null, true)).toHaveLength(1);
+    await reactivateContact(contactId!);
+
+    const converted = await convertLead(id, { name: "Projeto" });
+    expect(converted).not.toBeNull();
+    expect(await getContact(contactId!)).toMatchObject({ lead_id: id, do_not_send: false });
+    expect(await createContact({ lead_id: id, full_name: "Novo após conversão" })).toBeUndefined();
+    expect(await getContact(converted!.contact_id)).toMatchObject({
+      company_id: converted!.company_id, do_not_send: true, full_name: "Marina Costa",
+    });
+    expect(getDb().prepare("SELECT count(*) AS total FROM lead_contacts WHERE lead_id = ?").get(id))
+      .toEqual({ total: 1 });
+    expect(getDb().prepare("SELECT count(*) AS total FROM contacts WHERE company_id = ?").get(converted!.company_id))
+      .toEqual({ total: 1 });
+  });
+
   it("mantém a tarefa no Lead e na lista geral sem duplicá-la após converter", async () => {
     const id = await leadIn("Novo");
     const context = { type: "lead", id } as const;
@@ -302,6 +340,7 @@ describe("conversão do lead", () => {
 
   it("faz rollback da conversão inteira se não puder gravar o histórico", async () => {
     const id = await leadIn("Em contato");
+    const linked = await createContact({ lead_id: id, full_name: "Contato histórico" });
     getDb().exec(
       `CREATE TRIGGER reject_conversion_history
        BEFORE INSERT ON lead_status_history
@@ -323,6 +362,10 @@ describe("conversão do lead", () => {
       c: 0,
     });
     expect(await listLeadStatusHistory(id)).toHaveLength(2);
+    expect(await getContact((linked as { id: string }).id)).toMatchObject({
+      lead_id: id, full_name: "Contato histórico",
+    });
+    expect(getDb().prepare("SELECT count(*) AS total FROM contacts").get()).toEqual({ total: 0 });
     getDb().exec("DROP TRIGGER reject_conversion_history");
   });
 

@@ -69,6 +69,7 @@ describe("listContacts", () => {
       is_primary: true,
     });
     expect(typeof mariana.is_primary).toBe("boolean");
+    expect(mariana.updated_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     const rafael = contacts.find(
       (contact) => contact.full_name === "Rafael Mendes",
     )!;

@@ -1471,6 +1471,73 @@ describe("migration 010: ciclo de vida das tarefas", () => {
   });
 });
 
+describe("migration 012: contatos de Lead e preferências", () => {
+  function migrationOptions() {
+    const dir = path.join(root, "contact-preferences-migrations");
+    writeMigration(
+      dir,
+      "012_lead_contacts_preferences.sql",
+      fs.readFileSync(
+        path.join(process.cwd(), "database/migrations/012_lead_contacts_preferences.sql"),
+        "utf8",
+      ),
+    );
+    return { databasePath: ":memory:", migrationsDir: dir, schemaFile: writeSchema() };
+  }
+
+  function legacyDb() {
+    const db = new Database(":memory:");
+    db.pragma("foreign_keys = ON");
+    db.exec(`
+      CREATE TABLE companies (id TEXT PRIMARY KEY);
+      CREATE TABLE contacts (
+        id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id),
+        full_name TEXT NOT NULL, street TEXT
+      );
+      CREATE TABLE leads (id TEXT PRIMARY KEY);
+      INSERT INTO companies VALUES ('company-1');
+      INSERT INTO contacts VALUES ('contact-1', 'company-1', 'Pessoa fictícia', 'Rua antiga');
+      INSERT INTO leads VALUES ('lead-1');
+    `);
+    return db;
+  }
+
+  it("migra contato legado sem inferir consentimento/proprietário e aplica defaults ao Lead", () => {
+    const db = legacyDb();
+    const options = migrationOptions();
+    expect(migrateDatabase(db, options).applied).toEqual(["012"]);
+    expect(
+      db.prepare("SELECT company_id, full_name, street, owner_name, do_not_send, address_mode FROM contacts WHERE id = 'contact-1'").get(),
+    ).toEqual({
+      company_id: "company-1", full_name: "Pessoa fictícia", street: "Rua antiga",
+      owner_name: null, do_not_send: 1, address_mode: "own",
+    });
+    db.prepare("INSERT INTO lead_contacts (id, lead_id, full_name) VALUES (?, ?, ?)").run("lead-contact-1", "lead-1", "Pessoa fictícia");
+    expect(db.prepare("SELECT lead_id, owner_name, do_not_send, address_mode FROM lead_contacts WHERE id = ?").get("lead-contact-1"))
+      .toEqual({ lead_id: "lead-1", owner_name: null, do_not_send: 1, address_mode: "headquarters" });
+    expect(() => db.prepare("INSERT INTO lead_contacts (id, lead_id, full_name, do_not_send) VALUES (?, ?, ?, 2)")
+      .run("invalid", "lead-1", "Pessoa fictícia")).toThrow();
+    expect(() => db.prepare("INSERT INTO lead_contacts (id, lead_id, full_name) VALUES (?, ?, ?)")
+      .run("invalid", "missing", "Pessoa fictícia")).toThrow();
+    expect(migrateDatabase(db, options).applied).toEqual([]);
+    expect(recordedVersions(db)).toEqual(["012"]);
+    db.close();
+  });
+
+  it("adota o schema inicial completo sem alterar contatos existentes", () => {
+    const db = new Database(":memory:");
+    db.pragma("foreign_keys = ON");
+    db.exec(fs.readFileSync(path.join(process.cwd(), "database/init.sql"), "utf8"));
+    const options = migrationOptions();
+    const result = migrateDatabase(db, options);
+    expect(result.adopted).toEqual(["012"]);
+    expect(result.applied).toEqual([]);
+    expect(columnExists(db, "contacts", "owner_name")).toBe(true);
+    expect(tableExists(db, "lead_contacts")).toBe(true);
+    db.close();
+  });
+});
+
 describe("runMigrationsFile", () => {
   it("cria o diretório pai, retorna o resumo e fecha a conexão", () => {
     const databasePath = path.join(root, "aninhado", "profundo", "crm.sqlite");
@@ -1534,6 +1601,7 @@ describe("CLI de migrations", () => {
       { version: "009" },
       { version: "010" },
       { version: "011" },
+      { version: "012" },
     ]);
     expect(tableExists(db, "app_settings")).toBe(true);
     expect(tableExists(db, "events")).toBe(true);

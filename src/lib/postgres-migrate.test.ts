@@ -81,6 +81,10 @@ function fakePostgresClient(state: FakePostgresState) {
 
     async query(sql: string, values: unknown[] = []) {
       state.queries.push(sql);
+      if (sql.includes("CREATE TABLE IF NOT EXISTS lead_contacts")) state.tables.push("lead_contacts");
+      if (sql.startsWith("SELECT 1 WHERE EXISTS") && sql.includes("table_name = 'lead_contacts'")) {
+        return { rows: state.tables.includes("lead_contacts") ? [{}] : [] };
+      }
       if (sql.startsWith("SELECT 1 WHERE EXISTS")) {
         return { rows: state.canonicalSchema ? [{}] : [] };
       }
@@ -93,6 +97,9 @@ function fakePostgresClient(state: FakePostgresState) {
         )
       ) {
         return { rows: state.leadHistoryColumnsPresent ? [{}] : [] };
+      }
+      if (sql.startsWith("SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'lead_contacts'")) {
+        return { rows: state.tables.includes("lead_contacts") ? [{}] : [] };
       }
       if (
         sql.startsWith(
@@ -197,6 +204,32 @@ function fakeState(
 }
 
 describe("migrations PostgreSQL: listMigrations e readAppliedIf", () => {
+  it("aplica 006 após as anteriores em banco legado e registra versão apenas após o DDL", async () => {
+    const state = fakeState({
+      tables: ["companies", "contacts", "leads", "schema_migrations"],
+      versions: ["001", "002", "003", "004", "005"],
+      publicRelations: ["companies", "contacts", "leads", "schema_migrations"],
+    });
+    const result = await migrate("postgres://unused", fakePostgresClient(state));
+    expect(result.applied).toEqual(["006"]);
+    expect(result.adopted).toEqual([]);
+    const ddlIndex = state.queries.findIndex((sql) => sql.includes("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_name"));
+    const insertIndex = state.queries.findIndex((sql) => sql.startsWith("INSERT INTO schema_migrations") && sql !== "");
+    expect(ddlIndex).toBeGreaterThan(-1);
+    expect(state.queries[ddlIndex]).toContain("CREATE TABLE IF NOT EXISTS lead_contacts");
+    expect(insertIndex).toBeGreaterThan(ddlIndex);
+    expect(state.insertedVersions).toEqual(["006"]);
+  });
+
+  it("exige as três preferências e a tabela antes de adotar 006", () => {
+    const migration = listMigrations(path.resolve(process.cwd(), "database/postgresql/migrations"))
+      .find(({ version }) => version === "006");
+    expect(migration?.appliedIf).toContain("table_name = 'lead_contacts'");
+    for (const field of ["owner_name", "do_not_send", "address_mode"]) {
+      expect(migration?.appliedIf).toContain(`column_name = '${field}'`);
+    }
+  });
+
   it("não tenta adotar automaticamente a migration de histórico de leads", () => {
     const migration = listMigrations(
       path.resolve(process.cwd(), "database/postgresql/migrations"),
@@ -273,9 +306,9 @@ describe("guardas do migrador PostgreSQL", () => {
     expect(summary).toEqual({
       isNew: true,
       applied: [],
-      adopted: ["001", "002", "003", "004", "005"],
+      adopted: ["001", "002", "003", "004", "005", "006"],
     });
-    expect(state.insertedVersions).toEqual(["001", "002", "003", "004", "005"]);
+    expect(state.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006"]);
     expect(state.leadStatusHistory).toEqual([]);
     expect(
       state.queries.some((sql) =>
@@ -343,8 +376,8 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(canonical),
     );
     expect(adopted.adopted).toEqual(["001"]);
-    expect(adopted.applied).toEqual(["002", "003", "004", "005"]);
-    expect(canonical.insertedVersions).toEqual(["001", "002", "003", "004", "005"]);
+    expect(adopted.applied).toEqual(["002", "003", "004", "005", "006"]);
+    expect(canonical.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006"]);
 
     const partial = fakeState({
       tables: ["companies", "contacts", "opportunities", "tasks", "events"],
@@ -434,9 +467,9 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["002", "003", "004", "005"]);
+    expect(summary.applied).toEqual(["002", "003", "004", "005", "006"]);
     expect(summary.adopted).toEqual([]);
-    expect(state.insertedVersions).toEqual(["002", "003", "004", "005"]);
+    expect(state.insertedVersions).toEqual(["002", "003", "004", "005", "006"]);
     expect(state.leads).toEqual(existingLeads);
     expect(state.leadStatusHistory).toEqual([
       {
@@ -512,7 +545,7 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["003", "004", "005"]);
+    expect(summary.applied).toEqual(["003", "004", "005", "006"]);
     // A migration 003 cria task_entity_links/task_contact_associations e faz o
     // backfill dos vínculos antigos, sem depender de leads.
     expect(state.taskEntityLinksMigrationApplied).toBe(true);

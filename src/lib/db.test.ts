@@ -31,6 +31,7 @@ describe("getDb", () => {
       "events",
       "industries",
       "job_titles",
+      "lead_contacts",
       "lead_sources",
       "lead_status_history",
       "leads",
@@ -158,7 +159,7 @@ describe("getDb", () => {
     }
   });
 
-  it("registra as versões 001 a 010 em schema_migrations no banco novo", () => {
+  it("registra as versões 001 a 012 em schema_migrations no banco novo", () => {
     const rows = getDb()
       .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
       .all();
@@ -174,6 +175,7 @@ describe("getDb", () => {
       { version: "009", name: "task_contexts" },
       { version: "010", name: "task_lifecycle" },
       { version: "011", name: "company_description" },
+      { version: "012", name: "lead_contacts_preferences" },
     ]);
   });
 });

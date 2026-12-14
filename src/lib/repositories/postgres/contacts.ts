@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { contactAddress, contactPreferences } from "@/lib/contact-preferences";
 import {
   normalizeEmailKey,
   normalizeLinkedInProfileUrl,
@@ -19,45 +20,61 @@ const nowUtcSql = `to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS
 export async function createContact(
   input: Record<string, any>,
 ): Promise<Record<string, any> | undefined> {
+  const prefs = contactPreferences({ address_mode: input.lead_id ? "headquarters" : "own", ...input });
+  const values = [randomUUID(), input.full_name.trim(), input.job_title || null,
+    input.email || null, input.phone || null, input.mobile || null, input.birthday || null,
+    input.linkedin_url || null, input.notes || null, input.is_primary ? 1 : 0,
+    prefs.owner_name, prefs.do_not_send, prefs.address_mode,
+    ...addressFields.map((field) => input[field] || null), input.lead_id || input.company_id];
   // Só insere quando a empresa existe e está ativa; quando o INSERT ... SELECT
   // não produz linha, nenhum contato é gravado (como no SQLite).
   const result = await getPostgresPool().query<Record<string, any>>(
-    `INSERT INTO contacts (id, company_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary)
-     SELECT $1, c.id, $2, $3, $4, $5, $6, $7, $8, $9, $10
-     FROM companies c WHERE c.id = $11 AND c.is_active = 1
+    `INSERT INTO ${input.lead_id ? "lead_contacts" : "contacts"}
+     (id, ${input.lead_id ? "lead_id" : "company_id"}, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary,
+      owner_name, do_not_send, address_mode, ${addressFields.join(", ")})
+     SELECT $1, c.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+       $14, $15, $16, $17, $18, $19, $20, $21
+     FROM ${input.lead_id ? "leads" : "companies"} c WHERE c.id = $22 AND c.is_active = 1
+       ${input.lead_id ? "AND c.status <> 'Qualificado'" : ""}
      RETURNING *`,
-    [
-      randomUUID(),
-      input.full_name.trim(),
-      input.job_title || null,
-      input.email || null,
-      input.phone || null,
-      input.mobile || null,
-      input.birthday || null,
-      input.linkedin_url || null,
-      input.notes || null,
-      input.is_primary ? 1 : 0,
-      input.company_id,
-    ],
+    values,
   );
   return result.rows[0];
 }
+
+const addressFields = ["street", "street_number", "complement", "neighborhood", "city", "state", "postal_code", "country"];
+const leadAddressJoin = `FROM lead_contacts p JOIN leads l ON l.id = p.lead_id
+  LEFT JOIN cities lc ON lc.id = l.city_id LEFT JOIN countries ln ON ln.id = l.country_id`;
+const leadAddressSelect = `p.*, l.company_name, l.trade_name, i.name AS industry,
+  l.street AS headquarters_street, l.street_number AS headquarters_street_number,
+  l.complement AS headquarters_complement, l.neighborhood AS headquarters_neighborhood,
+  lc.name AS headquarters_city, l.state AS headquarters_state,
+  l.postal_code AS headquarters_postal_code, ln.name AS headquarters_country`;
 
 export async function getContact(
   id: string,
 ): Promise<Record<string, any> | undefined> {
   const result = await getPostgresPool().query<Record<string, any>>(
-    `SELECT p.*, c.company_name, c.trade_name, c.industry
+    `SELECT p.*, c.company_name, c.trade_name, c.industry,
+      c.street AS headquarters_street, c.street_number AS headquarters_street_number,
+      c.complement AS headquarters_complement, c.neighborhood AS headquarters_neighborhood,
+      c.city AS headquarters_city, c.state AS headquarters_state,
+      c.postal_code AS headquarters_postal_code, c.country AS headquarters_country
      FROM contacts p JOIN companies c ON c.id = p.company_id WHERE p.id = $1`,
     [id],
   );
-  const row = result.rows[0];
+  const leadResult = result.rows[0] ? null : await getPostgresPool().query<Record<string, any>>(
+    `SELECT ${leadAddressSelect} ${leadAddressJoin}
+     LEFT JOIN industries i ON i.id = l.industry_id WHERE p.id = $1`, [id],
+  );
+  const row = result.rows[0] ?? leadResult?.rows[0];
   return row
-    ? {
+    ? contactAddress({
         ...row,
         is_primary: Boolean(row.is_primary),
         is_active: Boolean(row.is_active),
-      }
+        do_not_send: Boolean(row.do_not_send),
+      })
     : undefined;
 }
 
@@ -65,8 +82,10 @@ async function setContactActive(
   id: string,
   isActive: boolean,
 ): Promise<boolean> {
-  const result = await getPostgresPool().query(
-    `UPDATE contacts SET is_active = $1, updated_at = ${nowUtcSql} WHERE id = $2 RETURNING id`,
+  const pool = getPostgresPool();
+  const company = await pool.query("SELECT 1 FROM contacts WHERE id = $1", [id]);
+  const result = await pool.query(
+    `UPDATE ${company.rowCount ? "contacts" : "lead_contacts"} SET is_active = $1, updated_at = ${nowUtcSql} WHERE id = $2 RETURNING id`,
     [isActive ? 1 : 0, id],
   );
   return (result.rowCount ?? 0) > 0;
@@ -78,21 +97,33 @@ export async function updateContact(
   id: string,
   input: Record<string, any>,
 ): Promise<Record<string, any> | undefined> {
-  const result = await getPostgresPool().query(
-    `UPDATE contacts SET full_name = $1, job_title = $2,
+  const pool = getPostgresPool();
+  const company = await pool.query("SELECT 1 FROM contacts WHERE id = $1", [id]);
+  const table = company.rowCount ? "contacts" : "lead_contacts";
+  const previous = await pool.query<Record<string, any>>(`SELECT * FROM ${table} WHERE id = $1`, [id]);
+  if (!previous.rows[0]) return undefined;
+  const merged = { ...previous.rows[0], ...input };
+  const prefs = contactPreferences(merged);
+  const result = await pool.query(
+    `UPDATE ${table} SET full_name = $1, job_title = $2,
      email = $3, phone = $4, mobile = $5, birthday = $6,
      linkedin_url = $7, notes = $8, is_primary = $9,
-     updated_at = ${nowUtcSql} WHERE id = $10 RETURNING id`,
+     owner_name = $10, do_not_send = $11, address_mode = $12,
+     street = $13, street_number = $14, complement = $15,
+     neighborhood = $16, city = $17, state = $18, postal_code = $19, country = $20,
+     updated_at = ${nowUtcSql} WHERE id = $21 RETURNING id`,
     [
-      input.full_name.trim(),
-      input.job_title || null,
-      input.email || null,
-      input.phone || null,
-      input.mobile || null,
-      input.birthday || null,
-      input.linkedin_url || null,
-      input.notes || null,
-      input.is_primary ? 1 : 0,
+      merged.full_name.trim(),
+      merged.job_title || null,
+      merged.email || null,
+      merged.phone || null,
+      merged.mobile || null,
+      merged.birthday || null,
+      merged.linkedin_url || null,
+      merged.notes || null,
+      merged.is_primary ? 1 : 0,
+      prefs.owner_name, prefs.do_not_send, prefs.address_mode,
+      ...addressFields.map((field) => merged[field] || null),
       id,
     ],
   );
@@ -107,7 +138,7 @@ export async function listContacts(
 ): Promise<Record<string, any>[]> {
   const result = await getPostgresPool().query<Record<string, any>>(
     `SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
-       p.birthday, p.linkedin_url, p.notes, p.is_primary, p.is_active, p.company_id,
+       p.birthday, p.linkedin_url, p.notes, p.is_primary, p.is_active, p.updated_at, p.company_id,
        c.company_name, c.trade_name, c.industry, c.logo_path
      FROM contacts p JOIN companies c ON c.id = p.company_id
      WHERE ($1::int = 1 OR p.is_active = 1)
@@ -126,7 +157,21 @@ export async function listContacts(
      ORDER BY c.company_name, p.is_primary DESC, p.full_name`,
     [includeInactive ? 1 : 0, query, industry],
   );
-  return result.rows.map((row) => ({
+  const leads = await getPostgresPool().query<Record<string, any>>(
+    `SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
+       p.birthday, p.linkedin_url, p.notes, p.is_primary, p.is_active, p.updated_at,
+       p.lead_id, l.company_name, l.trade_name, i.name AS industry
+     ${leadAddressJoin} LEFT JOIN industries i ON i.id = l.industry_id
+     WHERE ($1::int = 1 OR p.is_active = 1)
+       AND ($2::text IS NULL OR crm_normalize(p.full_name) LIKE '%' || crm_normalize($2::text) || '%'
+         OR crm_normalize(p.email) LIKE '%' || crm_normalize($2::text) || '%'
+         OR crm_normalize(p.phone) LIKE '%' || crm_normalize($2::text) || '%'
+         OR crm_normalize(l.company_name) LIKE '%' || crm_normalize($2::text) || '%')
+       AND ($3::text IS NULL OR i.name = $3::text)
+     ORDER BY l.company_name, p.full_name`,
+    [includeInactive ? 1 : 0, query, industry],
+  );
+  return [...result.rows, ...leads.rows].map((row) => ({
     ...row,
     is_primary: Boolean(row.is_primary),
     is_active: Boolean(row.is_active),

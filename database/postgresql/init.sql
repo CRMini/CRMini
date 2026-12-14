@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS contacts (
   state TEXT,
   postal_code TEXT,
   country TEXT,
+  owner_name TEXT,
+  do_not_send INTEGER NOT NULL DEFAULT 1 CHECK (do_not_send IN (0, 1)),
+  address_mode TEXT NOT NULL DEFAULT 'own' CHECK (address_mode IN ('own', 'headquarters')),
   is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
   is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
@@ -100,6 +103,9 @@ ALTER TABLE contacts ADD COLUMN IF NOT EXISTS city TEXT;
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS state TEXT;
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS postal_code TEXT;
 ALTER TABLE contacts ADD COLUMN IF NOT EXISTS country TEXT;
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_name TEXT;
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS do_not_send INTEGER NOT NULL DEFAULT 1 CHECK (do_not_send IN (0, 1));
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS address_mode TEXT NOT NULL DEFAULT 'own' CHECK (address_mode IN ('own', 'headquarters'));
 
 CREATE INDEX IF NOT EXISTS contacts_company_id_idx ON contacts(company_id);
 CREATE INDEX IF NOT EXISTS companies_company_name_idx ON companies(company_name);
@@ -393,6 +399,24 @@ CREATE INDEX IF NOT EXISTS leads_company_name_idx ON leads(company_name);
 CREATE INDEX IF NOT EXISTS leads_updated_at_idx ON leads(updated_at);
 -- Cada oportunidade é vinculada a no máximo um lead (apenas quando não nula).
 CREATE UNIQUE INDEX IF NOT EXISTS leads_opportunity_id_uidx ON leads(opportunity_id) WHERE opportunity_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS lead_contacts (
+  id TEXT PRIMARY KEY,
+  lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE RESTRICT,
+  full_name TEXT NOT NULL,
+  job_title TEXT, email TEXT, phone TEXT, mobile TEXT, birthday TEXT,
+  linkedin_url TEXT, notes TEXT,
+  street TEXT, street_number TEXT, complement TEXT, neighborhood TEXT,
+  city TEXT, state TEXT, postal_code TEXT, country TEXT,
+  owner_name TEXT,
+  do_not_send INTEGER NOT NULL DEFAULT 1 CHECK (do_not_send IN (0, 1)),
+  address_mode TEXT NOT NULL DEFAULT 'headquarters' CHECK (address_mode IN ('own', 'headquarters')),
+  is_primary INTEGER NOT NULL DEFAULT 0 CHECK (is_primary IN (0, 1)),
+  is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  updated_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+);
+CREATE INDEX IF NOT EXISTS lead_contacts_lead_id_idx ON lead_contacts(lead_id);
 
 -- Linha baseline no cadastro; a migration 002 marca o status atual de registros
 -- existentes no instante da implantação, sem inferir fases anteriores.

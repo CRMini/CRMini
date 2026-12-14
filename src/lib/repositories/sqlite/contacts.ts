@@ -1,5 +1,6 @@
 import { getDb } from "@/lib/db";
 import { randomUUID } from "node:crypto";
+import { contactAddress, contactPreferences } from "@/lib/contact-preferences";
 import {
   normalizeEmailKey,
   normalizeLinkedInProfileUrl,
@@ -11,51 +12,89 @@ import type {
 } from "../contracts";
 
 export async function createContact(input: Record<string, any>) {
+  if (input.lead_id) {
+    return getDb().prepare(
+      `INSERT INTO lead_contacts (id, lead_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes,
+       owner_name, do_not_send, address_mode, street, street_number, complement, neighborhood, city, state, postal_code, country, is_primary)
+       SELECT @id, l.id, @full_name, @job_title, @email, @phone, @mobile, @birthday, @linkedin_url, @notes,
+       @owner_name, @do_not_send, @address_mode, @street, @street_number, @complement, @neighborhood, @city, @state, @postal_code, @country, @is_primary
+       FROM leads l WHERE l.id = @lead_id AND l.is_active = 1 AND l.status <> 'Qualificado' RETURNING *`,
+    ).get({ ...contactValues({ address_mode: "headquarters", ...input }), lead_id: input.lead_id, id: randomUUID() });
+  }
   const result = getDb()
     .prepare(
-      `INSERT INTO contacts (id, company_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary)
-       SELECT @id, c.id, @full_name, @job_title, @email, @phone, @mobile, @birthday, @linkedin_url, @notes, @is_primary
+      `INSERT INTO contacts (id, company_id, full_name, job_title, email, phone, mobile, birthday, linkedin_url, notes, is_primary,
+        owner_name, do_not_send, address_mode, street, street_number, complement, neighborhood, city, state, postal_code, country)
+       SELECT @id, c.id, @full_name, @job_title, @email, @phone, @mobile, @birthday, @linkedin_url, @notes, @is_primary,
+        @owner_name, @do_not_send, @address_mode, @street, @street_number, @complement, @neighborhood, @city, @state, @postal_code, @country
        FROM companies c WHERE c.id = @company_id AND c.is_active = 1
        RETURNING *`,
     )
-    .get({
-      id: randomUUID(), company_id: input.company_id, full_name: input.full_name.trim(),
-      job_title: input.job_title || null, email: input.email || null,
-      phone: input.phone || null, mobile: input.mobile || null,
-      birthday: input.birthday || null, linkedin_url: input.linkedin_url || null,
-      notes: input.notes || null, is_primary: input.is_primary ? 1 : 0,
-    });
+    .get({ ...contactValues(input), id: randomUUID(), company_id: input.company_id });
   return result;
 }
 
+function contactValues(input: Record<string, any>) {
+  return {
+    full_name: input.full_name.trim(), job_title: input.job_title || null,
+    email: input.email || null, phone: input.phone || null, mobile: input.mobile || null,
+    birthday: input.birthday || null, linkedin_url: input.linkedin_url || null,
+    notes: input.notes || null, is_primary: input.is_primary ? 1 : 0,
+    ...contactPreferences(input),
+    ...Object.fromEntries(["street", "street_number", "complement", "neighborhood", "city", "state", "postal_code", "country"]
+      .map((field) => [field, input[field] || null])),
+  };
+}
+
+const leadAddressJoin = `FROM lead_contacts p JOIN leads l ON l.id = p.lead_id
+  LEFT JOIN cities lc ON lc.id = l.city_id LEFT JOIN countries ln ON ln.id = l.country_id`;
+const leadAddressSelect = `p.*, l.company_name, l.trade_name, i.name AS industry,
+  l.street AS headquarters_street, l.street_number AS headquarters_street_number,
+  l.complement AS headquarters_complement, l.neighborhood AS headquarters_neighborhood,
+  lc.name AS headquarters_city, l.state AS headquarters_state,
+  l.postal_code AS headquarters_postal_code, ln.name AS headquarters_country`;
+
 export async function getContact(id: string): Promise<Record<string, any> | undefined> {
   const row = getDb().prepare(
-    `SELECT p.*, c.company_name, c.trade_name, c.industry
+    `SELECT p.*, c.company_name, c.trade_name, c.industry,
+      c.street AS headquarters_street, c.street_number AS headquarters_street_number,
+      c.complement AS headquarters_complement, c.neighborhood AS headquarters_neighborhood,
+      c.city AS headquarters_city, c.state AS headquarters_state,
+      c.postal_code AS headquarters_postal_code, c.country AS headquarters_country
      FROM contacts p JOIN companies c ON c.id = p.company_id WHERE p.id = @id`,
   ).get({ id }) as Record<string, any> | undefined;
-  return row ? { ...row, is_primary: Boolean(row.is_primary), is_active: Boolean(row.is_active) } : undefined;
+  const found = row ?? getDb().prepare(
+    `SELECT ${leadAddressSelect} ${leadAddressJoin}
+     LEFT JOIN industries i ON i.id = l.industry_id WHERE p.id = ?`,
+  ).get(id) as Record<string, any> | undefined;
+  return found ? contactAddress({ ...found, is_primary: Boolean(found.is_primary),
+    is_active: Boolean(found.is_active), do_not_send: Boolean(found.do_not_send) }) : undefined;
 }
 
 async function setContactActive(id: string, isActive: boolean): Promise<boolean> {
   const db = getDb();
-  const result = db.prepare("UPDATE contacts SET is_active = @active, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = @id").run({ id, active: isActive ? 1 : 0 });
-  return result.changes > 0 || Boolean(db.prepare("SELECT 1 FROM contacts WHERE id = ?").get(id));
+  const table = db.prepare("SELECT 1 FROM contacts WHERE id = ?").get(id) ? "contacts" : "lead_contacts";
+  const result = db.prepare(`UPDATE ${table} SET is_active = @active, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = @id`).run({ id, active: isActive ? 1 : 0 });
+  return result.changes > 0 || Boolean(db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id));
 }
 export const deactivateContact = (id: string) => setContactActive(id, false);
 export const reactivateContact = (id: string) => setContactActive(id, true);
 
 export async function updateContact(id: string, input: Record<string, any>) {
-  const result = getDb().prepare(
-    `UPDATE contacts SET full_name = @full_name, job_title = @job_title,
+  const db = getDb();
+  const table = db.prepare("SELECT 1 FROM contacts WHERE id = ?").get(id) ? "contacts" : "lead_contacts";
+  const previous = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id) as Record<string, any> | undefined;
+  if (!previous) return undefined;
+  const result = db.prepare(
+    `UPDATE ${table} SET full_name = @full_name, job_title = @job_title,
      email = @email, phone = @phone, mobile = @mobile, birthday = @birthday,
      linkedin_url = @linkedin_url, notes = @notes, is_primary = @is_primary,
+     owner_name = @owner_name, do_not_send = @do_not_send, address_mode = @address_mode,
+     street = @street, street_number = @street_number, complement = @complement,
+     neighborhood = @neighborhood, city = @city, state = @state,
+     postal_code = @postal_code, country = @country,
      updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = @id`,
-  ).run({
-    id, full_name: input.full_name.trim(), job_title: input.job_title || null,
-    email: input.email || null, phone: input.phone || null, mobile: input.mobile || null,
-    birthday: input.birthday || null, linkedin_url: input.linkedin_url || null,
-    notes: input.notes || null, is_primary: input.is_primary ? 1 : 0,
-  });
+  ).run({ ...contactValues({ ...previous, ...input }), id });
   return result.changes ? getContact(id) : undefined;
 }
 
@@ -68,7 +107,7 @@ export async function listContacts(
     .prepare(
       `SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
         p.birthday, p.linkedin_url, p.notes, p.is_primary, p.is_active, p.company_id,
-        c.company_name, c.trade_name, c.industry, c.logo_path
+       p.updated_at, c.company_name, c.trade_name, c.industry, c.logo_path
        FROM contacts p JOIN companies c ON c.id = p.company_id
        WHERE (@include_inactive = 1 OR p.is_active = 1)
          AND (@query IS NULL OR normalize(p.full_name) LIKE '%' || normalize(@query) || '%'
@@ -82,7 +121,20 @@ export async function listContacts(
        ORDER BY c.company_name, p.is_primary DESC, p.full_name`,
     )
     .all({ query, industry, include_inactive: includeInactive ? 1 : 0 }) as Record<string, any>[];
-  return rows.map((row) => ({ ...row, is_primary: Boolean(row.is_primary), is_active: Boolean(row.is_active) }));
+  const leadRows = getDb().prepare(
+    `SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
+      p.birthday, p.linkedin_url, p.notes, p.is_primary, p.is_active, p.updated_at,
+      p.lead_id, l.company_name, l.trade_name, i.name AS industry
+     ${leadAddressJoin} LEFT JOIN industries i ON i.id = l.industry_id
+     WHERE (@include_inactive = 1 OR p.is_active = 1)
+       AND (@query IS NULL OR normalize(p.full_name) LIKE '%' || normalize(@query) || '%'
+         OR normalize(p.email) LIKE '%' || normalize(@query) || '%'
+         OR normalize(p.phone) LIKE '%' || normalize(@query) || '%'
+         OR normalize(l.company_name) LIKE '%' || normalize(@query) || '%')
+       AND (@industry IS NULL OR i.name = @industry)
+     ORDER BY l.company_name, p.full_name`,
+  ).all({ query, industry, include_inactive: includeInactive ? 1 : 0 }) as Record<string, any>[];
+  return [...rows, ...leadRows].map((row) => ({ ...row, is_primary: Boolean(row.is_primary), is_active: Boolean(row.is_active) }));
 }
 
 const COMPANY_QUERY_BLOCK = 400;

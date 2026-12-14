@@ -48,6 +48,35 @@ beforeEach(() => {
 });
 
 describe("convertLead (PostgreSQL) sem banco real", () => {
+  it("preserva lead_contacts, criando só o contato legado da empresa na conversão", async () => {
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("SELECT * FROM leads")) return { rows: [leadRecord("Novo")] };
+      if (sql.includes("UPDATE leads")) return { rowCount: 1, rows: [] };
+      return { rows: [], rowCount: 1 };
+    });
+    const result = await convertLead("lead-1", { name: "Projeto" });
+    const inserted = clientQuery.mock.calls.filter(([sql]) => String(sql).includes("INSERT INTO contacts"));
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0][1][1]).toBe(result?.company_id);
+    expect(inserted[0][1][2]).toBe("Pessoa Teste");
+    expect(clientQuery.mock.calls.some(([sql]) => String(sql).includes("lead_contacts"))).toBe(false);
+    expect(clientQuery).toHaveBeenCalledWith("COMMIT");
+  });
+
+  it("faz rollback ao falhar depois de inserir o contato legado, sem tocar nos contatos do Lead", async () => {
+    clientQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("SELECT * FROM leads")) return { rows: [leadRecord("Novo")] };
+      if (sql.includes("INSERT INTO lead_status_history")) throw new Error("Falha de histórico");
+      if (sql.includes("UPDATE leads")) return { rowCount: 1, rows: [] };
+      return { rows: [], rowCount: 1 };
+    });
+    await expect(convertLead("lead-1", { name: "Projeto" })).rejects.toThrow("Falha de histórico");
+    expect(clientQuery.mock.calls.some(([sql]) => String(sql).includes("INSERT INTO contacts"))).toBe(true);
+    expect(clientQuery.mock.calls.some(([sql]) => String(sql).includes("lead_contacts"))).toBe(false);
+    expect(clientQuery).toHaveBeenCalledWith("ROLLBACK");
+    expect(clientQuery.mock.calls.some(([sql]) => sql === "COMMIT")).toBe(false);
+    expect(release).toHaveBeenCalledOnce();
+  });
   it.each([
     ["Site", "Site", "Site"],
     ["Outro", "indicação local", "Outro — indicação local"],

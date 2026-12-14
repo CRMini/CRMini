@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
 import { createContact, listContacts } from "@/lib/repositories/contacts";
+import { getUserName } from "@/lib/repositories/settings";
+import { validateContactInput } from "@/lib/contact-validation";
 import {
   hasAmbiguousClientFields,
   toCompanyFields,
@@ -34,14 +36,16 @@ export async function POST(request: NextRequest) {
   if (hasAmbiguousClientFields(parsed.body))
     return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
   const body = toCompanyFields(parsed.body);
-  if (typeof body.full_name !== "string" || !body.full_name.trim())
-    return NextResponse.json({ error: "Informe o nome do contato." }, { status: 400 });
-  if (typeof body.company_id !== "string" || !body.company_id.trim())
-    return NextResponse.json({ error: "Selecione uma empresa." }, { status: 400 });
+  const validation = validateContactInput(body, true);
+  if (validation) return NextResponse.json({ error: validation }, { status: 400 });
   try {
-    const contact = await createContact(body);
+    const ownerName = body.owner_name === undefined ? await getUserName() : body.owner_name;
+    const contact = await createContact({
+      ...body,
+      ...(ownerName ? { owner_name: ownerName } : {}),
+    });
     if (!contact)
-      return NextResponse.json({ error: "Empresa não encontrada ou inativa." }, { status: 404 });
+      return NextResponse.json({ error: body.lead_id ? "Lead não encontrado, inativo ou qualificado." : "Empresa não encontrada ou inativa." }, { status: 404 });
     return NextResponse.json(toCompanyFields(contact), { status: 201 });
   } catch (error) {
     console.error("Failed to create contact", error);

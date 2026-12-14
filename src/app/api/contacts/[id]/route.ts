@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
 import { deactivateContact, getContact, reactivateContact, updateContact } from "@/lib/repositories/contacts";
+import { validateContactInput } from "@/lib/contact-validation";
 import {
   hasAmbiguousClientFields,
   toCompanyFields,
@@ -29,8 +30,8 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
   const body = parsed.body;
   if (hasAmbiguousClientFields(body))
     return NextResponse.json({ error: "Dados inválidos." }, { status: 400 });
-  if (typeof body.full_name !== "string" || !body.full_name.trim())
-    return NextResponse.json({ error: "Informe o nome do contato." }, { status: 400 });
+  const validation = validateContactInput(body, false);
+  if (validation) return NextResponse.json({ error: validation }, { status: 400 });
   try {
     const contact = await updateContact(id, toCompanyFields(body));
     return contact ? NextResponse.json(toCompanyFields(contact)) : NextResponse.json({ error: "Contato não encontrado." }, { status: 404 });

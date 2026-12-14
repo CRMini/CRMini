@@ -54,7 +54,9 @@ describe("contacts (PostgreSQL) sem banco real", () => {
       expect(params[2]).toBe("CEO");
       expect(params[6]).toBe("1990-05-10");
       expect(params[9]).toBe(1);
-      expect(params[10]).toBe("c1");
+      expect(params[21]).toBe("c1");
+      expect(params[11]).toBe(1);
+      expect(params[12]).toBe("own");
     });
 
     it("normaliza campos vazios para null e is_primary=0", async () => {
@@ -128,27 +130,29 @@ describe("contacts (PostgreSQL) sem banco real", () => {
 
   describe("deactivateContact / reactivateContact", () => {
     it("desativa conforme rowCount (1, 0 e ausente)", async () => {
-      poolQuery.mockResolvedValueOnce({ rowCount: 1, rows: [] });
+      poolQuery.mockResolvedValueOnce({ rowCount: 1, rows: [] }).mockResolvedValueOnce({ rowCount: 1, rows: [] });
       await expect(deactivateContact("c1")).resolves.toBe(true);
-      expect(poolQuery.mock.calls[0][1]).toEqual([0, "c1"]);
+      expect(poolQuery.mock.calls[1][1]).toEqual([0, "c1"]);
 
-      poolQuery.mockResolvedValueOnce({ rowCount: 0, rows: [] });
+      poolQuery.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rowCount: 0, rows: [] });
       await expect(deactivateContact("c2")).resolves.toBe(false);
 
-      poolQuery.mockResolvedValueOnce({ rows: [] });
+      poolQuery.mockResolvedValueOnce({ rowCount: 0, rows: [] }).mockResolvedValueOnce({ rowCount: 0, rows: [] });
       await expect(deactivateContact("c3")).resolves.toBe(false);
     });
 
     it("reativa usando is_active=1", async () => {
-      poolQuery.mockResolvedValueOnce({ rowCount: 1, rows: [] });
+      poolQuery.mockResolvedValueOnce({ rowCount: 1, rows: [] }).mockResolvedValueOnce({ rowCount: 1, rows: [] });
       await expect(reactivateContact("c1")).resolves.toBe(true);
-      expect(poolQuery.mock.calls[0][1]).toEqual([1, "c1"]);
+      expect(poolQuery.mock.calls[1][1]).toEqual([1, "c1"]);
     });
   });
 
   describe("updateContact", () => {
     it("atualiza e retorna o contato", async () => {
       poolQuery
+        .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+        .mockResolvedValueOnce({ rows: [{ id: "p1", full_name: "Ana", is_primary: 0, do_not_send: 1 }] })
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: "p1" }] })
         .mockResolvedValueOnce({
           rows: [
@@ -168,14 +172,16 @@ describe("contacts (PostgreSQL) sem banco real", () => {
         is_primary: true,
         is_active: true,
       });
-      const params = poolQuery.mock.calls[0][1];
+      const params = poolQuery.mock.calls[2][1];
       expect(params[0]).toBe("Ana Silva");
       expect(params[8]).toBe(1);
-      expect(params[9]).toBe("p1");
+      expect(params[20]).toBe("p1");
     });
 
     it("normaliza campos vazios e is_primary=false", async () => {
       poolQuery
+        .mockResolvedValueOnce({ rowCount: 1, rows: [] })
+        .mockResolvedValueOnce({ rows: [{ id: "p2", full_name: "Original", is_primary: 1, do_not_send: 1 }] })
         .mockResolvedValueOnce({ rowCount: 1, rows: [{ id: "p2" }] })
         .mockResolvedValueOnce({
           rows: [
@@ -195,7 +201,7 @@ describe("contacts (PostgreSQL) sem banco real", () => {
         is_primary: false,
       });
 
-      const params = poolQuery.mock.calls[0][1];
+      const params = poolQuery.mock.calls[2][1];
       expect(params[1]).toBeNull();
       expect(params[5]).toBeNull();
       expect(params[8]).toBe(0);
@@ -207,11 +213,25 @@ describe("contacts (PostgreSQL) sem banco real", () => {
       await expect(
         updateContact("missing", { full_name: "Fantasma" }),
       ).resolves.toBeUndefined();
-      expect(poolQuery).toHaveBeenCalledTimes(1);
+      expect(poolQuery).toHaveBeenCalledTimes(2);
     });
   });
 
   describe("listContacts", () => {
+    it("retorna updated_at dos contatos de empresa e de lead", async () => {
+      poolQuery
+        .mockResolvedValueOnce({ rows: [{ id: "company-contact", updated_at: "2025-01-10T01:30:00.000Z" }] })
+        .mockResolvedValueOnce({ rows: [{ id: "lead-contact", updated_at: "2025-01-11T01:30:00.000Z" }] });
+
+      const result = await listContacts(null, null);
+
+      expect(result.map(({ updated_at }) => updated_at)).toEqual([
+        "2025-01-10T01:30:00.000Z",
+        "2025-01-11T01:30:00.000Z",
+      ]);
+      expect(poolQuery.mock.calls[0][0]).toContain("p.updated_at");
+      expect(poolQuery.mock.calls[1][0]).toContain("p.updated_at");
+    });
     it("converte booleanos e repassa includeInactive/query/industry", async () => {
       poolQuery.mockResolvedValue({
         rows: [{ id: "p1", full_name: "Ana", is_primary: 1, is_active: 0 }],
