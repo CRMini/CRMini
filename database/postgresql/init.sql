@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS companies (
   complement TEXT,
   neighborhood TEXT,
   lead_source TEXT,
+  description TEXT,
   city TEXT,
   state TEXT,
   country TEXT DEFAULT 'Brasil',
@@ -63,6 +64,7 @@ ALTER TABLE companies ADD COLUMN IF NOT EXISTS revenue_band TEXT;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS employee_band TEXT;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS neighborhood TEXT;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS lead_source TEXT;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS description TEXT;
 
 CREATE TABLE IF NOT EXISTS contacts (
   id TEXT PRIMARY KEY,

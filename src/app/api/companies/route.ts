@@ -21,7 +21,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(await listCompanyOptions(includeInactive));
     }
     const search = request.nextUrl.searchParams.get("q")?.trim();
-    return NextResponse.json(await listCompanies(search || null));
+    const activeParam = request.nextUrl.searchParams.get("active");
+    if (activeParam !== null && !["true", "false", "all"].includes(activeParam))
+      return NextResponse.json({ error: "Filtro de atividade inválido." }, { status: 400 });
+    const active = activeParam === null || activeParam === "all" ? null : activeParam === "true";
+    return NextResponse.json(await listCompanies(search || null, active));
   } catch (error) {
     console.error("Failed to list companies", error);
     return NextResponse.json(

@@ -67,6 +67,7 @@ function mockFetch(handler: () => Response) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input);
     if (url.startsWith("/api/events")) return jsonResponse([]);
+    if (url.startsWith("/api/tasks")) return jsonResponse([]);
     if (url.startsWith("/api/opportunities")) return jsonResponse([]);
     return handler();
   });
@@ -90,7 +91,7 @@ describe("CompanyDetail", () => {
     expect(
       await screen.findByRole("heading", { name: "Aurora Tecnologia" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Histórico" })).toBeInTheDocument();
+     expect(screen.getByRole("heading", { name: "Histórico de Contato" })).toBeInTheDocument();
     expect(
       await screen.findByRole("heading", { name: "Nenhum evento registrado" }),
     ).toBeInTheDocument();
@@ -109,6 +110,37 @@ describe("CompanyDetail", () => {
       "href",
       "/empresas/client-1/editar",
     );
+  });
+
+  it("exibe tarefas contextuais e permite iniciar agendamento pela empresa", async () => {
+    Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      },
+    });
+    Object.defineProperty(HTMLDialogElement.prototype, "close", {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.removeAttribute("open");
+      },
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/tasks?company_id=client-1")
+        return jsonResponse([{ id: "t1", subject: "Ligar", display_status: "Agendada", scheduled_at: "2026-12-14T12:00:00.000Z" }]);
+      if (url.startsWith("/api/events")) return jsonResponse([]);
+      if (url.startsWith("/api/opportunities")) return jsonResponse([]);
+      return jsonResponse(savedCompany());
+    });
+    render(<CompanyDetail id="client-1" />);
+    expect(await screen.findByText("Ligar")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Editar tarefa Ligar" })).toHaveAttribute("href", "/tarefas/t1/editar");
+    expect(fetchMock).toHaveBeenCalledWith("/api/tasks?company_id=client-1", expect.any(Object));
+    const create = screen.getByRole("button", { name: "Criar Tarefa" });
+    create.click();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByLabelText("Empresa")).toHaveValue("Aurora Tecnologia");
   });
 
   it("mostra o erro retornado pela API", async () => {

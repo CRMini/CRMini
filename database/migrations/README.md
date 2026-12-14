@@ -207,10 +207,11 @@ essa atualização é uma migration pequena.
 
 A migração de tipos e status vem depois dos contextos:
 
-1. SQLite: `001`–`009`, depois `010_task_lifecycle.sql`.
+1. SQLite: `001`–`009`, depois `010_task_lifecycle.sql` e
+   `011_company_description.sql`.
 2. PostgreSQL: `001_rename_clients_to_companies.sql`,
    `002_lead_status_history.sql`, `003_task_contexts.sql`, depois
-   `004_task_lifecycle.sql`.
+   `004_task_lifecycle.sql` e `005_company_description.sql`.
 
 O que muda nos dois bancos:
 

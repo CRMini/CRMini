@@ -17,7 +17,7 @@ import { deactivateContact } from "./contacts";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+    "DELETE FROM tasks; DELETE FROM events; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -39,6 +39,35 @@ const baseClient = {
 };
 
 describe("createCompany", () => {
+  it("persiste descrição e bairro sem misturar observações antigas", async () => {
+    const company = await createCompany({
+      company_name: "Empresa Modelo",
+      neighborhood: "Centro",
+      description: "Atuação regional",
+      notes: "Nota interna",
+      contacts: [],
+    });
+    expect((await getCompany(company.id)).company).toMatchObject({
+      neighborhood: "Centro",
+      description: "Atuação regional",
+      notes: "Nota interna",
+    });
+    await updateCompany(company.id, { company_name: "Empresa Modelo", contacts: [] });
+    expect((await getCompany(company.id)).company).toMatchObject({
+      neighborhood: "Centro",
+      description: "Atuação regional",
+    });
+    await updateCompany(company.id, {
+      company_name: "Empresa Modelo",
+      neighborhood: "",
+      description: "",
+      contacts: [],
+    });
+    expect((await getCompany(company.id)).company).toMatchObject({
+      neighborhood: "",
+      description: "",
+    });
+  });
   it("cria cliente e contatos em uma única transação", async () => {
     const client = await createCompany(baseClient);
 
@@ -86,6 +115,29 @@ describe("createCompany", () => {
 });
 
 describe("listCompanies", () => {
+  it("filtra ativos sem esconder os inativos do modo todas", async () => {
+    const active = await createCompany({ company_name: "Ativa", contacts: [] });
+    const inactive = await createCompany({ company_name: "Inativa", contacts: [{ full_name: "Contato Exemplo" }] });
+    await deactivateCompany(inactive.id);
+    expect((await listCompanies(null, true)).map((row) => row.id)).toEqual([active.id]);
+    expect((await listCompanies(null, false)).map((row) => row.id)).toEqual([inactive.id]);
+    expect(await listCompanies(null)).toHaveLength(2);
+  });
+
+  it("considera apenas interações ocorridas e ativas para o último contato", async () => {
+    const company = await createCompany({ company_name: "Histórico", contacts: [] });
+    const db = getDb();
+    const insert = db.prepare(
+      `INSERT INTO events (id, company_id, event_type, title, occurred_at, is_active)
+       VALUES (?, ?, ?, 'Contato', ?, ?)`,
+    );
+    insert.run("note", company.id, "nota", "2026-12-05", 1);
+    insert.run("call", company.id, "ligacao", "2026-12-03", 1);
+    insert.run("hidden", company.id, "reuniao", "2026-12-07", 0);
+    expect((await listCompanies(null, true))[0].last_contact_at).toBe("2026-12-03");
+    insert.run("message", company.id, "mensagem", "2026-12-06", 1);
+    expect((await listCompanies(null, true))[0].last_contact_at).toBe("2026-12-06");
+  });
   it("lista todos com contatos agregados e booleanos", async () => {
     await createCompany(baseClient);
     await createCompany({ company_name: "Outra Companhia", contacts: [] });
@@ -362,7 +414,7 @@ describe("updateCompany", () => {
 describe("listCompanyOptions", () => {
   it("lista apenas ativos por padrão e inclui inativos quando solicitado", async () => {
     const active = await createCompany({ company_name: "Ativa Ltda." });
-    const inactive = await createCompany({ company_name: "Inativa Ltda." });
+    const inactive = await createCompany({ company_name: "Inativa Ltda.", contacts: [{ full_name: "Contato Exemplo" }] });
     await deactivateCompany(inactive.id);
 
     const onlyActive = await listCompanyOptions();
@@ -379,19 +431,54 @@ describe("listCompanyOptions", () => {
 });
 
 describe("deactivateCompany", () => {
-  it("desativa preservando o registro e sinaliza inexistentes", async () => {
-    const client = await createCompany(baseClient);
+  it("remove fisicamente empresas sem relações e sinaliza inexistentes", async () => {
+    const client = await createCompany({ company_name: "Empresa sem relações", contacts: [] });
 
     const result = await deactivateCompany(client.id);
     expect(result.found).toBe(true);
 
     const { company: stored } = await getCompany(client.id);
-    expect(stored!.is_active).toBe(false);
+    expect(stored).toBeUndefined();
 
     const missing = await deactivateCompany(
       "00000000-0000-4000-8000-000000000000",
     );
     expect(missing.found).toBe(false);
+  });
+  it("desativa sem remover contatos existentes", async () => {
+    const client = await createCompany({
+      ...baseClient,
+      contacts: [{ full_name: "Contato Fictício" }],
+    });
+    await deactivateCompany(client.id);
+    const { company } = await getCompany(client.id);
+    expect(company?.is_active).toBe(false);
+    expect(getDb().prepare("SELECT COUNT(*) AS n FROM contacts WHERE company_id = ?").get(client.id)).toEqual({ n: 1 });
+  });
+  it("preserva uma empresa com histórico mesmo sem contatos", async () => {
+    const company = await createCompany({ company_name: "Empresa com histórico", contacts: [] });
+    getDb().prepare(
+      "INSERT INTO events (id, company_id, event_type, title, occurred_at) VALUES (?, ?, 'nota', 'Registro', '2026-12-01')",
+    ).run("event-company", company.id);
+    expect((await deactivateCompany(company.id)).found).toBe(true);
+    expect((await getCompany(company.id)).company?.is_active).toBe(false);
+    expect(getDb().prepare("SELECT company_id FROM events WHERE id = ?").get("event-company")).toEqual({
+      company_id: company.id,
+    });
+  });
+  it("preserva a empresa vinculada a uma tarefa sem contatos", async () => {
+    const company = await createCompany({ company_name: "Empresa com tarefa", contacts: [] });
+    getDb().prepare(
+      "INSERT INTO tasks (id, contact_type, subject, scheduled_at) VALUES (?, 'Tarefa', 'Acompanhar', '2026-12-14T12:00:00.000Z')",
+    ).run("task-company");
+    getDb().prepare(
+      "INSERT INTO task_entity_links (task_id, entity_type, entity_id) VALUES (?, 'company', ?)",
+    ).run("task-company", company.id);
+    await deactivateCompany(company.id);
+    expect((await getCompany(company.id)).company?.is_active).toBe(false);
+    expect(getDb().prepare("SELECT entity_id FROM task_entity_links WHERE task_id = ?").get("task-company")).toEqual({
+      entity_id: company.id,
+    });
   });
 });
 

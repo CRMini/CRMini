@@ -85,10 +85,12 @@ export function LeadTasks({
 
 export function LeadTaskDialog({
   lead,
+  company,
   onClose,
   onSaved,
 }: {
-  lead: SavedLead;
+  lead?: SavedLead;
+  company?: { id: string; company_name: string };
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -121,7 +123,9 @@ export function LeadTaskDialog({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          context: { type: "lead", id: lead.id },
+          context: company
+            ? { type: "company", id: company.id }
+            : { type: "lead", id: lead!.id },
           contact_type: data.get("contact_type"),
           subject,
           description,
@@ -186,7 +190,7 @@ export function LeadTaskDialog({
         <div className="form-grid">
           <label className="form-field">
             Empresa
-            <input readOnly value={lead.company_name} />
+            <input readOnly value={(company ?? lead)?.company_name ?? ""} />
           </label>
         </div>
         <div className="form-grid">

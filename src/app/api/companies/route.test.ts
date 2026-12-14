@@ -42,6 +42,26 @@ describe("GET /api/companies", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
+  it.each([
+    ["true", true],
+    ["false", false],
+    ["all", null],
+  ])("filtra empresas por situação %s", async (value, active) => {
+    listCompanies.mockResolvedValue([]);
+    const response = await GET(getRequest(`?active=${value}`));
+    expect(response.status).toBe(200);
+    expect(listCompanies).toHaveBeenCalledWith(null, active);
+  });
+
+  it("rejeita filtros de atividade inválidos sem consultar o banco", async () => {
+    const response = await GET(getRequest("?active=1"));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: "Filtro de atividade inválido.",
+    });
+    expect(listCompanies).not.toHaveBeenCalled();
+  });
+
   it("lista clientes sem busca quando nenhum parâmetro é informado", async () => {
     listCompanies.mockResolvedValue([
       { id: "client-1", company_name: "Empresa", company_id: "parent-1" },
@@ -53,7 +73,7 @@ describe("GET /api/companies", () => {
     await expect(response.json()).resolves.toEqual([
       { id: "client-1", company_name: "Empresa", company_id: "parent-1" },
     ]);
-    expect(listCompanies).toHaveBeenCalledWith(null);
+    expect(listCompanies).toHaveBeenCalledWith(null, null);
   });
 
   it("aplica trim e repassa a busca", async () => {
@@ -62,7 +82,7 @@ describe("GET /api/companies", () => {
     const response = await GET(getRequest("?q=%20alfa%20"));
 
     expect(response.status).toBe(200);
-    expect(listCompanies).toHaveBeenCalledWith("alfa");
+    expect(listCompanies).toHaveBeenCalledWith("alfa", null);
   });
 
   it("trata busca vazia ou só de espaços como null", async () => {
@@ -71,7 +91,7 @@ describe("GET /api/companies", () => {
     const response = await GET(getRequest("?q=%20%20%20"));
 
     expect(response.status).toBe(200);
-    expect(listCompanies).toHaveBeenCalledWith(null);
+    expect(listCompanies).toHaveBeenCalledWith(null, null);
   });
 
   it("retorna 503 sem vazar detalhes quando o repositório falha", async () => {
@@ -131,7 +151,7 @@ describe("GET /api/companies", () => {
     const response = await GET(getRequest("?compact=0"));
 
     expect(response.status).toBe(200);
-    expect(listCompanies).toHaveBeenCalledWith(null);
+    expect(listCompanies).toHaveBeenCalledWith(null, null);
     expect(listCompanyOptions).not.toHaveBeenCalled();
   });
 });

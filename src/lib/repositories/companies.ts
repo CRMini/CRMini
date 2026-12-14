@@ -2,8 +2,9 @@ import { getRepositories } from "./registry";
 
 export function listCompanies(
   search: string | null,
+  active: boolean | null = null,
 ): Promise<Record<string, any>[]> {
-  return getRepositories().companies.listCompanies(search);
+  return getRepositories().companies.listCompanies(search, active);
 }
 
 export function listCompanyOptions(includeInactive = false): Promise<

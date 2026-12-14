@@ -376,6 +376,18 @@ describe("tasks (PostgreSQL) sem banco real", () => {
   });
 
   describe("listTasks", () => {
+    it("parametriza a empresa e inclui vínculos por contato e oportunidade", async () => {
+      poolQuery.mockResolvedValue({ rows: [] });
+      await listTasks(null, null, null, null, "company-1");
+      const [sql, values] = poolQuery.mock.calls[0];
+      expect(sql).toContain("p.company_id = $6");
+      expect(sql).toContain("o.company_id = $6");
+      expect(sql).toContain("converted_opportunity.company_id = $6");
+      expect(sql).toContain("converted_opportunity.id = l.opportunity_id");
+      expect(sql).toContain("link.entity_id = $6");
+      expect(values[5]).toBe("company-1");
+    });
+
     it("parametriza o vínculo com o Lead e ordena por criação", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
       await listTasks(null, null, null, "lead-1");
@@ -450,7 +462,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
       expect(sql).toContain("LEFT JOIN contacts");
       expect(sql).toContain("LEFT JOIN opportunities");
       expect(sql).toContain("LEFT JOIN leads");
-      expect(values).toHaveLength(4);
+      expect(values).toHaveLength(6);
       expect(values[0]).toBe("start");
       expect(values[1]).toBe("end");
       expect(values[2]).toBe("Agendada");

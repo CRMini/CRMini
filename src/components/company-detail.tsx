@@ -6,6 +6,9 @@ import { useEffect, useState } from "react";
 import Breadcrumbs from "@/components/breadcrumbs";
 import DetailItem from "@/components/detail-item";
 import EventTimeline from "@/components/event-timeline";
+import { LeadTaskDialog } from "@/components/lead-tasks";
+import { useLeadList } from "@/components/use-lead-list";
+import { formatBrazilDateTime } from "@/lib/brazil-date";
 import { formatBrazilDate } from "@/lib/brazil-date";
 import { formatCepForDisplay, formatCnpjForDisplay } from "@/lib/masks";
 import { formatPhoneForDisplay } from "@/lib/phone";
@@ -36,10 +39,12 @@ type Company = {
   street?: string | null;
   street_number?: string | null;
   complement?: string | null;
+  neighborhood?: string | null;
   city?: string | null;
   state?: string | null;
   country?: string | null;
   notes?: string | null;
+  description?: string | null;
   logo_path?: string | null;
   is_active?: boolean;
   contacts?: Contact[];
@@ -103,6 +108,14 @@ export default function CompanyDetail({ id }: { id: string }) {
   const [company, setCompany] = useState<Company | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [taskRevision, setTaskRevision] = useState(0);
+  const tasks = useLeadList<{
+    id: string;
+    subject: string;
+    display_status: string;
+    scheduled_at: string;
+  }>(`/api/tasks?company_id=${encodeURIComponent(id)}`, taskRevision);
 
   useEffect(() => {
     let active = true;
@@ -188,11 +201,43 @@ export default function CompanyDetail({ id }: { id: string }) {
           <div className="detail-sections">
             <EventTimeline
               clientId={id}
+              title="Histórico de Contato"
               contacts={contacts.map((contact) => ({
                 id: contact.id,
                 full_name: contact.full_name,
               }))}
             />
+            <section className="form-section">
+              <div className="form-section-heading">
+                <h2>Tarefas</h2>
+                {company.is_active !== false && (
+                  <button type="button" className="filter-button" onClick={() => setTaskDialogOpen(true)}>
+                    Criar Tarefa
+                  </button>
+                )}
+              </div>
+              {tasks.failed ? (
+                <p role="alert" className="form-error">
+                  Não foi possível carregar as tarefas.{" "}
+                  <button type="button" className="text-link" onClick={tasks.reload}>Tentar novamente</button>
+                </p>
+              ) : !tasks.rows ? (
+                <p role="status">Carregando tarefas...</p>
+              ) : tasks.rows.length === 0 ? (
+                <p>Nenhuma tarefa vinculada.</p>
+              ) : (
+                <ul className="lead-entries" aria-label="Tarefas da empresa por criação, mais recentes primeiro" tabIndex={0}>
+                  {tasks.rows.map((task) => (
+                    <li key={task.id}>
+                      <strong>{task.subject}</strong>
+                      <div>{task.display_status}</div>
+                      <time dateTime={task.scheduled_at}>{formatBrazilDateTime(task.scheduled_at)}</time>
+                      <div><Link className="text-link" href={`/tarefas/${task.id}/editar`}>Editar tarefa {task.subject}</Link></div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
             <section className="form-section">
               <div className="form-section-heading">
                 <div>
@@ -235,6 +280,7 @@ export default function CompanyDetail({ id }: { id: string }) {
                 <DetailItem label="Logradouro" value={company.street} />
                 <DetailItem label="Número" value={company.street_number} />
                 <DetailItem label="Complemento" value={company.complement} />
+                <DetailItem label="Bairro" value={company.neighborhood} />
                 <DetailItem label="Cidade" value={company.city} />
                 <DetailItem label="Estado" value={company.state} />
               </div>
@@ -267,21 +313,33 @@ export default function CompanyDetail({ id }: { id: string }) {
             <section className="form-section">
               <div className="form-section-heading">
                 <div>
-                  <h2>Observações</h2>
-                  <p>Notas internas sobre esta empresa.</p>
+                   <h2>Descrição da empresa</h2>
+                   <p>Apresentação da empresa e observações anteriores.</p>
                 </div>
               </div>
-              {company.notes ? (
-                <p className="client-detail-notes">{company.notes}</p>
+              {company.description ? (
+                <p className="client-detail-notes">{company.description}</p>
               ) : (
                 <p className="client-detail-empty">
-                  Nenhuma observação registrada.
+                  Nenhuma descrição registrada.
                 </p>
+              )}
+              {company.notes && (
+                <>
+                  <h3>Observações anteriores</h3>
+                  <p className="client-detail-notes">{company.notes}</p>
+                </>
               )}
             </section>
           </div>
         </>
       ) : null}
+      {taskDialogOpen && company && (
+        <LeadTaskDialog company={company} onClose={() => setTaskDialogOpen(false)} onSaved={() => {
+          setTaskDialogOpen(false);
+          setTaskRevision((revision) => revision + 1);
+        }} />
+      )}
     </main>
   );
 }

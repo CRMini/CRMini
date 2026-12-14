@@ -356,6 +356,32 @@ describe("createTask", () => {
 });
 
 describe("listTasks", () => {
+  it("filtra tarefas por empresa em qualquer contexto vinculado sem misturar Leads", async () => {
+    const companyTask = await createTask(taskWithContext({ type: "company", id: companyId }));
+    const contactTask = await createTask(taskWithContext({ type: "contact", id: contactId }));
+    const leadTask = await createTask(taskWithContext({ type: "lead", id: leadId }));
+    const rows = await listTasks(null, null, null, null, companyId);
+    expect(rows.map((row) => row.id)).toEqual(expect.arrayContaining([companyTask!.id, contactTask!.id]));
+    expect(rows.map((row) => row.id)).not.toContain(leadTask!.id);
+    expect(await listTasks(null, null, null, null, "empresa-ausente")).toEqual([]);
+  });
+
+  it("apresenta na empresa tarefas de Lead convertido sem mover nem duplicar o vínculo histórico", async () => {
+    const task = await createTask(taskWithContext({ type: "lead", id: leadId }));
+    getDb().prepare(
+      "UPDATE leads SET status = 'Qualificado', opportunity_id = ?, converted_at = ? WHERE id = ?",
+    ).run(opportunityId, "2026-12-13T12:00:00.000Z", leadId);
+    const rows = await listTasks(null, null, null, null, companyId);
+    expect(rows.filter((row) => row.id === task!.id)).toHaveLength(1);
+    expect(rows.find((row) => row.id === task!.id)).toMatchObject({
+      company_id: companyId,
+      context: { type: "lead", id: leadId },
+    });
+    expect(await listTasks(null, null, null, leadId)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: task!.id })]),
+    );
+  });
+
   it("filtra pelo vínculo com o Lead e ordena por criação, não agendamento", async () => {
     const task = taskWithContext({ type: "lead", id: leadId });
     const first = await createTask(task);

@@ -67,7 +67,7 @@ export async function DELETE(
     return new NextResponse(null, { status: 204 });
   } catch {
     return NextResponse.json(
-      { error: "Não foi possível desativar a empresa." },
+      { error: "Não foi possível remover ou desativar a empresa." },
       { status: 500 },
     );
   }

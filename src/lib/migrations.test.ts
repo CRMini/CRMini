@@ -1533,6 +1533,7 @@ describe("CLI de migrations", () => {
       { version: "008" },
       { version: "009" },
       { version: "010" },
+      { version: "011" },
     ]);
     expect(tableExists(db, "app_settings")).toBe(true);
     expect(tableExists(db, "events")).toBe(true);

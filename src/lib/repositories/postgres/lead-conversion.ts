@@ -99,7 +99,7 @@ export async function convertLead(
       `INSERT INTO companies (id, company_name, trade_name, tax_id, industry,
          segment, revenue_band, employee_band, website, postal_code, street,
          street_number, complement, neighborhood, lead_source, city, state,
-         country, notes)
+          country, description)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
       [
         companyId,

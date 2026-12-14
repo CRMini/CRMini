@@ -29,17 +29,23 @@ function mapCompanyRow(row: CompanyRow): Record<string, any> {
 
 export async function listCompanies(
   search: string | null,
+  active: boolean | null = null,
 ): Promise<Record<string, any>[]> {
   const rows = getDb()
     .prepare(
-      `SELECT c.*, COALESCE(json_group_array(json_object(${contactColumns}))
+      `SELECT c.*,
+        (SELECT MAX(e.occurred_at) FROM events e
+         WHERE e.company_id = c.id AND e.is_active = 1
+           AND e.event_type IN ('reuniao', 'ligacao', 'email', 'mensagem')) AS last_contact_at,
+        COALESCE(json_group_array(json_object(${contactColumns}))
         FILTER (WHERE p.id IS NOT NULL), '[]') AS contacts
       FROM companies c LEFT JOIN contacts p ON p.company_id = c.id AND p.is_active = 1
-      WHERE (@search IS NULL OR normalize(c.company_name) LIKE '%' || normalize(@search) || '%'
+      WHERE (@active IS NULL OR c.is_active = @active)
+        AND (@search IS NULL OR normalize(c.company_name) LIKE '%' || normalize(@search) || '%'
         OR normalize(p.full_name) LIKE '%' || normalize(@search) || '%')
       GROUP BY c.id ORDER BY c.created_at DESC`,
     )
-    .all({ search }) as CompanyRow[];
+     .all({ search, active: active === null ? null : Number(active) }) as CompanyRow[];
   return rows.map(mapCompanyRow);
 }
 
@@ -73,9 +79,9 @@ export async function createCompany(
   const db = getDb();
   const insertCompany = db.prepare(
     `INSERT INTO companies (id, company_name, trade_name, tax_id, industry, website, phone, email,
-     postal_code, street, street_number, complement, city, state, country, notes, logo_path)
+      postal_code, street, street_number, complement, neighborhood, city, state, country, description, notes, logo_path)
      VALUES (@id, @company_name, @trade_name, @tax_id, @industry, @website, @phone, @email,
-     @postal_code, @street, @street_number, @complement, @city, @state, @country, @notes, @logo_path)
+      @postal_code, @street, @street_number, @complement, @neighborhood, @city, @state, @country, @description, @notes, @logo_path)
      RETURNING *`,
   );
   const insertContact = db.prepare(
@@ -96,9 +102,11 @@ export async function createCompany(
       street: input.street,
       street_number: input.street_number,
       complement: input.complement,
+      neighborhood: input.neighborhood ?? null,
       city: input.city,
       state: input.state,
       country: input.country || "Brasil",
+      description: input.description ?? null,
       notes: input.notes,
       logo_path: input.logo_path,
     }) as Record<string, any>;
@@ -146,8 +154,9 @@ export async function updateCompany(
   const updateStmt = db.prepare(
     `UPDATE companies SET company_name=@company_name, trade_name=@trade_name, tax_id=@tax_id,
      industry=@industry, website=@website, phone=@phone, email=@email, postal_code=@postal_code,
-     street=@street, street_number=@street_number, complement=@complement, city=@city, state=@state,
-     country=@country, notes=@notes, logo_path=@logo_path,
+      street=@street, street_number=@street_number, complement=@complement,
+      neighborhood=CASE WHEN @neighborhood_present = 1 THEN @neighborhood ELSE neighborhood END, city=@city, state=@state,
+      country=@country, description=CASE WHEN @description_present = 1 THEN @description ELSE description END, notes=@notes, logo_path=@logo_path,
      updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
      WHERE id=@id RETURNING *`,
   );
@@ -200,9 +209,13 @@ export async function updateCompany(
       street: input.street,
       street_number: input.street_number,
       complement: input.complement,
+      neighborhood: input.neighborhood ?? null,
+      neighborhood_present: Number(Object.hasOwn(input, "neighborhood")),
       city: input.city,
       state: input.state,
       country: input.country || "Brasil",
+      description: input.description ?? null,
+      description_present: Number(Object.hasOwn(input, "description")),
       notes: input.notes,
       logo_path: input.logo_path,
     }) as Record<string, any> | undefined;
@@ -237,7 +250,17 @@ export async function updateCompany(
 export async function deactivateCompany(
   id: string,
 ): Promise<{ found: boolean; row: unknown }> {
-  const row = getDb()
+  const db = getDb();
+  const removed = db.prepare(
+    `DELETE FROM companies WHERE id = @id
+      AND NOT EXISTS (SELECT 1 FROM contacts WHERE company_id = @id)
+      AND NOT EXISTS (SELECT 1 FROM opportunities WHERE company_id = @id)
+      AND NOT EXISTS (SELECT 1 FROM events WHERE company_id = @id)
+      AND NOT EXISTS (SELECT 1 FROM task_entity_links WHERE entity_type = 'company' AND entity_id = @id)
+     RETURNING id`,
+  ).get({ id });
+  if (removed) return { found: true, row: removed };
+  const row = db
     .prepare(
       `UPDATE companies SET is_active = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE id = @id RETURNING id`,

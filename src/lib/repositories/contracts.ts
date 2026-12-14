@@ -80,7 +80,7 @@ export type UpdateTaskInput = {
 };
 
 export interface CompaniesRepository {
-  listCompanies(search: string | null): Promise<Record<string, any>[]>;
+  listCompanies(search: string | null, active?: boolean | null): Promise<Record<string, any>[]>;
   listCompanyOptions(includeInactive?: boolean): Promise<
     Array<{
       id: string;
@@ -149,6 +149,7 @@ export interface TasksRepository {
     end: string | null,
     status: string | null,
     leadId?: string | null,
+    companyId?: string | null,
   ): Promise<Record<string, any>[]>;
   getTask(id: string): Promise<Record<string, any> | null>;
   createTask(

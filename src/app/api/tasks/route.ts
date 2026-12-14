@@ -15,11 +15,11 @@ export async function GET(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
     const leadId = params.get("lead_id");
-    if (
-      leadId !== null &&
-      (!leadId.trim() || params.getAll("lead_id").length > 1)
-    )
+    const companyId = params.get("company_id");
+    if (leadId !== null && (!leadId.trim() || params.getAll("lead_id").length > 1))
       return NextResponse.json({ error: "Lead inválido." }, { status: 400 });
+    if ((companyId !== null && (!companyId.trim() || params.getAll("company_id").length > 1)) || (leadId !== null && companyId !== null))
+      return NextResponse.json({ error: "Contexto inválido." }, { status: 400 });
     const day = params.get("date");
     const range = day ? saoPauloDayRange(day) : null;
     const status = params.get("status");
@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
           range?.end ?? null,
           status,
           leadId,
+          ...(companyId === null ? [] : [companyId]),
         ),
       ),
     );

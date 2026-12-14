@@ -48,11 +48,13 @@ export default function EventTimeline({
   contacts = [],
   opportunityId,
   lockOpportunity = false,
+  title = "Histórico",
 }: {
   clientId: string;
   contacts?: ContactOption[];
   opportunityId?: string;
   lockOpportunity?: boolean;
+  title?: string;
 }) {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [opportunities, setOpportunities] = useState<OpportunityOption[]>([]);
@@ -264,7 +266,7 @@ export default function EventTimeline({
     <section className="form-section event-timeline-section">
       <div className="form-section-heading">
         <div>
-          <h2>Histórico</h2>
+          <h2>{title}</h2>
           <p>
             Registre conversas e acontecimentos do relacionamento. Evento é
             passado; tarefa é futuro.

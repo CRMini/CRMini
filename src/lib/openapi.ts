@@ -212,7 +212,18 @@ export const openApiDocument = {
         summary: "Lista empresas",
         description:
           "Com `compact=1` ou `compact=true`, retorna as opções de empresa; caso contrário, retorna as empresas com seus contatos ativos.",
-        parameters: [qParameter, compactParameter, includeInactiveParameter],
+        parameters: [
+          qParameter,
+          compactParameter,
+          includeInactiveParameter,
+          {
+            name: "active",
+            in: "query",
+            required: false,
+            description: "Filtra empresas ativas (`true`), inativas (`false`) ou todas (`all`); omitido retorna todas. Ignorado em `compact`.",
+            schema: { type: "string", enum: ["true", "false", "all"] },
+          },
+        ],
         responses: {
           "200": {
             description:
@@ -231,6 +242,7 @@ export const openApiDocument = {
           "503": errorResponse(
             "Não foi possível carregar as empresas por falha no banco de dados.",
           ),
+          "400": errorResponse("Filtro de atividade inválido."),
         },
       },
       post: {
@@ -289,11 +301,11 @@ export const openApiDocument = {
       delete: {
         operationId: "deactivateCompany",
         tags: ["Empresas"],
-        summary: "Desativa uma empresa",
+        summary: "Remove uma empresa sem vínculos; caso contrário, desativa",
         responses: {
-          "204": noContent("Empresa desativada."),
+          "204": noContent("Empresa removida ou desativada."),
           "404": errorResponse("Empresa não encontrada."),
-          "500": errorResponse("Não foi possível desativar a empresa."),
+          "500": errorResponse("Não foi possível remover ou desativar a empresa."),
         },
       },
     },
@@ -693,6 +705,13 @@ export const openApiDocument = {
             schema: { type: "string", minLength: 1 },
           },
           {
+            name: "company_id",
+            in: "query",
+            required: false,
+            description: "Tarefas da empresa, inclusive de contatos, oportunidades e Leads convertidos; não combinar com `lead_id`.",
+            schema: { type: "string", minLength: 1 },
+          },
+          {
             name: "date",
             in: "query",
             required: false,
@@ -708,7 +727,7 @@ export const openApiDocument = {
             items: ref("Task"),
           }),
           "400": errorResponse(
-            "Lead, status ou data inválidos ou falha ao carregar as tarefas.",
+            "Contexto, status ou data inválidos ou falha ao carregar as tarefas.",
           ),
         },
       },

@@ -400,23 +400,26 @@ describe("Responsividade dos estilos globais", () => {
     expect(value(brand.body, "min-height")).toBe("44px");
   });
 
-  it("quebra a linha de clientes em duas linhas em ≤ 1100px", () => {
-    // Entre 901px e 1100px a coluna de metadados ficava menor que os minmax(100px) internos.
+  it("reorganiza as colunas de empresas sem largura mínima em ≤ 1100px e ≤ 600px", () => {
     const row = ruleInMedia(
       "(max-width: 1100px)",
-      "main.records-page .client-row",
+      "main.records-page .company-grid-row",
     );
-    expect(value(row.body, "flex-wrap")).toBe("wrap");
-
-    const metaRules = mediaBodies("(max-width: 1100px)").flatMap((body) =>
-      rulesWithSelector(body, "main.records-page .company-meta"),
+    expect(value(row.body, "grid-template-columns")).toBe(
+      "58px repeat(2, minmax(0, 1fr))",
     );
-    expect(
-      metaRules.some(
-        (rule) => value(rule.body, "grid-template-columns") === "1fr",
-      ),
-      "metadados do cliente deveriam ficar em 1 coluna em ≤ 1100px",
-    ).toBe(true);
+    const header = ruleInMedia(
+      "(max-width: 1100px)",
+      "main.records-page .company-grid-header",
+    );
+    expect(value(header.body, "display")).toBe("none");
+    const compact = ruleInMedia(
+      "(max-width: 600px)",
+      "main.records-page .company-grid-row",
+    );
+    expect(value(compact.body, "grid-template-columns")).toBe(
+      "44px minmax(0, 1fr)",
+    );
   });
 
   it("mantém a linha da importação do LinkedIn compacta e sem rolagem horizontal", () => {

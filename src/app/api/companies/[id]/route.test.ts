@@ -278,7 +278,7 @@ describe("DELETE /api/companies/[id]", () => {
 
     expect(response.status).toBe(500);
     await expect(response.json()).resolves.toEqual({
-      error: "Não foi possível desativar a empresa.",
+      error: "Não foi possível remover ou desativar a empresa.",
     });
   });
 });

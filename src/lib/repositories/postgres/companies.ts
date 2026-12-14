@@ -28,21 +28,26 @@ function mapCompanyRow(row: CompanyRow): Record<string, any> {
 
 export async function listCompanies(
   search: string | null,
+  active: boolean | null = null,
 ): Promise<Record<string, any>[]> {
   const result = await getPostgresPool().query<CompanyRow>(
     `SELECT c.*,
+       (SELECT MAX(e.occurred_at) FROM events e
+        WHERE e.company_id = c.id AND e.is_active = 1
+          AND e.event_type IN ('reuniao', 'ligacao', 'email', 'mensagem')) AS last_contact_at,
        COALESCE(
          jsonb_agg(to_jsonb(p)) FILTER (WHERE p.id IS NOT NULL),
          '[]'::jsonb
        ) AS contacts
      FROM companies c
      LEFT JOIN contacts p ON p.company_id = c.id AND p.is_active = 1
-     WHERE ($1::text IS NULL
+     WHERE ($2::boolean IS NULL OR c.is_active = $2::boolean)
+       AND ($1::text IS NULL
        OR crm_normalize(c.company_name) LIKE '%' || crm_normalize($1) || '%'
        OR crm_normalize(p.full_name) LIKE '%' || crm_normalize($1) || '%')
      GROUP BY c.id
      ORDER BY c.created_at DESC`,
-    [search],
+    [search, active],
   );
   return result.rows.map(mapCompanyRow);
 }
@@ -78,8 +83,8 @@ export async function createCompany(
   return withPostgresTransaction(async (client) => {
     const inserted = await client.query<Record<string, any>>(
       `INSERT INTO companies (id, company_name, trade_name, tax_id, industry, website, phone, email,
-         postal_code, street, street_number, complement, city, state, country, notes, logo_path)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         postal_code, street, street_number, complement, neighborhood, city, state, country, description, notes, logo_path)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
        RETURNING *`,
       [
         randomUUID(),
@@ -94,9 +99,11 @@ export async function createCompany(
         body.street ?? null,
         body.street_number ?? null,
         body.complement ?? null,
+        body.neighborhood ?? null,
         body.city ?? null,
         body.state ?? null,
         body.country || "Brasil",
+        body.description ?? null,
         body.notes ?? null,
         body.logo_path ?? null,
       ],
@@ -183,9 +190,11 @@ export async function updateCompany(
     const updatedResult = await client.query<Record<string, any>>(
       `UPDATE companies SET company_name=$1, trade_name=$2, tax_id=$3, industry=$4, website=$5,
          phone=$6, email=$7, postal_code=$8, street=$9, street_number=$10, complement=$11,
-         city=$12, state=$13, country=$14, notes=$15, logo_path=$16,
+         neighborhood=CASE WHEN $20::boolean THEN $12 ELSE neighborhood END,
+         city=$13, state=$14, country=$15,
+         description=CASE WHEN $21::boolean THEN $16 ELSE description END, notes=$17, logo_path=$18,
          updated_at=${nowUtcSql}
-       WHERE id=$17 RETURNING *`,
+        WHERE id=$19 RETURNING *`,
       [
         body.company_name.trim(),
         body.trade_name ?? null,
@@ -198,12 +207,16 @@ export async function updateCompany(
         body.street ?? null,
         body.street_number ?? null,
         body.complement ?? null,
+        body.neighborhood ?? null,
         body.city ?? null,
         body.state ?? null,
         body.country || "Brasil",
+        body.description ?? null,
         body.notes ?? null,
         body.logo_path ?? null,
         id,
+        Object.hasOwn(body, "neighborhood"),
+        Object.hasOwn(body, "description"),
       ],
     );
     const updated = updatedResult.rows[0];
@@ -251,6 +264,16 @@ export async function updateCompany(
 export async function deactivateCompany(
   id: string,
 ): Promise<{ found: boolean; row: unknown }> {
+  const removed = await getPostgresPool().query<{ id: string }>(
+    `DELETE FROM companies WHERE id = $1
+       AND NOT EXISTS (SELECT 1 FROM contacts WHERE company_id = $1)
+       AND NOT EXISTS (SELECT 1 FROM opportunities WHERE company_id = $1)
+       AND NOT EXISTS (SELECT 1 FROM events WHERE company_id = $1)
+       AND NOT EXISTS (SELECT 1 FROM task_entity_links WHERE entity_type = 'company' AND entity_id = $1)
+     RETURNING id`,
+    [id],
+  );
+  if (removed.rows[0]) return { found: true, row: removed.rows[0] };
   const result = await getPostgresPool().query<{ id: string }>(
     `UPDATE companies SET is_active = 0, updated_at = ${nowUtcSql} WHERE id = $1 RETURNING id`,
     [id],

@@ -40,9 +40,11 @@ type FormData = {
   street: string;
   street_number: string;
   complement: string;
+  neighborhood: string;
   city: string;
   state: string;
   country: string;
+  description: string;
   notes: string;
   logo_path: string;
   contacts: Contact[];
@@ -116,9 +118,11 @@ const initial: FormData = {
   street: "",
   street_number: "",
   complement: "",
+  neighborhood: "",
   city: "",
   state: "",
   country: "Brasil",
+  description: "",
   notes: "",
   logo_path: "",
   contacts: [emptyContact()],
@@ -154,9 +158,11 @@ function normalizeCompany(result: unknown): FormData {
     street: formString(company.street),
     street_number: formString(company.street_number),
     complement: formString(company.complement),
+    neighborhood: formString(company.neighborhood),
     city: formString(company.city),
     state: formString(company.state),
     country: formString(company.country),
+    description: formString(company.description),
     notes: formString(company.notes),
     logo_path: formString(company.logo_path),
     contacts: company.contacts.length
@@ -742,6 +748,11 @@ export default function CompanyForm({ id }: { id?: string }) {
               onChange={(v) => update("complement", v)}
             />
             <Field
+              label="Bairro"
+              value={data.neighborhood}
+              onChange={(v) => update("neighborhood", v)}
+            />
+            <Field
               label="Cidade"
               value={data.city}
               onChange={(v) => update("city", v)}
@@ -860,16 +871,25 @@ export default function CompanyForm({ id }: { id?: string }) {
         <section className="form-section">
           <div className="form-section-heading">
             <div>
-              <h2>Observações</h2>
-              <p>Notas internas sobre esta empresa.</p>
+              <h2>Descrição da empresa</h2>
+              <p>Apresentação da empresa; interações ficam no Histórico de Contato.</p>
             </div>
           </div>
-          <textarea
-            className="notes-input"
-            value={data.notes}
-            onChange={(event) => update("notes", event.target.value)}
-            rows={4}
-          />
+          <label className="form-field">
+            <span>Descrição da empresa</span>
+            <textarea
+              className="notes-input"
+              value={data.description}
+              onChange={(event) => update("description", event.target.value)}
+              rows={4}
+            />
+          </label>
+          {id && data.notes && (
+            <label className="form-field">
+              <span>Observações anteriores</span>
+              <textarea className="notes-input" value={data.notes} readOnly rows={4} />
+            </label>
+          )}
         </section>
         {error && (
           <p

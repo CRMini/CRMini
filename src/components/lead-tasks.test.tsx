@@ -36,6 +36,19 @@ afterEach(() => {
 });
 
 describe("diálogo de tarefa do Lead", () => {
+  it("envia tarefa em contexto de empresa sem alterar o nome readonly", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response);
+    render(<LeadTaskDialog company={{ id: "c1", company_name: "Empresa Teste" }} onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(screen.getByLabelText("Empresa")).toHaveValue("Empresa Teste");
+    fireEvent.change(screen.getByLabelText("Assunto *"), { target: { value: "Retorno" } });
+    fireEvent.change(screen.getByLabelText("Data e hora da interação (São Paulo) *"), { target: { value: "2026-12-14T10:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/tasks", expect.objectContaining({
+      method: "POST",
+      body: expect.stringContaining('"context":{"type":"company","id":"c1"}'),
+    })));
+  });
+
   it("abre em modal e separa os blocos na ordem usada pela cascata visual", () => {
     const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     render(<LeadTaskDialog lead={lead} onClose={vi.fn()} onSaved={vi.fn()} />);

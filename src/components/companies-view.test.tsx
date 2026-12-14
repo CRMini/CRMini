@@ -97,6 +97,47 @@ describe("Lista de empresas", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("organiza metadados em células próprias alinhadas ao cabeçalho, inclusive valores ausentes", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      ok([
+        {
+          id: "c1",
+          company_name: "Empresa Alfa",
+          trade_name: "Alfa",
+          phone: "(11) 3000-0000",
+          industry: "Tecnologia",
+          last_contact_at: "2026-12-10",
+          is_active: true,
+          contacts: [{ full_name: "Pessoa Exemplo", email: "exemplo@invalid.test", is_primary: true }],
+        },
+        {
+          id: "c2",
+          company_name: "Empresa Beta",
+          is_active: false,
+          contacts: [],
+        },
+      ]),
+    );
+
+    render(<CompaniesView />);
+
+    const table = await screen.findByRole("table", { name: "Empresas" });
+    const labels = ["Empresa", "Contato", "Telefone", "Segmento", "Proprietário", "Último contato", "Ações"];
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(labels);
+    const rows = within(table).getAllByRole("row");
+    expect(rows).toHaveLength(3);
+    for (const row of rows.slice(1)) {
+      expect(within(row).getAllByRole("cell")).toHaveLength(8);
+      expect(within(row).getAllByRole("cell").slice(1, 7).map((cell) => cell.getAttribute("data-label"))).toEqual(labels.slice(0, 6));
+    }
+    expect(rows[1].querySelector('[data-label="Telefone"]')).toHaveTextContent("(11) 3000-0000");
+    expect(rows[1].querySelector('[data-label="Segmento"]')).toHaveTextContent("Tecnologia");
+    expect(rows[1].querySelector('[data-label="Proprietário"]')).toHaveTextContent("Não disponível");
+    expect(rows[1].querySelector('[data-label="Último contato"]')).toHaveTextContent("10/12/2026");
+    expect(rows[2].querySelector('[data-label="Telefone"]')).toHaveTextContent("—");
+    expect(rows[2].querySelector('[data-label="Último contato"]')).toHaveTextContent("Não registrado");
+  });
+
   it("exibe as ações de linha com pictograma oculto e tooltip igual ao rótulo", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       ok([
@@ -118,7 +159,7 @@ describe("Lista de empresas", () => {
       name: "Editar empresa Empresa Alfa",
     });
     const deactivateButton = within(row).getByRole("button", {
-      name: "Desativar empresa Empresa Alfa",
+      name: "Remover ou desativar empresa Empresa Alfa",
     });
 
     expect(editLink).toHaveAttribute(
@@ -132,7 +173,7 @@ describe("Lista de empresas", () => {
 
     expect(deactivateButton).toHaveAttribute(
       "data-tooltip",
-      "Desativar empresa Empresa Alfa",
+      "Remover ou desativar empresa Empresa Alfa",
     );
     expect(deactivateButton).toHaveAttribute(
       "class",
@@ -193,7 +234,31 @@ describe("Lista de empresas", () => {
     render(<CompaniesView />);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/companies");
+    expect(fetchMock).toHaveBeenCalledWith("/api/companies?active=true");
+  });
+
+  it("mantém busca e situação juntos na barra de filtros", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(ok([]));
+    render(<CompaniesView />);
+    const filters = screen.getByLabelText("Buscar empresas").closest(".company-filters");
+    expect(filters).not.toBeNull();
+    expect(within(filters as HTMLElement).getByLabelText("Filtrar por situação")).toBeInTheDocument();
+    expect(within(filters as HTMLElement).getByText("0 empresas")).toBeInTheDocument();
+  });
+
+  it("confirma a remoção e atualiza a listagem conforme o resultado no servidor", async () => {
+    const company = { id: "c1", company_name: "Empresa Alfa", is_active: true, contacts: [] };
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(ok([company]))
+      .mockResolvedValueOnce({ ok: true, status: 204 } as Response)
+      .mockResolvedValueOnce(ok([]));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<CompaniesView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remover ou desativar empresa Empresa Alfa" }));
+    expect(await screen.findByRole("heading", { name: "Nenhuma empresa cadastrada" })).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Se houver contatos ou histórico"));
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/companies/c1", { method: "DELETE" });
+    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/companies?active=true");
   });
 
   it("aplica debounce nas buscas subsequentes", async () => {
@@ -220,7 +285,7 @@ describe("Lista de empresas", () => {
       vi.advanceTimersByTime(1);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?q=alfa");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&q=alfa");
   });
 
   it("ignora a resposta de uma busca anterior quando uma nova busca já resolveu", async () => {
@@ -251,7 +316,7 @@ describe("Lista de empresas", () => {
       vi.advanceTimersByTime(200);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?q=beta");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&q=beta");
 
     resolveSearch(
       ok([

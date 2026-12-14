@@ -96,11 +96,11 @@ export async function convertLead(
       `INSERT INTO companies (id, company_name, trade_name, tax_id, industry,
          segment, revenue_band, employee_band, website, postal_code, street,
          street_number, complement, neighborhood, lead_source, city, state,
-         country, notes)
+         country, description)
        VALUES (@id, @company_name, @trade_name, @tax_id, @industry, @segment,
          @revenue_band, @employee_band, @website, @postal_code, @street,
          @street_number, @complement, @neighborhood, @lead_source, @city,
-         @state, @country, @notes)`,
+         @state, @country, @description)`,
     ).run({
       id: companyId,
       company_name: lead.company_name,
@@ -120,7 +120,7 @@ export async function convertLead(
       city: nameOf("cities", lead.city_id),
       state: lead.state,
       country: nameOf("countries", lead.country_id),
-      notes: lead.description,
+      description: lead.description,
     });
 
     const contactId = randomUUID();

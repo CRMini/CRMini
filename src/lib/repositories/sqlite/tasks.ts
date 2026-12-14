@@ -25,6 +25,7 @@ const taskSelect = `
       WHEN link.entity_type = 'company' THEN link.entity_id
       WHEN link.entity_type = 'contact' THEN context_contact.company_id
       WHEN link.entity_type = 'opportunity' THEN opportunity.company_id
+      WHEN link.entity_type = 'lead' THEN converted_opportunity.company_id
       ELSE NULL
     END AS company_id,
     CASE
@@ -43,6 +44,7 @@ const taskSelect = `
       company.company_name,
       contact_company.company_name,
       opportunity_company.company_name,
+      converted_company.company_name,
       lead.company_name
     ) AS company_name,
     COALESCE(
@@ -64,6 +66,8 @@ const taskSelect = `
   LEFT JOIN companies opportunity_company ON opportunity_company.id = opportunity.company_id
   LEFT JOIN contacts opportunity_contact ON opportunity_contact.id = opportunity.contact_id
   LEFT JOIN leads lead ON link.entity_type = 'lead' AND lead.id = link.entity_id
+  LEFT JOIN opportunities converted_opportunity ON converted_opportunity.id = lead.opportunity_id
+  LEFT JOIN companies converted_company ON converted_company.id = converted_opportunity.company_id
   LEFT JOIN contacts associated_contact ON associated_contact.id = association.contact_id
 `;
 
@@ -144,6 +148,7 @@ export async function listTasks(
   end: string | null,
   status: string | null,
   leadId: string | null = null,
+  companyId: string | null = null,
 ): Promise<Record<string, any>[]> {
   // `Atrasada` é o único estado derivado: corresponde a `Agendada` com
   // agendamento já vencido, e `Agendada` no filtro exclui essas tarefas. O
@@ -160,10 +165,15 @@ export async function listTasks(
            OR (@status = 'Agendada' AND t.status = 'Agendada' AND t.scheduled_at >= @now)
            OR (@status NOT IN ('Atrasada', 'Agendada') AND t.status = @status)
          )
-       ${leadId === null ? "ORDER BY t.scheduled_at" : `AND link.entity_type = 'lead' AND link.entity_id = @leadId
-       ORDER BY t.created_at DESC, t.id DESC`}`,
+       AND (@leadId IS NULL OR (link.entity_type = 'lead' AND link.entity_id = @leadId))
+       AND (@companyId IS NULL OR
+         (link.entity_type = 'company' AND link.entity_id = @companyId)
+         OR (link.entity_type = 'contact' AND context_contact.company_id = @companyId)
+         OR (link.entity_type = 'opportunity' AND opportunity.company_id = @companyId)
+         OR (link.entity_type = 'lead' AND converted_opportunity.company_id = @companyId))
+       ORDER BY ${leadId !== null || companyId !== null ? "t.created_at DESC, t.id DESC" : "t.scheduled_at"}`,
     )
-    .all({ start, end, status, now, leadId }) as TaskRow[];
+    .all({ start, end, status, now, leadId, companyId }) as TaskRow[];
   return rows.map(withTaskContext);
 }
 

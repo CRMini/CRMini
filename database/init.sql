@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS companies (
   complement TEXT,
   neighborhood TEXT,
   lead_source TEXT,
+  description TEXT,
   city TEXT,
   state TEXT,
   country TEXT DEFAULT 'Brasil',

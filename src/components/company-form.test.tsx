@@ -75,6 +75,36 @@ afterEach(() => {
 });
 
 describe("CompanyForm — campo Site", () => {
+  it("carrega e envia descrição e bairro sem descartar observações anteriores", async () => {
+    const fetchMock = mockFetch((_url, init) =>
+      init?.method === "PUT"
+        ? jsonResponse({ id: "client-1" })
+        : jsonResponse(savedCompany({
+            neighborhood: "Centro",
+            description: "Apresentação",
+            notes: "Anotação antiga",
+          })),
+    );
+    render(<CompanyForm id="client-1" />);
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Bairro" })).toHaveValue("Centro"),
+    );
+    expect(screen.getByRole("textbox", { name: "Descrição da empresa" })).toHaveValue("Apresentação");
+    expect(screen.getByRole("textbox", { name: "Observações anteriores" })).toHaveValue("Anotação antiga");
+    fireEvent.change(screen.getByRole("textbox", { name: "Descrição da empresa" }), {
+      target: { value: "Nova apresentação" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Salvar empresa" }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true),
+    );
+    const put = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT")!;
+    expect(JSON.parse((put[1] as RequestInit).body as string)).toMatchObject({
+      neighborhood: "Centro",
+      description: "Nova apresentação",
+      notes: "Anotação antiga",
+    });
+  });
   it.each(["example.com", "https://example.com", "http://example.com"])(
     "mantém %s como texto válido, sem validação de URL do navegador",
     (website) => {

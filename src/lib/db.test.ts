@@ -173,6 +173,7 @@ describe("getDb", () => {
       { version: "008", name: "lead_status_history" },
       { version: "009", name: "task_contexts" },
       { version: "010", name: "task_lifecycle" },
+      { version: "011", name: "company_description" },
     ]);
   });
 });
