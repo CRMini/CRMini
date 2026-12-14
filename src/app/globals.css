@@ -512,7 +512,8 @@ td {
   padding: 5px 8px;
   border-radius: 2px;
   font-size: 10px;
-  white-space: nowrap;
+   white-space: normal;
+   overflow-wrap: anywhere;
   background: #f4f4f4;
   color: #666;
 }
@@ -1198,6 +1199,10 @@ main.records-page .client-list {
   background: #fff;
   border-radius: 7px;
   overflow: hidden;
+}
+/* As ações da grade de empresas podem mostrar tooltips além da última linha. */
+main.records-page .client-list.company-grid {
+  overflow: visible;
 }
 main.records-page .client-row {
   position: relative;
@@ -3174,7 +3179,8 @@ main.records-page .row-action::after {
   right: calc(100% + 8px);
   transform: translateY(-50%);
   z-index: 3;
-  max-width: 220px;
+  width: max-content;
+  max-width: min(220px, calc(100vw - 170px));
   padding: 5px 8px;
   border-radius: 4px;
   background: var(--ink);
@@ -3184,7 +3190,8 @@ main.records-page .row-action::after {
     sans-serif;
   letter-spacing: 0;
   text-align: left;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

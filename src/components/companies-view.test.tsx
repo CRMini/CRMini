@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   act,
   cleanup,
@@ -44,6 +45,45 @@ afterEach(() => {
 });
 
 describe("Lista de empresas", () => {
+  it("mantém tooltip CSS de ação legível para nome de empresa longo sem recorte pela lista", async () => {
+    const name = `Empresa ${"NomeExtenso".repeat(30)}`;
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      ok([{ id: "client-1", company_name: name, is_active: true, contacts: [] }]),
+    );
+
+    const stylesheet = document.createElement("style");
+    stylesheet.textContent = readFileSync("src/app/globals.css", "utf8");
+    document.head.append(stylesheet);
+    try {
+      render(<CompaniesView />);
+      const button = await screen.findByRole("button", {
+        name: `Remover ou desativar empresa ${name}`,
+      });
+      expect(button).toHaveAttribute(
+        "data-tooltip",
+        `Remover ou desativar empresa ${name}`,
+      );
+      expect(button).not.toHaveAttribute("title");
+      expect(getComputedStyle(button.closest(".client-list")!).overflow).toBe("visible");
+
+      // jsdom não calcula geometria de pseudo-elementos; verifica as regras CSSOM
+      // aplicadas ao botão real, em vez de buscar texto no arquivo CSS.
+      const tooltip = Array.from(stylesheet.sheet!.cssRules)
+        .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+        .find((rule) =>
+          rule.selectorText.endsWith(".row-action::after") &&
+          button.matches(rule.selectorText.replace("::after", "")),
+        );
+      expect(tooltip).toBeDefined();
+      expect(tooltip!.style.whiteSpace).toBe("normal");
+      expect(tooltip!.style.overflowWrap).toBe("anywhere");
+      expect(tooltip!.style.width).toBe("max-content");
+      expect(tooltip!.style.maxWidth).toContain("100vw");
+    } finally {
+      stylesheet.remove();
+    }
+  });
+
   it("mostra carregamento sem exibir o vazio enquanto a primeira resposta está pendente", async () => {
     let resolve!: (response: Response) => void;
     vi.spyOn(globalThis, "fetch").mockReturnValue(
