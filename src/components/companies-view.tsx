@@ -115,7 +115,7 @@ export default function CompaniesView() {
         />
       ) : (
         <div className="client-list company-grid" role="table" aria-label="Empresas">
-          <div className="company-grid-header" role="row">
+          <div className="company-grid-header company-grid-track" role="row">
             <span aria-hidden="true" />
             {["Empresa", "Contato", "Telefone", "Segmento", "Proprietário", "Último contato", "Ações"].map((label) => (
               <span role="columnheader" key={label}>{label}</span>
@@ -126,7 +126,7 @@ export default function CompaniesView() {
               company.contacts?.find((contact) => contact.is_primary) ||
               company.contacts?.[0];
             return (
-              <article className="client-row company-grid-row" role="row" key={company.id}>
+              <article className="client-row company-grid-row company-grid-track" role="row" key={company.id}>
                 <div className="company-logo" role="cell" aria-label={`Logo de ${company.company_name}`}>
                   {company.logo_path ? (
                     <Image

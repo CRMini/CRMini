@@ -400,6 +400,31 @@ describe("Responsividade dos estilos globais", () => {
     expect(value(brand.body, "min-height")).toBe("44px");
   });
 
+  it("alinha as colunas do cabeçalho e das linhas de empresas com ações de largura constante", () => {
+    const track = rulesWithSelector(
+      cleanCss,
+      "main.records-page .company-grid-track",
+    ).at(-1);
+    expect(track, "grade compartilhada de empresas ausente").toBeDefined();
+    expect(value(track!.body, "display")).toBe("grid");
+    const columns = value(track!.body, "grid-template-columns") ?? "";
+    expect(columns).toBe(
+      "58px minmax(0, 1.4fr) minmax(0, 1.1fr) repeat(4, minmax(0, 0.8fr)) 72px",
+    );
+    expect(value(track!.body, "gap")).toBe("14px");
+
+    const actions = rulesWithSelector(
+      cleanCss,
+      "main.records-page .client-row-actions",
+    ).at(-1);
+    expect(value(actions!.body, "gap")).toBe("8px");
+    const button = rulesWithSelector(
+      cleanCss,
+      "main.records-page .row-action",
+    ).at(-1);
+    expect(value(button!.body, "width")).toBe("32px");
+  });
+
   it("reorganiza as colunas de empresas sem largura mínima em ≤ 1100px e ≤ 600px", () => {
     const row = ruleInMedia(
       "(max-width: 1100px)",

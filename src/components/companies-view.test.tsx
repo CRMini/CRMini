@@ -166,6 +166,14 @@ describe("Lista de empresas", () => {
     expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual(labels);
     const rows = within(table).getAllByRole("row");
     expect(rows).toHaveLength(3);
+    const header = rows[0];
+    expect(header).toHaveClass("company-grid-track");
+    for (const row of rows.slice(1)) {
+      expect(row).toHaveClass("company-grid-track");
+      expect(row.classList.contains("company-grid-track")).toBe(
+        header.classList.contains("company-grid-track"),
+      );
+    }
     for (const row of rows.slice(1)) {
       expect(within(row).getAllByRole("cell")).toHaveLength(8);
       expect(within(row).getAllByRole("cell").slice(1, 7).map((cell) => cell.getAttribute("data-label"))).toEqual(labels.slice(0, 6));
