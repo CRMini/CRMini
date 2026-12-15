@@ -129,6 +129,22 @@ describe.runIf(Boolean(testUrl))("companies no PostgreSQL real", () => {
   });
 
   describe("listCompanies", () => {
+    it("filtra empresas ativas, inativas e todas com coluna INTEGER", async () => {
+      const active = await repo.createCompany({ company_name: "Ativa" });
+      const inactive = await repo.createCompany({ company_name: "Inativa" });
+      await repo.deactivateCompany(inactive.id);
+
+      await expect(repo.listCompanies(null, true)).resolves.toEqual([
+        expect.objectContaining({ id: active.id, is_active: true }),
+      ]);
+      await expect(repo.listCompanies(null, false)).resolves.toEqual([
+        expect.objectContaining({ id: inactive.id, is_active: false }),
+      ]);
+      expect((await repo.listCompanies(null)).map((company) => company.id)).toEqual(
+        expect.arrayContaining([active.id, inactive.id]),
+      );
+    });
+
     it("lista com contatos agregados e booleanos convertidos", async () => {
       await repo.createCompany(baseClient);
       await repo.createCompany({
@@ -242,6 +258,20 @@ describe.runIf(Boolean(testUrl))("companies no PostgreSQL real", () => {
   });
 
   describe("deactivateCompany", () => {
+    it("preserva empresa sem relacionamentos ao desativá-la", async () => {
+      const created = await repo.createCompany({ company_name: "Sem relações" });
+
+      expect((await repo.deactivateCompany(created.id)).found).toBe(true);
+      expect((await repo.getCompany(created.id)).company).toMatchObject({
+        id: created.id,
+        is_active: false,
+      });
+      expect(await repo.listCompanyOptions()).toEqual([]);
+      expect(await repo.listCompanyOptions(true)).toEqual([
+        { id: created.id, company_name: "Sem relações", trade_name: null, is_active: false },
+      ]);
+    });
+
     it("desativa preservando o registro e sinaliza inexistentes", async () => {
       const created = await repo.createCompany(baseClient);
 

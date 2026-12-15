@@ -251,15 +251,6 @@ export async function deactivateCompany(
   id: string,
 ): Promise<{ found: boolean; row: unknown }> {
   const db = getDb();
-  const removed = db.prepare(
-    `DELETE FROM companies WHERE id = @id
-      AND NOT EXISTS (SELECT 1 FROM contacts WHERE company_id = @id)
-      AND NOT EXISTS (SELECT 1 FROM opportunities WHERE company_id = @id)
-      AND NOT EXISTS (SELECT 1 FROM events WHERE company_id = @id)
-      AND NOT EXISTS (SELECT 1 FROM task_entity_links WHERE entity_type = 'company' AND entity_id = @id)
-     RETURNING id`,
-  ).get({ id });
-  if (removed) return { found: true, row: removed };
   const row = db
     .prepare(
       `UPDATE companies SET is_active = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')

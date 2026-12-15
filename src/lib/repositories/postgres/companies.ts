@@ -41,13 +41,13 @@ export async function listCompanies(
        ) AS contacts
      FROM companies c
      LEFT JOIN contacts p ON p.company_id = c.id AND p.is_active = 1
-     WHERE ($2::boolean IS NULL OR c.is_active = $2::boolean)
+     WHERE ($2::integer IS NULL OR c.is_active = $2::integer)
        AND ($1::text IS NULL
        OR crm_normalize(c.company_name) LIKE '%' || crm_normalize($1) || '%'
        OR crm_normalize(p.full_name) LIKE '%' || crm_normalize($1) || '%')
      GROUP BY c.id
      ORDER BY c.created_at DESC`,
-    [search, active],
+    [search, active === null ? null : Number(active)],
   );
   return result.rows.map(mapCompanyRow);
 }
@@ -264,16 +264,6 @@ export async function updateCompany(
 export async function deactivateCompany(
   id: string,
 ): Promise<{ found: boolean; row: unknown }> {
-  const removed = await getPostgresPool().query<{ id: string }>(
-    `DELETE FROM companies WHERE id = $1
-       AND NOT EXISTS (SELECT 1 FROM contacts WHERE company_id = $1)
-       AND NOT EXISTS (SELECT 1 FROM opportunities WHERE company_id = $1)
-       AND NOT EXISTS (SELECT 1 FROM events WHERE company_id = $1)
-       AND NOT EXISTS (SELECT 1 FROM task_entity_links WHERE entity_type = 'company' AND entity_id = $1)
-     RETURNING id`,
-    [id],
-  );
-  if (removed.rows[0]) return { found: true, row: removed.rows[0] };
   const result = await getPostgresPool().query<{ id: string }>(
     `UPDATE companies SET is_active = 0, updated_at = ${nowUtcSql} WHERE id = $1 RETURNING id`,
     [id],

@@ -60,6 +60,20 @@ describe("companies (PostgreSQL) sem banco real", () => {
 
       expect(poolQuery.mock.calls[0][1]).toEqual(["acme", null]);
     });
+
+    it.each([
+      [null, null],
+      [true, 1],
+      [false, 0],
+    ])("filtra ativo=%s como inteiro compatível com o schema", async (active, expected) => {
+      poolQuery.mockResolvedValue({ rows: [] });
+
+      await listCompanies("busca", active);
+
+      expect(poolQuery.mock.calls[0][0]).toContain("c.is_active = $2::integer");
+      expect(poolQuery.mock.calls[0][0]).toContain("$2::integer IS NULL");
+      expect(poolQuery.mock.calls[0][1]).toEqual(["busca", expected]);
+    });
   });
 
   describe("listCompanyOptions", () => {
@@ -294,20 +308,15 @@ describe("companies (PostgreSQL) sem banco real", () => {
   });
 
   describe("deactivateCompany", () => {
-    it("remove fisicamente somente quando não há contatos, oportunidades, eventos nem tarefas vinculados", async () => {
-      poolQuery.mockResolvedValueOnce({ rows: [{ id: "c1" }] });
+    it("desativa sem excluir fisicamente mesmo sem relacionamentos", async () => {
+      poolQuery.mockResolvedValue({ rows: [{ id: "c1" }] });
       await expect(deactivateCompany("c1")).resolves.toEqual({ found: true, row: { id: "c1" } });
       const sql = poolQuery.mock.calls[0][0] as string;
-      for (const table of ["contacts", "opportunities", "events", "task_entity_links"])
-        expect(sql).toContain(`FROM ${table}`);
+      expect(sql).toContain("UPDATE companies SET is_active = 0");
+      expect(sql).toContain("updated_at");
+      expect(sql).not.toContain("DELETE FROM companies");
+      expect(poolQuery.mock.calls[0][1]).toEqual(["c1"]);
       expect(poolQuery).toHaveBeenCalledTimes(1);
-    });
-
-    it("desativa uma empresa com relacionamentos sem excluir os registros associados", async () => {
-      poolQuery.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ id: "c1" }] });
-      await expect(deactivateCompany("c1")).resolves.toEqual({ found: true, row: { id: "c1" } });
-      expect(poolQuery.mock.calls[1][0]).toContain("UPDATE companies SET is_active = 0");
-      expect(poolQuery.mock.calls[1][1]).toEqual(["c1"]);
     });
 
     it("sinaliza cliente encontrado", async () => {

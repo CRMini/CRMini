@@ -717,6 +717,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       expect(names).toContain("companies");
       expect(names).not.toContain("clients");
       expect(names).toContain("leads");
+      expect(names).toContain("lead_contacts");
       expect(names).toContain("lead_status_history");
 
       const columns = await verify.query(
@@ -735,6 +736,34 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       const second = await migrate(testUrl as string);
       expect(second.applied).toEqual([]);
       await verify.end();
+    });
+
+    it("aplica preferências de contacts em legado sem leads e cria tabelas de leads no init", async () => {
+      const client = new Client({ connectionString: testUrl });
+      await client.connect();
+      try {
+        await dropCrmTables(client);
+        await client.query(LEGACY_SCHEMA);
+        const summary = await migrate(testUrl as string);
+        expect(summary.applied).toContain("006");
+
+        const tables = await client.query(
+          "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('leads', 'lead_contacts') ORDER BY table_name",
+        );
+        expect(tables.rows.map((row) => row.table_name)).toEqual(["lead_contacts", "leads"]);
+
+        const columns = await client.query(
+          "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'contacts' AND column_name IN ('owner_name', 'do_not_send', 'address_mode') ORDER BY column_name",
+        );
+        expect(columns.rows.map((row) => row.column_name)).toEqual(["address_mode", "do_not_send", "owner_name"]);
+
+        const index = await client.query(
+          "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'lead_contacts' AND indexname = 'lead_contacts_lead_id_idx'",
+        );
+        expect(index.rows).toHaveLength(1);
+      } finally {
+        await client.end();
+      }
     });
 
     it("cria baseline com UUID válido ao migrar leads existentes", async () => {
@@ -764,6 +793,10 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
+      const leadContacts = await verify.query(
+        "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'lead_contacts'",
+      );
+      expect(leadContacts.rows).toHaveLength(1);
       const history = await verify.query(
         `SELECT id, from_status, to_status, disqualification_reason_snapshot
          FROM lead_status_history WHERE lead_id = $1`,

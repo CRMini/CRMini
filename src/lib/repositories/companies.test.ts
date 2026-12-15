@@ -431,14 +431,18 @@ describe("listCompanyOptions", () => {
 });
 
 describe("deactivateCompany", () => {
-  it("remove fisicamente empresas sem relações e sinaliza inexistentes", async () => {
+  it("desativa empresas sem relações preservando-as nas opções e sinaliza inexistentes", async () => {
     const client = await createCompany({ company_name: "Empresa sem relações", contacts: [] });
 
     const result = await deactivateCompany(client.id);
     expect(result.found).toBe(true);
 
     const { company: stored } = await getCompany(client.id);
-    expect(stored).toBeUndefined();
+    expect(stored).toMatchObject({ id: client.id, is_active: false });
+    expect(await listCompanyOptions()).toEqual([]);
+    expect(await listCompanyOptions(true)).toEqual([
+      { id: client.id, company_name: "Empresa sem relações", trade_name: null, is_active: false },
+    ]);
 
     const missing = await deactivateCompany(
       "00000000-0000-4000-8000-000000000000",
