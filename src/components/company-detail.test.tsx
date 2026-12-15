@@ -180,7 +180,7 @@ describe("CompanyDetail", () => {
     );
   });
 
-  it("exibe tarefas contextuais e permite iniciar agendamento pela empresa", async () => {
+  it("mantém o registro de eventos no histórico e o agendamento na aba Tarefas", async () => {
     Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
       configurable: true,
       value: function (this: HTMLDialogElement) {
@@ -195,30 +195,125 @@ describe("CompanyDetail", () => {
     });
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input) => {
+      .mockImplementation(async (input, init) => {
         const url = String(input);
         if (url === "/api/tasks?company_id=client-1")
           return jsonResponse([
             {
               id: "t1",
-              subject: "Ligar",
-              display_status: "Agendada",
-              scheduled_at: "2026-12-14T12:00:00.000Z",
+              subject: "Ligar para a empresa",
+              contact_type: "Ligar",
+              description: "Confirmar interesse",
+              responsible: "Pessoa responsável",
+              duration_minutes: 15,
+              status: "Agendada",
+              display_status: "Atrasada",
+              scheduled_at: "2026-12-14T02:30:00.000Z",
+              updated_at: "2026-12-13T14:00:00.000Z",
+              context: { type: "company", id: "client-1" },
+              context_name: "Aurora Tecnologia",
+              contact_name: "Contato fictício",
+              contact_description: "Contato do setor comercial",
+            },
+            {
+              id: "t2",
+              subject: "Tarefa do lead convertido",
+              contact_type: "Tarefa",
+              status: "Cancelada",
+              display_status: "Cancelada",
+              scheduled_at: "2026-12-13T13:00:00.000Z",
+              updated_at: "2026-12-13T13:30:00.000Z",
+              context: { type: "lead", id: "lead-1" },
+              context_name: "Lead fictício",
+            },
+            {
+              id: "t3",
+              subject: "Enviar material",
+              contact_type: "WhatsApp",
+              status: "Concluída",
+              scheduled_at: "2026-12-12T12:00:00.000Z",
+              context: { type: "contact", id: "contact-1" },
+              context_name: "Outro contato fictício",
+              contact_name: "Outro contato fictício",
+            },
+            {
+              id: "t4",
+              subject: "Avaliar proposta",
+              contact_type: "Tarefa",
+              status: "Concluída",
+              scheduled_at: "2026-12-12T11:00:00.000Z",
+              context: { type: "opportunity", id: "opp-1" },
+              context_name: "Projeto fictício",
             },
           ]);
+        if (url === "/api/events" && init?.method === "POST")
+          return jsonResponse({ id: "event-1" });
         if (url.startsWith("/api/events")) return jsonResponse([]);
         if (url.startsWith("/api/opportunities")) return jsonResponse([]);
         return jsonResponse(savedCompany());
       });
     render(<CompanyDetail id="client-1" />);
-    expect(await screen.findByText("Ligar")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Tarefas" }));
-    expect(screen.getByRole("tabpanel", { name: "Tarefas" })).toHaveTextContent(
-      "Ligar",
+    const history = within(
+      await screen.findByRole("tabpanel", { name: "Histórico de Contato" }),
     );
     expect(
-      screen.getByRole("link", { name: "Editar tarefa Ligar" }),
+      history.queryByRole("button", { name: "Tarefas" }),
+    ).not.toBeInTheDocument();
+    expect(
+      history.queryByRole("link", { name: "Tarefas" }),
+    ).not.toBeInTheDocument();
+    expect(
+      history.queryByRole("link", { name: "＋ Nova tarefa" }),
+    ).not.toBeInTheDocument();
+    fireEvent.change(history.getByLabelText("Filtrar por tipo"), {
+      target: { value: "reuniao" },
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/events?company_id=client-1&type=reuniao",
+    );
+    fireEvent.click(
+      history.getByRole("button", { name: "＋ Registrar evento" }),
+    );
+    const title = history.getByRole("textbox", { name: "Título *" });
+    fireEvent.change(title, { target: { value: "Reunião de retorno" } });
+    fireEvent.click(history.getByRole("button", { name: "Registrar evento" }));
+    await waitFor(() => expect(title).toHaveValue(""));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/events",
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining("Reunião de retorno"),
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "Tarefas" }));
+    const grid = within(await screen.findByRole("table", { name: /Tarefas da empresa por atualização/ }));
+    expect(grid.getAllByRole("columnheader").map((header) => header.textContent))
+      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status e ações"]);
+    const [, firstRow, leadRow, contactRow, opportunityRow] = grid.getAllByRole("row");
+    const [taskCell, contextCell, dateCell, statusCell] = within(firstRow).getAllByRole("cell");
+    expect(taskCell).toHaveTextContent("Ligar para a empresa");
+    expect(taskCell).toHaveTextContent("Ligar · 15 min");
+    expect(taskCell).toHaveTextContent("Confirmar interesse");
+    expect(taskCell).toHaveTextContent("Responsável: Pessoa responsável");
+    expect(contextCell).toHaveTextContent("Aurora Tecnologia");
+    expect(contextCell).toHaveTextContent("Contato fictício");
+    expect(contextCell).toHaveTextContent("Contato do setor comercial");
+    expect(dateCell).toHaveTextContent("13/12/2026, 23:30");
+    expect(statusCell).toHaveTextContent("Atrasada");
+    expect(
+      within(statusCell).getByRole("link", { name: "Editar tarefa Ligar para a empresa" }),
     ).toHaveAttribute("href", "/tarefas/t1/editar");
+    expect(leadRow).toHaveTextContent("Tarefa do lead convertido");
+    expect(within(leadRow).getByText("Lead")).toBeVisible();
+    expect(within(leadRow).queryByRole("link")).not.toBeInTheDocument();
+    expect(within(contactRow).getAllByText("Outro contato fictício")).toHaveLength(1);
+    expect(within(opportunityRow).getByText("Oportunidade")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Filtrar por tipo de vínculo"), { target: { value: "lead" } });
+    fireEvent.change(screen.getByLabelText("Filtrar por registro vinculado"), { target: { value: "lead-1" } });
+    expect(grid.getByText("Tarefa do lead convertido")).toBeVisible();
+    expect(grid.queryByText("Ligar para a empresa")).not.toBeInTheDocument();
+    expect(screen.getByText("1 tarefa(s)")).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/tasks?company_id=client-1",
       expect.any(Object),
@@ -227,6 +322,40 @@ describe("CompanyDetail", () => {
     create.click();
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(screen.getByLabelText("Empresa")).toHaveValue("Aurora Tecnologia");
+  });
+
+  it("mostra o estado vazio e mantém os filtros disponíveis quando o vínculo não tem tarefas", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/companies/client-1") return jsonResponse(savedCompany());
+      if (url === "/api/tasks?company_id=client-1") {
+        return jsonResponse([{
+          id: "task-1",
+          subject: "Confirmar agendamento",
+          contact_type: "Ligar",
+          status: "Agendada",
+          scheduled_at: "2026-12-14T12:00:00.000Z",
+          context: { type: "company", id: "client-1" },
+          context_name: "Aurora Tecnologia",
+        }]);
+      }
+      return jsonResponse([]);
+    });
+
+    render(<CompanyDetail id="client-1" />);
+    fireEvent.click(await screen.findByRole("tab", { name: "Tarefas" }));
+    const panel = within(screen.getByRole("tabpanel", { name: "Tarefas" }));
+    expect(await panel.findByText("Confirmar agendamento")).toBeVisible();
+
+    const typeFilter = panel.getByLabelText("Filtrar por tipo de vínculo");
+    fireEvent.change(typeFilter, { target: { value: "opportunity" } });
+    expect(panel.getByRole("heading", { name: "Nenhuma tarefa corresponde aos filtros." })).toBeVisible();
+    expect(panel.getByText("0 tarefa(s)")).toBeVisible();
+    expect(panel.queryByRole("table")).not.toBeInTheDocument();
+
+    fireEvent.change(typeFilter, { target: { value: "" } });
+    expect(panel.getByText("Confirmar agendamento")).toBeVisible();
+    expect(panel.getByText("1 tarefa(s)")).toBeVisible();
   });
 
   it("mostra o erro retornado pela API", async () => {

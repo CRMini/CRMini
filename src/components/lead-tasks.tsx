@@ -1,30 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { useAnimatedDialog } from "./use-animated-dialog";
-import { formatBrazilDateTime } from "@/lib/brazil-date";
-import {
-  TASK_CONTACT_TYPES,
-  type TaskDisplayStatus,
-} from "@/lib/task-validation";
+import { TASK_CONTACT_TYPES } from "@/lib/task-validation";
 import type { SavedLead } from "./lead-progress";
-import { useLeadList } from "./use-lead-list";
-
-type Task = {
-  id: string;
-  contact_type: string;
-  subject: string;
-  scheduled_at: string;
-  duration_minutes: number | null;
-  display_status: TaskDisplayStatus;
-};
-
-const icons = {
-  Tarefa: "📋",
-  Ligar: "☎",
-  Reunião: "👥",
-  Almoço: "🍴",
-  Visita: "📍",
-  WhatsApp: "💬",
-};
+import { ContextualTaskList } from "./contextual-task-list";
+import { taskTypeIcons } from "./task-types";
 
 export function LeadTasks({
   lead,
@@ -35,10 +14,6 @@ export function LeadTasks({
   revision: number;
   onCreate: () => void;
 }) {
-  const { rows, failed, reload } = useLeadList<Task>(
-    `/api/tasks?lead_id=${encodeURIComponent(lead.id)}`,
-    revision,
-  );
   return (
     <div className="lead-tasks">
       <div className="form-section-heading">
@@ -48,37 +23,11 @@ export function LeadTasks({
         </button>
       </div>
       {revision > 0 && <p role="status">Tarefa criada.</p>}
-      {failed ? (
-        <p role="alert" className="form-error">
-          Não foi possível carregar as tarefas.{" "}
-          <button type="button" className="text-link" onClick={reload}>
-            Tentar novamente
-          </button>
-        </p>
-      ) : !rows ? (
-        <p role="status">Carregando tarefas...</p>
-      ) : !rows.length ? (
-        <p>Nenhuma tarefa vinculada.</p>
-      ) : (
-        <ul
-          className="lead-entries"
-          aria-label="Tarefas do lead por criação, mais recentes primeiro"
-          tabIndex={0}
-        >
-          {rows.map((task) => (
-            <li key={task.id}>
-              <strong>{task.subject}</strong>
-              <div>
-                {task.contact_type} · {task.display_status}
-              </div>
-              <time dateTime={task.scheduled_at}>
-                {formatBrazilDateTime(task.scheduled_at)}
-              </time>
-              {task.duration_minutes && ` · ${task.duration_minutes} min`}
-            </li>
-          ))}
-        </ul>
-      )}
+      <ContextualTaskList
+        url={`/api/tasks?lead_id=${encodeURIComponent(lead.id)}`}
+        revision={revision}
+        label="Tarefas do lead por criação, mais recentes primeiro"
+      />
     </div>
   );
 }
@@ -106,14 +55,19 @@ export function LeadTaskDialog({
     const data = new FormData(event.currentTarget);
     const subject = String(data.get("subject")).trim();
     const description = String(data.get("description"));
+    const responsible = String(data.get("responsible")).trim();
     const scheduled = String(data.get("scheduled_at"));
+    const instant = new Date(`${scheduled}-03:00`);
     const minutes = data.get("duration_minutes");
     const invalid: Record<string, string> = {};
     if (!subject || subject.length > 200)
       invalid.subject = "Informe um assunto (até 200 caracteres).";
     if (description.length > 5000)
       invalid.description = "Use até 5.000 caracteres.";
-    if (!scheduled) invalid.scheduled_at = "Informe a data e a hora.";
+    if (responsible.length > 200)
+      invalid.responsible = "Use até 200 caracteres.";
+    if (!Number.isFinite(instant.getTime()))
+      invalid.scheduled_at = "Informe a data e a hora.";
     if (minutes && (!Number.isInteger(Number(minutes)) || Number(minutes) <= 0))
       invalid.duration_minutes = "Informe minutos inteiros positivos.";
     setErrors(invalid);
@@ -133,7 +87,8 @@ export function LeadTaskDialog({
           contact_type: data.get("contact_type"),
           subject,
           description,
-          scheduled_at: new Date(`${scheduled}-03:00`).toISOString(),
+          ...(responsible ? { responsible } : {}),
+          scheduled_at: instant.toISOString(),
           duration_minutes: minutes ? Number(minutes) : null,
         }),
       });
@@ -203,13 +158,14 @@ export function LeadTaskDialog({
             <select name="contact_type" required>
               {TASK_CONTACT_TYPES.map((type) => (
                 <option key={type} value={type}>
-                  {icons[type]} {type}
+                  {taskTypeIcons[type]} {type}
                 </option>
               ))}
             </select>
           </label>
           {field("subject", "Assunto", "textarea", true)}
           {field("description", "Descrição", "textarea")}
+          {field("responsible", "Responsável", "text")}
           {field(
             "scheduled_at",
             "Data e hora da interação (São Paulo)",

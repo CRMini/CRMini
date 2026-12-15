@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -122,6 +123,9 @@ describe("TasksView — lista de tarefas", () => {
     resolveTasks(jsonResponse([task()]));
 
     expect(await screen.findByText("Revisar proposta")).toBeInTheDocument();
+    const table = screen.getByRole("table", { name: "Lista de tarefas" });
+    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent))
+      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status e ações"]);
     expect(screen.getByText(/30 min/)).toBeInTheDocument();
     expect(screen.getByText("1 tarefa(s)")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -189,6 +193,30 @@ describe("TasksView — lista de tarefas", () => {
     ).toBeInTheDocument();
   });
 
+  it("combina tipo de vínculo com registro e mostra a descrição do contato na grade", async () => {
+    mockTasksFetch([
+      task({ id: "lead-task", subject: "Tarefa em lead", context: { type: "lead", id: "shared" }, context_name: "Lead A" }),
+      task({ id: "op-1", subject: "Tarefa em oportunidade A", context: { type: "opportunity", id: "shared" }, context_name: "Oportunidade A", contact_name: "Contato A", contact_description: "Descrição fictícia do contato" }),
+      task({ id: "op-2", subject: "Tarefa em oportunidade B", context: { type: "opportunity", id: "op-2" }, context_name: "Oportunidade B" }),
+    ]);
+    render(<TasksView />);
+    expect(await screen.findByText("Tarefa em lead")).toBeInTheDocument();
+    expect(screen.getByText("Descrição fictícia do contato")).toBeInTheDocument();
+    const type = screen.getByLabelText("Filtrar por tipo de vínculo");
+    const record = screen.getByLabelText("Filtrar por registro vinculado");
+    expect(record).toBeDisabled();
+    fireEvent.change(type, { target: { value: "opportunity" } });
+    expect(screen.queryByText("Tarefa em lead")).not.toBeInTheDocument();
+    expect(screen.getByText("2 tarefa(s)")).toBeInTheDocument();
+    fireEvent.change(record, { target: { value: "op-2" } });
+    expect(screen.getByText("Tarefa em oportunidade B")).toBeInTheDocument();
+    expect(screen.queryByText("Descrição fictícia do contato")).not.toBeInTheDocument();
+    fireEvent.change(type, { target: { value: "lead" } });
+    expect(record).toHaveValue("");
+    expect(screen.getByText("Tarefa em lead")).toBeInTheDocument();
+    expect(screen.getByText("1 tarefa(s)")).toBeInTheDocument();
+  });
+
   it("conclui diretamente e cancela apenas depois da confirmação", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
       async (input, init) => {
@@ -200,7 +228,7 @@ describe("TasksView — lista de tarefas", () => {
     const confirmMock = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<TasksView />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Concluir tarefa Revisar proposta" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Encerrar tarefa Revisar proposta" }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/tasks/task-1",
@@ -230,17 +258,25 @@ describe("TasksView — lista de tarefas", () => {
     ).toBe(true);
   });
 
-  it("não oferece ações de concluir ou cancelar em tarefa que não está agendada", async () => {
-    mockTasksFetch([task({ status: "Concluída", display_status: "Concluída" })]);
+  it.each(["Concluída", "Cancelada"])("não oferece ações em tarefa %s", async (status) => {
+    mockTasksFetch([task({ status, display_status: status })]);
     render(<TasksView />);
 
     await screen.findByText("Revisar proposta");
-    expect(screen.queryByRole("button", { name: /Concluir tarefa/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Encerrar tarefa/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Cancelar tarefa/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Editar tarefa Revisar proposta" })).toHaveAttribute(
-      "href",
-      "/tarefas/task-1/editar",
-    );
+    expect(screen.queryByRole("link", { name: "Editar tarefa Revisar proposta" })).not.toBeInTheDocument();
+  });
+
+  it("mostra erro da alteração de status e permite tentar novamente", async () => {
+    const fetchMock = mockTasksFetch([task()]);
+    const { unmount } = render(<TasksView />);
+    const action = await screen.findByRole("button", { name: "Encerrar tarefa Revisar proposta" });
+    fetchMock.mockResolvedValueOnce(jsonResponse({ error: "Não foi possível encerrar." }, false, 409));
+    fireEvent.click(action);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível encerrar.");
+    expect(action).toBeEnabled();
+    unmount();
   });
 });
 
@@ -252,6 +288,9 @@ describe("TasksView — criação", () => {
     expect(await screen.findByRole("option", { name: "Oportunidade Fictícia" })).toBeInTheDocument();
     expect(screen.getByLabelText("Contexto *")).toHaveValue("opportunity");
     expect(screen.getByLabelText("Oportunidade *")).toHaveValue("opportunity-1");
+    expect(screen.getByLabelText("Oportunidade *")).toBeDisabled();
+    expect(screen.getByLabelText("Contexto *")).toBeDisabled();
+    expect(screen.getByLabelText("Empresa vinculada")).toHaveAttribute("readonly");
     fireEvent.change(screen.getByRole("textbox", { name: "Assunto *" }), { target: { value: "Revisar" } });
     fireEvent.change(screen.getByLabelText("Data e hora *"), { target: { value: "2026-10-14T10:30" } });
     fireEvent.click(screen.getByRole("button", { name: "Criar tarefa" }));
@@ -265,7 +304,7 @@ describe("TasksView — criação", () => {
 
     await screen.findByRole("option", { name: "Empresa Fictícia" });
     for (const type of ["Tarefa", "Ligar", "Reunião", "Almoço", "Visita", "WhatsApp"]) {
-      expect(screen.getByRole("option", { name: type })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: new RegExp(`${type}$`) })).toBeInTheDocument();
     }
     expect(screen.queryByRole("option", { name: "Empresa Inativa" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Contato relacionado (opcional)")).not.toBeRequired();
@@ -293,12 +332,14 @@ describe("TasksView — criação", () => {
     fireEvent.change(screen.getByLabelText("Duração (minutos)"), {
       target: { value: "45" },
     });
+    fireEvent.change(screen.getByLabelText("Responsável"), { target: { value: "  Pessoa responsável  " } });
     fireEvent.click(screen.getByRole("button", { name: "Criar tarefa" }));
 
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas"));
     expect(newTaskBody(fetchMock)).toMatchObject({
       duration_minutes: 45,
       related_contact_id: "contact-1",
+      responsible: "Pessoa responsável",
       context: { type: "company", id: "company-1" },
     });
   });
@@ -367,6 +408,21 @@ describe("TasksView — criação", () => {
     expect(screen.getByLabelText("Data e hora *")).toHaveValue("2026-10-14T10:30");
     expect(router.push).not.toHaveBeenCalled();
   });
+
+  it("identifica o campo inválido sem gravar e oferece Cancelar para descartar", async () => {
+    const fetchMock = mockReferenceFetch();
+    render(<TasksView mode="form" />);
+    await screen.findByRole("option", { name: "Empresa Fictícia" });
+    fillRequiredTaskFields();
+    const subject = screen.getByRole("textbox", { name: "Assunto *" });
+    fireEvent.change(subject, { target: { value: "  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar tarefa" }));
+    expect(subject).toHaveAttribute("aria-invalid", "true");
+    expect(subject).toHaveAccessibleDescription("Informe um assunto.");
+    expect(screen.getByLabelText("Data e hora *")).not.toHaveAttribute("aria-invalid");
+    expect(screen.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/tarefas");
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
 });
 
 describe("TasksView — edição", () => {
@@ -428,6 +484,16 @@ describe("TasksView — edição", () => {
     render(<TasksView mode="edit" taskId="missing" />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Tarefa não encontrada.");
+    expect(screen.queryByRole("button", { name: "Salvar alterações" })).not.toBeInTheDocument();
+  });
+
+  it.each(["Concluída", "Cancelada"])("não abre formulário para tarefa %s por URL direta", async (status) => {
+    mockReferenceFetch().mockResolvedValueOnce(jsonResponse([]));
+    vi.mocked(fetch).mockImplementation(async (input) => String(input) === "/api/tasks/task-1"
+      ? jsonResponse(task({ status }))
+      : jsonResponse([]));
+    render(<TasksView mode="edit" taskId="task-1" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Tarefa encerrada ou cancelada não pode ser alterada.");
     expect(screen.queryByRole("button", { name: "Salvar alterações" })).not.toBeInTheDocument();
   });
 });

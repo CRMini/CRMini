@@ -542,6 +542,89 @@ function mockEditFetch(
 }
 
 describe("Edição de lead", () => {
+  it("mantém a grade de tarefas do lead convertido em Comunicação e atualiza a linha ao encerrar", async () => {
+    const convertedLead = {
+      ...storedLead,
+      status: "Qualificado",
+      opportunity_id: "opp-1",
+      converted_at: "2026-12-13T12:00:00.000Z",
+    };
+    const context = { type: "lead", id: convertedLead.id };
+    const rows = [
+      {
+        id: "t2",
+        subject: "Tarefa mais recente",
+        status: "Agendada",
+        display_status: "Atrasada",
+        contact_type: "Ligar",
+        scheduled_at: "2026-12-14T12:00:00.000Z",
+        created_at: "2026-12-13T11:00:00.000Z",
+        duration_minutes: 20,
+        description: "Confirmar próximos passos",
+        responsible: "Pessoa responsável",
+        context,
+        context_name: convertedLead.company_name,
+        contact_name: "Contato fictício do lead",
+      },
+      {
+        id: "t1",
+        subject: "Tarefa anterior",
+        status: "Cancelada",
+        display_status: "Cancelada",
+        contact_type: "WhatsApp",
+        scheduled_at: "2026-12-14T14:00:00.000Z",
+        created_at: "2026-12-13T10:00:00.000Z",
+        context,
+        context_name: convertedLead.company_name,
+      },
+    ];
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/references")) return jsonResponse(references);
+      if (url.endsWith("/history")) return jsonResponse([]);
+      if (url === "/api/tasks?lead_id=lead-1") return jsonResponse(rows);
+      if (url === "/api/tasks/t2" && init?.method === "PATCH") {
+        rows[0].status = rows[0].display_status = "Concluída";
+        return jsonResponse(rows[0]);
+      }
+      if (url === "/api/leads/lead-1") return jsonResponse(convertedLead);
+      throw new Error(`fetch inesperado: ${url}`);
+    });
+    render(<LeadForm leadId="lead-1" />);
+    const table = await screen.findByRole("table", { name: /Tarefas do lead por criação/ });
+    const grid = within(table);
+    expect(grid.getAllByRole("columnheader").map((header) => header.textContent))
+      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status e ações"]);
+    const [, firstRow, secondRow] = grid.getAllByRole("row");
+    const [taskCell, contextCell, dateCell, statusCell] = within(firstRow).getAllByRole("cell");
+    expect(taskCell).toHaveTextContent("Tarefa mais recente");
+    expect(taskCell).toHaveTextContent("Ligar · 20 min");
+    expect(taskCell).toHaveTextContent("Confirmar próximos passos");
+    expect(taskCell).toHaveTextContent("Responsável: Pessoa responsável");
+    expect(secondRow).toHaveTextContent("Tarefa anterior");
+    expect(within(secondRow).queryByRole("button")).not.toBeInTheDocument();
+    expect(contextCell).toHaveTextContent(convertedLead.company_name);
+    expect(contextCell).toHaveTextContent("Contato fictício do lead");
+    expect(within(contextCell).getByText("Lead")).toBeVisible();
+    expect(within(contextCell).queryByText("Oportunidade")).not.toBeInTheDocument();
+    const history = screen.getByLabelText("Histórico do contato");
+    expect(history.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dateCell).getByText("14/12/2026, 09:00"))
+      .toHaveAttribute("datetime", "2026-12-14T12:00:00.000Z");
+    expect(statusCell).toHaveTextContent("Atrasada");
+    expect(within(statusCell).getByRole("link", { name: "Editar tarefa Tarefa mais recente" }))
+      .toHaveAttribute("href", "/tarefas/t2/editar");
+    fireEvent.click(within(statusCell).getByRole("button", { name: "Encerrar tarefa Tarefa mais recente" }));
+    expect(await screen.findByText(/Concluída/)).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Editar tarefa/ })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/tasks?lead_id=lead-1", expect.any(Object));
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/tasks?opportunity_id=opp-1", expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith("/api/tasks/t2", expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ status: "Concluída" }),
+    }));
+  });
+
   it("permite repetir a leitura e não descarta a tarefa após erro da API", async () => {
     let first = true;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -653,7 +736,9 @@ describe("Edição de lead", () => {
           rows.push({
             ...JSON.parse(String(init.body)),
             id: "t",
+            status: "Agendada",
             display_status: "Agendada",
+            context_name: storedLead.company_name,
           });
           return jsonResponse(rows[0], 201);
         }
@@ -697,8 +782,10 @@ describe("Edição de lead", () => {
       propertyName: "opacity",
     });
     expect(document.querySelector("dialog")).toBeNull();
-    expect(await screen.findByText("Retorno")).toBeVisible();
-    expect(screen.getByText("Ligar · Agendada")).toBeVisible();
+    const grid = within(await screen.findByRole("table", { name: /Tarefas do lead/ }));
+    expect(grid.getByText("Retorno")).toBeVisible();
+    expect(grid.getByText("Ligar · 25 min")).toBeVisible();
+    expect(grid.getByText("Agendada")).toBeVisible();
     expect(rows).toMatchObject([
       {
         context: { type: "lead", id: "lead-1" },

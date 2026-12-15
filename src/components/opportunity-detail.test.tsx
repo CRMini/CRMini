@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({
@@ -133,8 +133,26 @@ describe("OpportunityDetail", () => {
       if (String(input) === "/api/tasks?opportunity_id=opp-1") return jsonResponse([{
         id: "task-1",
         subject: "Revisar proposta",
-        display_status: "Agendada",
+        contact_type: "Reunião",
+        duration_minutes: 30,
+        description: "Conferir condições",
+        status: "Agendada",
+        display_status: "Atrasada",
         scheduled_at: "2026-12-14T12:00:00.000Z",
+        updated_at: "2026-12-14T11:00:00.000Z",
+        context: { type: "opportunity", id: "opp-1" },
+        context_name: "Projeto Aurora",
+        contact_name: "Contato fictício",
+        contact_description: "Contato técnico",
+      }, {
+        id: "task-2",
+        subject: "Retornar sobre condições",
+        contact_type: "Ligar",
+        status: "Concluída",
+        scheduled_at: "2026-12-14T09:00:00.000Z",
+        updated_at: "2026-12-14T10:00:00.000Z",
+        context: { type: "opportunity", id: "opp-1" },
+        context_name: "Projeto Aurora",
       }]);
       return jsonResponse([]);
     });
@@ -153,6 +171,12 @@ describe("OpportunityDetail", () => {
     expect(historyPanel).not.toHaveAttribute("hidden");
     expect(tasksPanel).toHaveAttribute("hidden");
     expect(detailsPanel).toHaveAttribute("hidden");
+    expect(
+      within(historyPanel!).queryByRole("button", { name: "Tarefas" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(historyPanel!).queryByRole("link", { name: "Tarefas" }),
+    ).not.toBeInTheDocument();
     expect(within(historyPanel!).queryByText("Acompanhamentos pendentes vinculados a este registro.")).not.toBeInTheDocument();
     expect(within(historyPanel!).queryByRole("link", { name: "＋ Nova tarefa" })).not.toBeInTheDocument();
     fireEvent.keyDown(history, { key: "ArrowRight" });
@@ -162,11 +186,26 @@ describe("OpportunityDetail", () => {
     expect(history).toHaveAttribute("tabindex", "-1");
     expect(historyPanel).toHaveAttribute("hidden");
     expect(tasksPanel).not.toHaveAttribute("hidden");
-    expect(await within(tasksPanel!).findByText("Revisar proposta")).toBeInTheDocument();
+    const grid = within(await within(tasksPanel!).findByRole("table", { name: /Tarefas da oportunidade por atualização/ }));
+    expect(grid.getAllByRole("columnheader").map((header) => header.textContent))
+      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status e ações"]);
+    const [, firstRow, secondRow] = grid.getAllByRole("row");
+    const [taskCell, contextCell, dateCell, statusCell] = within(firstRow).getAllByRole("cell");
+    expect(taskCell).toHaveTextContent("Revisar proposta");
+    expect(taskCell).toHaveTextContent("Reunião · 30 min");
+    expect(taskCell).toHaveTextContent("Conferir condições");
+    expect(contextCell).toHaveTextContent("Projeto Aurora");
+    expect(contextCell).toHaveTextContent("Contato fictício");
+    expect(contextCell).toHaveTextContent("Contato técnico");
+    expect(within(contextCell).getByText("Oportunidade")).toBeVisible();
+    expect(dateCell).toHaveTextContent("14/12/2026, 09:00");
+    expect(statusCell).toHaveTextContent("Atrasada");
+    expect(secondRow).toHaveTextContent("Retornar sobre condições");
+    expect(within(secondRow).queryByRole("button")).not.toBeInTheDocument();
     expect(within(tasksPanel!).getByRole("heading", { name: "Tarefas" })).toBeInTheDocument();
-    expect(within(tasksPanel!).getByText("Agendada")).toBeInTheDocument();
-    expect(within(tasksPanel!).getByRole("link", { name: "Editar tarefa Revisar proposta" }))
+    expect(within(statusCell).getByRole("link", { name: "Editar tarefa Revisar proposta" }))
       .toHaveAttribute("href", "/tarefas/task-1/editar");
+    expect(within(statusCell).getByRole("button", { name: "Cancelar tarefa Revisar proposta" })).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith("/api/tasks?opportunity_id=opp-1", expect.any(Object));
     fireEvent.keyDown(tasks, { key: "End" });
     expect(details).toHaveFocus();
@@ -198,7 +237,8 @@ describe("OpportunityDetail", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Tarefas" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível carregar as tarefas.");
     fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
-    await waitFor(() => expect(screen.getByRole("tabpanel", { name: "Tarefas" })).toHaveTextContent("Nenhuma tarefa vinculada."));
+    expect(await screen.findByRole("heading", { name: "Nenhuma tarefa vinculada." })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Criar Tarefa" })).toBeEnabled();
     fireEvent.click(screen.getByRole("tab", { name: "Histórico" }));
     expect(await screen.findByRole("heading", { name: "Nenhum evento registrado" })).toBeInTheDocument();
   });
@@ -214,8 +254,11 @@ describe("OpportunityDetail", () => {
         return jsonResponse(taskLoads === 1 ? [] : [{
           id: "task-new",
           subject: "Validar escopo",
+          contact_type: "Tarefa",
+          status: "Agendada",
           display_status: "Agendada",
           scheduled_at: "2026-12-14T12:00:00.000Z",
+          context: { type: "opportunity", id: "opp-1" },
         }]);
       }
       if (url === "/api/tasks" && init?.method === "POST") {
@@ -230,6 +273,7 @@ describe("OpportunityDetail", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Tarefas" }));
     await screen.findByText("Nenhuma tarefa vinculada.");
     fireEvent.click(screen.getByRole("button", { name: "Criar Tarefa" }));
+    expect(screen.getByLabelText("Empresa")).toHaveAttribute("readonly");
 
     fireEvent.change(screen.getByLabelText("Assunto *"), { target: { value: "Validar escopo" } });
     fireEvent.change(screen.getByLabelText("Data e hora da interação (São Paulo) *"), { target: { value: "2026-12-20T10:00" } });

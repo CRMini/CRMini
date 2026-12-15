@@ -5,42 +5,28 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Breadcrumbs from "@/components/breadcrumbs";
 import EmptyState from "@/components/empty-state";
-import { RowActionButton, RowActionLink } from "@/components/row-action";
-import { formatBrazilDateTime, toCivilDateTimeInput } from "@/lib/brazil-date";
+import { taskContextLabels as contextLabels, useTaskContextFilters } from "@/components/task-context-filters";
+import { TaskGrid, type TaskGridRow } from "@/components/task-grid";
+import { taskTypeIcons } from "@/components/task-types";
+import { toCivilDateTimeInput } from "@/lib/brazil-date";
+import { TASK_CONTACT_TYPES, TASK_DISPLAY_STATUSES } from "@/lib/task-validation";
 
-type ContextType = "company" | "contact" | "opportunity" | "lead";
-type TaskStatus = "Agendada" | "Concluída" | "Cancelada" | "Atrasada";
-type Task = {
-  id: string;
-  contact_type: string;
-  subject: string;
-  description: string | null;
-  scheduled_at: string;
-  duration_minutes?: number | null;
-  status: TaskStatus;
-  display_status?: TaskStatus;
-  context: { type: ContextType; id: string };
+type ContextType = TaskGridRow["context"]["type"];
+type Task = TaskGridRow & {
   related_contact_id?: string | null;
-  context_name?: string | null;
-  company_name?: string | null;
-  contact_name?: string | null;
 };
 type ContextOption = {
   id: string;
   label: string;
   company_id?: string;
+  company_name?: string;
   is_active?: boolean;
 };
 type References = Record<ContextType, ContextOption[]>;
+type FieldName = "subject" | "description" | "responsible" | "scheduled_at" | "duration_minutes" | "context_id";
 
-const taskTypes = ["Tarefa", "Ligar", "Reunião", "Almoço", "Visita", "WhatsApp"];
-const statuses: TaskStatus[] = ["Agendada", "Concluída", "Cancelada", "Atrasada"];
-const contextLabels: Record<ContextType, string> = {
-  company: "Empresa",
-  contact: "Contato",
-  opportunity: "Oportunidade",
-  lead: "Lead",
-};
+const taskTypes = TASK_CONTACT_TYPES;
+const statuses = TASK_DISPLAY_STATUSES;
 const emptyReferences: References = {
   company: [],
   contact: [],
@@ -51,7 +37,8 @@ const emptyForm = {
   contact_type: "Tarefa",
   subject: "",
   description: "",
-  scheduled_at: toCivilDateTimeInput(),
+  responsible: "",
+  scheduled_at: "",
   duration_minutes: "",
   context_type: "company" as ContextType,
   context_id: "",
@@ -99,6 +86,9 @@ async function loadReferences(): Promise<References> {
         ...(typeof record.company_id === "string"
           ? { company_id: record.company_id }
           : {}),
+        ...(typeof record.company_name === "string"
+          ? { company_name: record.company_name }
+          : {}),
         ...(typeof record.is_active === "boolean"
           ? { is_active: record.is_active }
           : {}),
@@ -128,8 +118,11 @@ export default function TasksView({
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ ...emptyForm });
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string>>>({});
+  const [form, setForm] = useState(() => ({ ...emptyForm, scheduled_at: toCivilDateTimeInput() }));
   const [taskLoaded, setTaskLoaded] = useState(!isEdit);
+  const [lockedContext, setLockedContext] = useState(false);
+  const [savedTask, setSavedTask] = useState<Task | null>(null);
 
   useEffect(() => {
     if (mode !== "form") return;
@@ -143,6 +136,7 @@ export default function TasksView({
         contextType === "opportunity" ||
         contextType === "lead")
     ) {
+      setLockedContext(true);
       setForm((current) => ({
         ...current,
         context_type: contextType,
@@ -203,10 +197,12 @@ export default function TasksView({
     fetch(`/api/tasks/${taskId}`)
       .then(responseJson)
       .then((task: Task) => {
+        setSavedTask(task);
         setForm({
           contact_type: task.contact_type,
           subject: task.subject,
           description: task.description ?? "",
+          responsible: task.responsible ?? "",
           scheduled_at: toCivilDateTimeInput(new Date(task.scheduled_at)),
           duration_minutes: task.duration_minutes ? String(task.duration_minutes) : "",
           context_type: task.context.type,
@@ -230,36 +226,71 @@ export default function TasksView({
       ),
     [form.context_id, references.contact],
   );
+  const contextual = isEdit || lockedContext;
+  const currentOption = contextOptions.find((option) => option.id === form.context_id);
+  const companyName = savedTask?.company_name || currentOption?.company_name
+    || (form.context_type === "company" || form.context_type === "lead" ? currentOption?.label : "")
+    || references.company.find((option) => option.id === currentOption?.company_id)?.label
+    || "";
+  const terminal = Boolean(savedTask && savedTask.status !== "Agendada");
 
   function updateForm(field: keyof typeof emptyForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  }
+
+  function fieldClass(field: FieldName) {
+    return `form-field${fieldErrors[field] ? " has-error" : ""}`;
+  }
+
+  function fieldProps(field: FieldName) {
+    return {
+      "aria-labelledby": `task-${field}-label`,
+      "aria-invalid": fieldErrors[field] ? true : undefined,
+      "aria-describedby": fieldErrors[field] ? `task-${field}-error` : undefined,
+      onInvalid: (event: FormEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+        const message = event.currentTarget.validationMessage;
+        setFieldErrors((current) => ({ ...current, [field]: message }));
+      },
+    };
+  }
+
+  function fieldError(field: FieldName) {
+    return fieldErrors[field] && (
+      <span id={`task-${field}-error`} className="form-field-error" role="alert">{fieldErrors[field]}</span>
+    );
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (terminal || saving) return;
     setError("");
-    setSaving(true);
-    const body = {
-      contact_type: form.contact_type,
-      subject: form.subject.trim(),
-      description: form.description.trim() || undefined,
-      scheduled_at: new Date(`${form.scheduled_at}-03:00`).toISOString(),
-      ...(form.duration_minutes
-        ? { duration_minutes: Number(form.duration_minutes) }
-        : {}),
-      ...(!isEdit
-        ? {
-            context: {
-              type: form.context_type,
-              id: form.context_id,
-            },
-            ...(form.context_type === "company" && form.related_contact_id
-              ? { related_contact_id: form.related_contact_id }
-              : {}),
-          }
-        : {}),
-    };
+    const invalid: typeof fieldErrors = {};
+    if (!form.subject.trim()) invalid.subject = "Informe um assunto.";
+    if (!isEdit && (!currentOption || currentOption.is_active === false))
+      invalid.context_id = "Selecione um vínculo ativo.";
+    setFieldErrors(invalid);
+    if (Object.keys(invalid).length > 0) return;
     try {
+      setSaving(true);
+      const body = {
+        contact_type: form.contact_type,
+        subject: form.subject.trim(),
+        description: form.description.trim() || undefined,
+        responsible: form.responsible.trim() || undefined,
+        scheduled_at: new Date(`${form.scheduled_at}-03:00`).toISOString(),
+        ...(form.duration_minutes
+          ? { duration_minutes: Number(form.duration_minutes) }
+          : {}),
+        ...(!isEdit
+          ? {
+              context: { type: form.context_type, id: form.context_id },
+              ...(form.context_type === "company" && form.related_contact_id
+                ? { related_contact_id: form.related_contact_id }
+                : {}),
+            }
+          : {}),
+      };
       await responseJson(
         await fetch(isEdit ? `/api/tasks/${taskId}` : "/api/tasks", {
           method: isEdit ? "PUT" : "POST",
@@ -276,28 +307,8 @@ export default function TasksView({
     }
   }
 
-  async function changeStatus(task: Task, nextStatus: "Concluída" | "Cancelada") {
-    if (
-      nextStatus === "Cancelada" &&
-      !window.confirm(`Cancelar a tarefa “${task.subject}”?`)
-    )
-      return;
-    setError("");
-    try {
-      await responseJson(
-        await fetch(`/api/tasks/${task.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: nextStatus }),
-        }),
-      );
-      await loadTasks();
-    } catch (reason) {
-      setError((reason as Error).message);
-    }
-  }
-
-  const visibleTasks = tasks.filter((task) => {
+  const contextFilter = useTaskContextFilters(tasks);
+  const visibleTasks = contextFilter.rows.filter((task) => {
     const displayStatus = task.display_status ?? task.status;
     return (
       (!statusFilter || displayStatus === statusFilter) &&
@@ -344,9 +355,17 @@ export default function TasksView({
           </div>
           {isEdit && loading ? (
             <p role="status">Carregando tarefa...</p>
+          ) : terminal ? (
+            <p className="form-error" role="alert">Tarefa encerrada ou cancelada não pode ser alterada.</p>
           ) : !taskLoaded ? null : (
             <form className="client-form" onSubmit={submit}>
               <div className="form-grid">
+                {contextual && (
+                  <label className="form-field">
+                    Empresa vinculada
+                    <input readOnly value={companyName} />
+                  </label>
+                )}
                 <label className="form-field">
                   Tipo *
                   <select
@@ -355,41 +374,59 @@ export default function TasksView({
                     value={form.contact_type}
                     onChange={(event) => updateForm("contact_type", event.target.value)}
                   >
-                    {taskTypes.map((type) => <option key={type}>{type}</option>)}
+                    {taskTypes.map((type) => <option key={type} value={type}>{taskTypeIcons[type]} {type}</option>)}
                   </select>
                 </label>
-                <label className="form-field">
-                  Assunto *
+                <label className={fieldClass("subject")}>
+                  <span id="task-subject-label">Assunto *</span>
                   <input
+                    {...fieldProps("subject")}
                     name="subject"
                     required
                     maxLength={200}
                     value={form.subject}
                     onChange={(event) => updateForm("subject", event.target.value)}
                   />
+                  {fieldError("subject")}
                 </label>
-                <label className="form-field">
-                  Descrição
+                <label className={fieldClass("description")}>
+                  <span id="task-description-label">Descrição</span>
                   <textarea
+                    {...fieldProps("description")}
                     name="description"
                     maxLength={5000}
                     value={form.description}
                     onChange={(event) => updateForm("description", event.target.value)}
                   />
+                  {fieldError("description")}
                 </label>
-                <label className="form-field">
-                  Data e hora *
+                <label className={fieldClass("responsible")}>
+                  <span id="task-responsible-label">Responsável</span>
                   <input
+                    {...fieldProps("responsible")}
+                    name="responsible"
+                    maxLength={200}
+                    value={form.responsible}
+                    onChange={(event) => updateForm("responsible", event.target.value)}
+                  />
+                  {fieldError("responsible")}
+                </label>
+                <label className={fieldClass("scheduled_at")}>
+                  <span id="task-scheduled_at-label">Data e hora *</span>
+                  <input
+                    {...fieldProps("scheduled_at")}
                     name="scheduled_at"
                     type="datetime-local"
                     required
                     value={form.scheduled_at}
                     onChange={(event) => updateForm("scheduled_at", event.target.value)}
                   />
+                  {fieldError("scheduled_at")}
                 </label>
-                <label className="form-field">
-                  Duração (minutos)
+                <label className={fieldClass("duration_minutes")}>
+                  <span id="task-duration_minutes-label">Duração (minutos)</span>
                   <input
+                    {...fieldProps("duration_minutes")}
                     name="duration_minutes"
                     type="number"
                     min="1"
@@ -397,15 +434,17 @@ export default function TasksView({
                     value={form.duration_minutes}
                     onChange={(event) => updateForm("duration_minutes", event.target.value)}
                   />
+                  {fieldError("duration_minutes")}
                 </label>
                 <label className="form-field">
                   Contexto *
                   <select
                     value={form.context_type}
-                    disabled={isEdit}
+                    disabled={contextual}
                     required
                     onChange={(event) => {
                       const type = event.target.value as ContextType;
+                      setFieldErrors((current) => ({ ...current, context_id: undefined }));
                       setForm((current) => ({
                         ...current,
                         context_type: type,
@@ -419,13 +458,15 @@ export default function TasksView({
                     ))}
                   </select>
                 </label>
-                <label className="form-field">
-                  {contextLabels[form.context_type]} *
+                <label className={fieldClass("context_id")}>
+                  <span id="task-context_id-label">{contextLabels[form.context_type]} *</span>
                   <select
+                    {...fieldProps("context_id")}
                     value={form.context_id}
-                    disabled={isEdit || references[form.context_type].length === 0}
+                    disabled={contextual || references[form.context_type].length === 0}
                     required
                     onChange={(event) => {
+                      setFieldErrors((current) => ({ ...current, context_id: undefined }));
                       setForm((current) => ({
                         ...current,
                         context_id: event.target.value,
@@ -434,12 +475,16 @@ export default function TasksView({
                     }}
                   >
                     <option value="">Selecione</option>
+                    {contextual && form.context_id && (!currentOption || currentOption.is_active === false) && (
+                      <option value={form.context_id}>{savedTask?.context_name ?? currentOption?.label ?? "Registro vinculado"}</option>
+                    )}
                     {contextOptions
                       .filter((option) => option.is_active !== false)
                       .map((option) => (
                         <option key={option.id} value={option.id}>{option.label}</option>
                       ))}
                   </select>
+                  {fieldError("context_id")}
                 </label>
                 {form.context_type === "company" && (
                   <label className="form-field">
@@ -504,6 +549,7 @@ export default function TasksView({
                 {taskTypes.map((type) => <option key={type}>{type}</option>)}
               </select>
             </label>
+            {contextFilter.fields}
             <span className="contact-count">{visibleTasks.length} tarefa(s)</span>
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}
@@ -521,77 +567,7 @@ export default function TasksView({
               }
             />
           ) : !visibleTasks.length ? null : (
-            <section className="task-list-section" aria-label="Lista de tarefas">
-              <header className="task-list-header">
-                <span>Tarefa</span>
-                <span>Contexto</span>
-                <span>Data e hora</span>
-                <span>Status e ações</span>
-              </header>
-              <div className="contact-list">
-                {visibleTasks.map((task) => {
-                  const displayStatus = task.display_status ?? task.status;
-                  const relatedName =
-                    task.context_name ||
-                    (task.context.type === "contact"
-                      ? task.contact_name
-                      : task.company_name) ||
-                    contextLabels[task.context.type];
-                  const canUpdate = task.status === "Agendada";
-                  return (
-                    <article className="contact-row task-row" key={task.id}>
-                      <div className="contact-list-avatar" aria-hidden="true">
-                        {task.contact_type.slice(0, 1).toLocaleUpperCase("pt-BR")}
-                      </div>
-                      <div className="contact-list-person">
-                        <b>{task.subject}</b>
-                        <span>{task.contact_type}{task.duration_minutes ? ` · ${task.duration_minutes} min` : ""}</span>
-                        {task.description && <span>{task.description}</span>}
-                      </div>
-                      <div className="contact-list-company">
-                        <span>
-                          <b>{relatedName}</b>
-                          {task.context.type === "company" && task.contact_name && (
-                            <small>{task.contact_name}</small>
-                          )}
-                          <small>{contextLabels[task.context.type]}</small>
-                        </span>
-                      </div>
-                      <time className="task-date" dateTime={task.scheduled_at}>
-                        {formatBrazilDateTime(task.scheduled_at)}
-                      </time>
-                      <div className="task-row-controls">
-                        <span className="task-display-status">{displayStatus}</span>
-                        <div className="task-row-actions">
-                          <RowActionLink
-                            href={`/tarefas/${task.id}/editar`}
-                            icon="✎"
-                            label={`Editar tarefa ${task.subject}`}
-                          />
-                          {canUpdate && (
-                            <>
-                              <RowActionButton
-                                icon="✓"
-                                label={`Concluir tarefa ${task.subject}`}
-                                onClick={() => void changeStatus(task, "Concluída")}
-                                disabled={saving}
-                              />
-                              <RowActionButton
-                                icon="⊘"
-                                label={`Cancelar tarefa ${task.subject}`}
-                                tone="danger"
-                                onClick={() => void changeStatus(task, "Cancelada")}
-                                disabled={saving}
-                              />
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
+            <TaskGrid tasks={visibleTasks} label="Lista de tarefas" onChanged={loadTasks} />
           )}
         </>
       )}

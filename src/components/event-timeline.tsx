@@ -61,12 +61,16 @@ export default function EventTimeline({
   opportunityId,
   lockOpportunity = false,
   title = "Histórico",
+  taskRevision = 0,
+  hidePendingTasks = false,
 }: {
   clientId: string;
   contacts?: ContactOption[];
   opportunityId?: string;
   lockOpportunity?: boolean;
   title?: string;
+  taskRevision?: number;
+  hidePendingTasks?: boolean;
 }) {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [tasks, setTasks] = useState<TimelineTask[]>([]);
@@ -151,7 +155,7 @@ export default function EventTimeline({
   }
   useEffect(() => {
     void loadTasks();
-  }, [clientId, opportunityId]);
+  }, [clientId, opportunityId, taskRevision]);
 
   useEffect(() => {
     if (lockOpportunity) return;
@@ -559,12 +563,12 @@ export default function EventTimeline({
           ))}
         </ol>
       )}
-      {!opportunityId && (<div className="form-section-heading">
+      {!hidePendingTasks && !opportunityId && (<div className="form-section-heading">
         <div><h2>Tarefas</h2><p>Acompanhamentos pendentes vinculados a este registro.</p></div>
         <Link className="filter-button" href={`/tarefas/nova?context_type=${opportunityId ? "opportunity" : "company"}&context_id=${encodeURIComponent(opportunityId ?? clientId)}`}>＋ Nova tarefa</Link>
       </div>)}
       {!opportunityId && tasksError && <p className="form-error" role="alert">{tasksError}</p>}
-      {!opportunityId && (<ol className="event-timeline opportunity-related-tasks" tabIndex={0} aria-label="Tarefas por atualização mais recente">
+      {!hidePendingTasks && !opportunityId && (<ol className="event-timeline opportunity-related-tasks" tabIndex={0} aria-label="Tarefas por atualização mais recente">
         {tasks.filter((task) => task.status === "Agendada").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((task) => (
           <li className="event-item" key={task.id}>
             <div className="event-item-header">

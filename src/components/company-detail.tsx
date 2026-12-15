@@ -7,8 +7,7 @@ import Breadcrumbs from "@/components/breadcrumbs";
 import DetailItem from "@/components/detail-item";
 import EventTimeline from "@/components/event-timeline";
 import { LeadTaskDialog } from "@/components/lead-tasks";
-import { useLeadList } from "@/components/use-lead-list";
-import { formatBrazilDateTime } from "@/lib/brazil-date";
+import { ContextualTaskList } from "@/components/contextual-task-list";
 import { formatBrazilDate } from "@/lib/brazil-date";
 import { formatCepForDisplay, formatCnpjForDisplay } from "@/lib/masks";
 import { formatPhoneForDisplay } from "@/lib/phone";
@@ -119,12 +118,7 @@ export default function CompanyDetail({ id }: { id: string }) {
   const [taskRevision, setTaskRevision] = useState(0);
   const [activeTab, setActiveTab] = useState<DetailTab>("history");
   const tabsId = useId();
-  const tasks = useLeadList<{
-    id: string;
-    subject: string;
-    display_status: string;
-    scheduled_at: string;
-  }>(`/api/tasks?company_id=${encodeURIComponent(id)}`, taskRevision);
+  const refreshTasks = () => setTaskRevision((revision) => revision + 1);
 
   useEffect(() => {
     let active = true;
@@ -260,6 +254,8 @@ export default function CompanyDetail({ id }: { id: string }) {
             <EventTimeline
               clientId={id}
               title="Histórico de Contato"
+              taskRevision={taskRevision}
+              hidePendingTasks
               contacts={contacts.map((contact) => ({
                 id: contact.id,
                 full_name: contact.full_name,
@@ -287,46 +283,13 @@ export default function CompanyDetail({ id }: { id: string }) {
                   </button>
                 )}
               </div>
-              {tasks.failed ? (
-                <p role="alert" className="form-error">
-                  Não foi possível carregar as tarefas.{" "}
-                  <button
-                    type="button"
-                    className="text-link"
-                    onClick={tasks.reload}
-                  >
-                    Tentar novamente
-                  </button>
-                </p>
-              ) : !tasks.rows ? (
-                <p role="status">Carregando tarefas...</p>
-              ) : tasks.rows.length === 0 ? (
-                <p>Nenhuma tarefa vinculada.</p>
-              ) : (
-                <ul
-                  className="lead-entries"
-                  aria-label="Tarefas da empresa por criação, mais recentes primeiro"
-                  tabIndex={0}
-                >
-                  {tasks.rows.map((task) => (
-                    <li key={task.id}>
-                      <strong>{task.subject}</strong>
-                      <div>{task.display_status}</div>
-                      <time dateTime={task.scheduled_at}>
-                        {formatBrazilDateTime(task.scheduled_at)}
-                      </time>
-                      <div>
-                        <Link
-                          className="text-link"
-                          href={`/tarefas/${task.id}/editar`}
-                        >
-                          Editar tarefa {task.subject}
-                        </Link>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ContextualTaskList
+                url={`/api/tasks?company_id=${encodeURIComponent(id)}`}
+                revision={taskRevision}
+                label="Tarefas da empresa por atualização, mais recentes primeiro"
+                aggregate
+                onChanged={refreshTasks}
+              />
             </section>
           </div>
           <div
@@ -436,7 +399,7 @@ export default function CompanyDetail({ id }: { id: string }) {
           onClose={() => setTaskDialogOpen(false)}
           onSaved={() => {
             setTaskDialogOpen(false);
-            setTaskRevision((revision) => revision + 1);
+            refreshTasks();
           }}
         />
       )}

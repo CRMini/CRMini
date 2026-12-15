@@ -41,12 +41,14 @@ describe("diálogo de tarefa do Lead", () => {
     render(<LeadTaskDialog company={{ id: "c1", company_name: "Empresa Teste" }} onClose={vi.fn()} onSaved={vi.fn()} />);
     expect(screen.getByLabelText("Empresa")).toHaveValue("Empresa Teste");
     fireEvent.change(screen.getByLabelText("Assunto *"), { target: { value: "Retorno" } });
+    fireEvent.change(screen.getByLabelText("Responsável"), { target: { value: "  Responsável teste  " } });
     fireEvent.change(screen.getByLabelText("Data e hora da interação (São Paulo) *"), { target: { value: "2026-12-14T10:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Salvar" }));
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/tasks", expect.objectContaining({
-      method: "POST",
-      body: expect.stringContaining('"context":{"type":"company","id":"c1"}'),
-    })));
+    expect(fetchMock).toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      context: { type: "company", id: "c1" },
+      responsible: "Responsável teste",
+    });
   });
 
   it("abre em modal e separa os blocos na ordem usada pela cascata visual", () => {

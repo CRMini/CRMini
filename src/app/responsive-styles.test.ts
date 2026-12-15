@@ -342,26 +342,26 @@ describe("Responsividade dos estilos globais", () => {
     }
   });
 
-  it("empilha a linha de tarefas em duas colunas em ≤ 900px", () => {
-    // Com 5 colunas a linha de tarefas cortava o status entre 601px e 960px.
+  it("empilha as células de tarefas sem esconder o cabeçalho da tecnologia assistiva em ≤ 900px", () => {
     const taskRow = ruleInMedia("(max-width: 900px)", ".task-row");
     const columns = value(taskRow.body, "grid-template-columns") ?? "";
-    expect(columns).toBe("38px minmax(0, 1fr)");
-    expect(gridTrackCount(columns)).toBe(2);
+    expect(columns).toBe("minmax(0, 1fr)");
+    expect(gridTrackCount(columns)).toBe(1);
 
     const header = ruleInMedia("(max-width: 900px)", ".task-list-header");
-    expect(value(header.body, "display")).toBe("none");
+    expect(value(header.body, "display")).not.toBe("none");
+    expect(value(header.body, "position")).toBe("absolute");
+    expect(value(header.body, "clip-path")).toBe("inset(50%)");
 
-    const contactRow = ruleInMedia("(max-width: 900px)", ".contact-row");
-    expect(value(contactRow.body, "grid-template-columns")).not.toBe(columns);
-
-    // A regra de tarefas precisa vencer a cascata sobre `.contact-row`.
-    expect(
-      css.indexOf(".task-row {", css.indexOf(".contact-row {", 12000)),
-    ).toBeGreaterThan(css.indexOf(".contact-row {", 12000));
+    const stackedCells = ruleInMedia(
+      "(max-width: 900px)",
+      '.task-row > [role="cell"]:not(.task-row-summary)',
+    );
+    expect(gridColumn(stackedCells.body)).toBe("1");
+    expect(value(stackedCells.body, "grid-row")).toBe("auto");
   });
 
-  it("mantém os mínimos da grade base de tarefas dentro de 901px", () => {
+  it("alinha as quatro colunas da grade de tarefas e permite encolher as colunas de conteúdo", () => {
     const base = topBlocks.find((block) =>
       selectorParts(block.prelude).includes(".task-row"),
     );
@@ -369,12 +369,13 @@ describe("Responsividade dos estilos globais", () => {
     if (!base) return;
 
     const columns = value(base.body, "grid-template-columns") ?? "";
-    expect(gridTrackCount(columns)).toBe(5);
-    expect(columns).toContain("minmax(96px, 1.1fr)");
-    expect(columns).toContain("minmax(100px, 1fr)");
-    expect(columns).toContain("minmax(92px, 0.7fr)");
-    expect(columns).not.toContain("minmax(150px");
-    expect(columns).not.toContain("minmax(155px");
+    const header = topBlocks.find((block) => selectorParts(block.prelude).includes(".task-list-header"));
+    expect(value(header?.body ?? "", "grid-template-columns")).toBe(columns);
+    expect(gridTrackCount(columns)).toBe(4);
+    expect(columns.split("minmax(0, ")).toHaveLength(4);
+
+    const list = topBlocks.find((block) => selectorParts(block.prelude).includes(".task-list-section .contact-list"));
+    expect(value(list?.body ?? "", "overflow")).toBe("visible");
   });
 
   it("mantém os mínimos da linha de contato dentro de 901px", () => {

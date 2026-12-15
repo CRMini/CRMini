@@ -6,9 +6,8 @@ import Breadcrumbs from "@/components/breadcrumbs";
 import DetailItem from "@/components/detail-item";
 import EventTimeline from "@/components/event-timeline";
 import { LeadTaskDialog } from "@/components/lead-tasks";
-import { useLeadList } from "@/components/use-lead-list";
+import { ContextualTaskList } from "@/components/contextual-task-list";
 import { formatBrazilDate } from "@/lib/brazil-date";
-import { formatBrazilDateTime } from "@/lib/brazil-date";
 
 type Opportunity = {
   id: string;
@@ -84,12 +83,7 @@ export default function OpportunityDetail({ id }: { id: string }) {
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
   const [taskRevision, setTaskRevision] = useState(0);
   const tabsId = useId();
-  const tasks = useLeadList<{
-    id: string;
-    subject: string;
-    display_status: string;
-    scheduled_at: string;
-  }>(`/api/tasks?opportunity_id=${encodeURIComponent(id)}`, taskRevision);
+  const refreshTasks = () => setTaskRevision((revision) => revision + 1);
 
   useEffect(() => {
     let active = true;
@@ -200,6 +194,7 @@ export default function OpportunityDetail({ id }: { id: string }) {
               clientId={opportunity.company_id}
               opportunityId={opportunity.id}
               lockOpportunity
+              taskRevision={taskRevision}
               contacts={[
                 {
                   id: opportunity.contact_id,
@@ -216,26 +211,12 @@ export default function OpportunityDetail({ id }: { id: string }) {
                   Criar Tarefa
                 </button>
               </div>
-              {tasks.failed ? (
-                <p role="alert" className="form-error">Não foi possível carregar as tarefas.{" "}
-                  <button type="button" className="text-link" onClick={tasks.reload}>Tentar novamente</button>
-                </p>
-              ) : !tasks.rows ? (
-                <p role="status">Carregando tarefas...</p>
-              ) : tasks.rows.length === 0 ? (
-                <p>Nenhuma tarefa vinculada.</p>
-              ) : (
-                <ul className="lead-entries" aria-label="Tarefas da oportunidade por criação, mais recentes primeiro" tabIndex={0}>
-                  {tasks.rows.map((task) => (
-                    <li key={task.id}>
-                      <strong>{task.subject}</strong>
-                      <div>{task.display_status}</div>
-                      <time dateTime={task.scheduled_at}>{formatBrazilDateTime(task.scheduled_at)}</time>
-                      <div><Link className="text-link" href={`/tarefas/${task.id}/editar`}>Editar tarefa {task.subject}</Link></div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ContextualTaskList
+                url={`/api/tasks?opportunity_id=${encodeURIComponent(id)}`}
+                revision={taskRevision}
+                label="Tarefas da oportunidade por atualização, mais recentes primeiro"
+                onChanged={refreshTasks}
+              />
             </section>
           </div>
           <div id={`${tabsId}-panel-opportunity`} role="tabpanel" aria-labelledby={`${tabsId}-tab-opportunity`} tabIndex={0} hidden={activeTab !== "opportunity"} className="detail-sections">
@@ -322,7 +303,7 @@ export default function OpportunityDetail({ id }: { id: string }) {
           onClose={() => setTaskDialogOpen(false)}
           onSaved={() => {
             setTaskDialogOpen(false);
-            setTaskRevision((revision) => revision + 1);
+            refreshTasks();
           }}
         />
       )}
