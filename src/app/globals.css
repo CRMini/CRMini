@@ -935,6 +935,10 @@ td {
   font-size: 11px;
   color: #555;
 }
+.opportunity-recurring-field {
+  align-self: start;
+  min-height: 37px;
+}
 .checkbox-field input {
   accent-color: var(--accent);
 }
@@ -1651,9 +1655,7 @@ main.records-page .company-logo img {
 
 /* A listagem de oportunidades segue a hierarquia visual da tela de contatos. */
 .opportunity-filters {
-  grid-template-columns:
-    minmax(200px, 1fr) minmax(190px, 260px) minmax(170px, 220px)
-    auto;
+  grid-template-columns: minmax(0, 1fr) minmax(170px, 220px) auto auto;
 }
 .opportunity-table {
   overflow: hidden;
@@ -1670,7 +1672,7 @@ main.records-page .company-logo img {
       100px,
       0.9fr
     )
-    minmax(125px, 1.1fr) minmax(80px, auto);
+    minmax(100px, 0.9fr) minmax(125px, 1.1fr) minmax(80px, auto);
   gap: 12px;
   align-items: center;
   padding: 13px 15px;
@@ -3948,4 +3950,26 @@ main.records-page .contact-grid-owner::before {
   main.records-page .contact-row--contacts .contact-grid-actions {
     grid-column: 1;
   }
+}
+/* Oportunidades — alternância entre grade e quadro de status. */
+main.records-page .opportunity-view-switch {
+  margin: 0;
+}
+main.records-page .opportunity-kanban-card {
+  color: var(--ink);
+  text-decoration: none;
+}
+main.records-page .opportunity-kanban-card:focus-visible {
+  outline: 2px solid var(--accent);
+}
+main.records-page .opportunity-sort {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+main.records-page .opportunity-sort:focus-visible {
+  outline: 2px solid var(--accent);
 }

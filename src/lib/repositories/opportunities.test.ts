@@ -7,16 +7,18 @@ vi.hoisted(() => {
 import { getDb } from "@/lib/db";
 import { createCompany, deactivateCompany } from "./companies";
 import {
+  createOpportunityOption,
   changeOpportunityStatus,
   createOpportunity,
   getOpportunity,
+  listOpportunityOptions,
   listOpportunities,
   updateOpportunity,
 } from "./opportunities";
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM opportunity_options; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -60,6 +62,20 @@ const baseOpportunity = () => ({
   expected_close_at: "",
 });
 
+describe("catálogo de oportunidades", () => {
+  it("persiste opções não vinculadas e inclui valores legados sem duplicar", async () => {
+    expect(await createOpportunityOption("technology", "Tecnologia nova")).toBe("Tecnologia nova");
+    expect(await createOpportunityOption("service_type", "Serviço novo")).toBe("Serviço novo");
+    expect(await createOpportunityOption("technology", "Tecnologia nova")).toBeNull();
+    await createOpportunity({ ...baseOpportunity(), technology: "Tecnologia legada", service_type: "Serviço legado" });
+    expect(await createOpportunityOption("technology", "Tecnologia legada")).toBeNull();
+    expect(await listOpportunityOptions()).toEqual({
+      technology: ["Tecnologia legada", "Tecnologia nova"],
+      service_type: ["Serviço legado", "Serviço novo"],
+    });
+  });
+});
+
 describe("createOpportunity", () => {
   it("cria com valores padrão e preserva decimais como texto exato", async () => {
     const created = (await createOpportunity(baseOpportunity())) as Record<
@@ -77,6 +93,24 @@ describe("createOpportunity", () => {
     expect(created.project_hours).toBe("320");
     expect(created.expected_close_at).toBeNull();
     expect(created.loss_reason).toBeNull();
+    expect(created.recurring_revenue).toBe(0);
+  });
+
+  it("grava receita recorrente e preserva o valor quando ausente na edição", async () => {
+    const created = await createOpportunity({ ...baseOpportunity(), recurring_revenue: 1 });
+    expect(created?.recurring_revenue).toBe(1);
+    const updated = await updateOpportunity(created!.id, {
+      name: "Projeto revisado",
+      company_id: companyId,
+      contact_id: contactId,
+    });
+    expect(updated?.recurring_revenue).toBe(1);
+    expect((await updateOpportunity(created!.id, {
+      company_id: companyId,
+      contact_id: contactId,
+      recurring_revenue: 0,
+    }))?.recurring_revenue).toBe(0);
+    await expect(createOpportunity({ ...baseOpportunity(), recurring_revenue: 2 })).rejects.toThrow(/recurring_revenue/);
   });
 
   it("usa a data civil atual como abertura padrão", async () => {

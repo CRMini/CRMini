@@ -90,6 +90,17 @@ describe("POST /api/opportunities", () => {
     createOpportunity.mockReset();
   });
 
+  it("valida a receita recorrente e repassa o indicador à persistência", async () => {
+    const invalid = await POST(postRequest({ ...validOpportunity(), recurring_revenue: "1" }));
+    expect(invalid.status).toBe(400);
+    await expect(invalid.json()).resolves.toEqual({ error: "Receita recorrente inválida." });
+    expect(createOpportunity).not.toHaveBeenCalled();
+    createOpportunity.mockResolvedValue({ id: "opp-1", recurring_revenue: 1 });
+    const valid = await POST(postRequest({ ...validOpportunity(), recurring_revenue: 1 }));
+    expect(valid.status).toBe(201);
+    expect(createOpportunity).toHaveBeenCalledWith(expect.objectContaining({ recurring_revenue: 1 }));
+  });
+
   it("retorna 400 para corpo JSON malformado", async () => {
     const response = await POST(rawPostRequest("não é json"));
 

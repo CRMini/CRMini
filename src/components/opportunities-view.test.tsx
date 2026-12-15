@@ -40,6 +40,111 @@ afterEach(() => {
 });
 
 describe("Lista de oportunidades", () => {
+  it("formata valor em centavos, aceita novas opções e salva receita recorrente", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) === "/api/companies") return ok([{ id: "company-1", company_name: "Empresa Exemplo", is_active: true, contacts: [{ id: "contact-1", full_name: "Pessoa Exemplo" }] }]);
+      if (String(input) === "/api/opportunities/options" && init?.method === "POST") {
+        const { name } = JSON.parse(String(init.body));
+        return ok({ name });
+      }
+      if (init?.method === "POST") return ok({ id: "opp-1" });
+      return ok([]);
+    });
+    render(<OpportunitiesView mode="form" />);
+    await screen.findByRole("option", { name: "Empresa Exemplo" });
+    const recurringCheckbox = screen.getByLabelText("Receita recorrente");
+    expect(recurringCheckbox.closest(".opportunity-recurring-field")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Nome/), { target: { value: "Projeto novo" } });
+    fireEvent.change(screen.getByLabelText(/Empresa/), { target: { value: "company-1" } });
+    fireEvent.change(screen.getByLabelText(/Contato/), { target: { value: "contact-1" } });
+    for (const [label, name] of [["Tecnologia", "Tecnologia nova"], ["Tipo do serviço", "Serviço novo"]]) {
+      fireEvent.click(screen.getAllByRole("button", { name: "+ Adicionar opção" })[label === "Tecnologia" ? 0 : 1]);
+      fireEvent.change(screen.getByRole("textbox", { name: `Nova opção para ${label}` }), { target: { value: name } });
+      fireEvent.click(screen.getByRole("button", { name: "Salvar opção" }));
+      await waitFor(() => expect(screen.getByLabelText(label)).toHaveValue(name));
+    }
+    fireEvent.change(screen.getByLabelText("Valor (BRL)"), { target: { value: "123456" } });
+    expect(screen.getByLabelText("Valor (BRL)")).toHaveValue("1.234,56");
+    fireEvent.click(screen.getByLabelText("Receita recorrente"));
+    fireEvent.click(screen.getByRole("button", { name: "Cadastrar oportunidade" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
+    const request = fetchMock.mock.calls.find(([input, init]) => String(input) === "/api/opportunities" && init?.method === "POST");
+    expect(JSON.parse(String(request?.[1]?.body))).toMatchObject({
+      technology: "Tecnologia nova", service_type: "Serviço novo",
+      value: "1234.56", currency: "BRL", recurring_revenue: 1,
+    });
+  });
+  it("ordena por previsão de fechamento e alterna para Kanban sem mudar o status", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input) === "/api/companies" ? ok([]) : ok([
+        { id: "late", name: "Projeto Posterior", company_name: "Empresa B", contact_name: "Pessoa B", status: "Proposta", expected_close_at: "2026-12-10", opened_at: "2026-10-01" },
+        { id: "early", name: "Projeto Anterior", company_name: "Empresa A", contact_name: "Pessoa A", status: "Em andamento", expected_close_at: "2026-11-01", opened_at: "2026-10-02" },
+      ]),
+    );
+    render(<OpportunitiesView />);
+    await screen.findByText("Projeto Posterior");
+    expect(screen.queryByLabelText("Filtrar por empresa")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("group", { name: "Visualização das oportunidades" }).parentElement)
+      .toHaveClass("contact-filters");
+    const table = screen.getByRole("table", { name: "Lista de oportunidades" });
+    expect(table.querySelectorAll(".opportunity-table-row")[0]).toHaveTextContent("Projeto Anterior");
+    fireEvent.click(screen.getByRole("button", { name: /Previsão de fechamento/ }));
+    expect(table.querySelectorAll(".opportunity-table-row")[0]).toHaveTextContent("Projeto Posterior");
+    fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
+    expect(screen.getByRole("button", { name: "Kanban" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("region", { name: "Kanban de oportunidades" })).toHaveTextContent("Projeto Anterior");
+    expect(screen.getByRole("link", { name: /Projeto Posterior/ })).toHaveAttribute("href", "/oportunidades/late");
+  });
+  it("mostra a moeda real dos valores no Kanban", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input) === "/api/opportunities" ? ok([
+        { id: "usd", name: "Projeto dólar", company_name: "Empresa A", contact_name: "Pessoa A", status: "Proposta", value: "1234.56", currency: "USD" },
+        { id: "brl", name: "Projeto real", company_name: "Empresa B", contact_name: "Pessoa B", status: "Ganha", value: "20.00", currency: "BRL" },
+      ]) : ok([]),
+    );
+    render(<OpportunitiesView />);
+    await screen.findByText("Projeto dólar");
+    fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
+    expect(screen.getByRole("link", { name: /Projeto dólar/ })).toHaveTextContent("USD 1.234,56");
+    expect(screen.getByRole("link", { name: /Projeto real/ })).toHaveTextContent("BRL 20,00");
+  });
+  it("usa o quadro rolável de Leads, mantém filtros e permite abrir cartões pelo teclado", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input) === "/api/opportunities" ? ok([
+        { id: "first", name: "Projeto A", company_name: "Empresa A", contact_name: "Pessoa A", status: "Em andamento" },
+        { id: "second", name: "Projeto B", company_name: "Empresa B", contact_name: "Pessoa B", status: "Proposta" },
+      ]) : ok([]),
+    );
+    render(<OpportunitiesView />);
+    await screen.findByText("Projeto A");
+    fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
+    const board = screen.getByRole("region", { name: "Kanban de oportunidades" });
+    expect(board).toHaveClass("lead-kanban");
+    expect(board).toHaveAttribute("tabindex", "0");
+    board.focus();
+    expect(board).toHaveFocus();
+    expect(board.querySelectorAll(".lead-kanban-column")).toHaveLength(6);
+    expect(board.querySelectorAll(".lead-kanban-card")).toHaveLength(2);
+    expect(screen.getByRole("region", { name: "Aceite da proposta" })).toHaveTextContent(
+      "Nenhuma oportunidade neste status.",
+    );
+    const card = screen.getByRole("link", { name: /Projeto A/ });
+    card.focus();
+    expect(card).toHaveFocus();
+    expect(card).toHaveAttribute("href", "/oportunidades/first");
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por status" }), {
+      target: { value: "Proposta" },
+    });
+    expect(screen.getByRole("button", { name: "Kanban" })).toHaveAttribute("aria-pressed", "true");
+    expect(board.querySelectorAll(".lead-kanban-card")).toHaveLength(1);
+    expect(board).not.toHaveTextContent("Projeto A");
+    expect(board).toHaveTextContent("Projeto B");
+    fireEvent.click(screen.getByRole("button", { name: "Grid" }));
+    expect(screen.queryByRole("region", { name: "Kanban de oportunidades" })).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Filtrar por status" })).toHaveValue("Proposta");
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(0);
+  });
   it("mostra carregamento sem exibir o vazio enquanto a primeira resposta está pendente", async () => {
     const pending: ((response: Response) => void)[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(

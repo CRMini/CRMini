@@ -116,6 +116,7 @@ describe("getDb com CRM_RESOURCES_DIR", () => {
       "lead_status_history",
       "leads",
       "opportunities",
+      "opportunity_options",
       "schema_migrations",
       "segments",
       "task_contact_associations",

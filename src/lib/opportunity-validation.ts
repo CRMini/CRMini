@@ -25,6 +25,8 @@ export const OPPORTUNITY_CURRENCIES = ["BRL", "USD", "EUR", "PES"] as const;
 export function validateOpportunityFields(
   body: Record<string, unknown>,
 ): string | null {
+  if (body.recurring_revenue !== undefined && body.recurring_revenue !== 0 && body.recurring_revenue !== 1)
+    return "Receita recorrente inválida.";
   if (typeof body.name !== "string" || !body.name.trim())
     return "Informe o nome da oportunidade.";
   if (

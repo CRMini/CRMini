@@ -10,6 +10,7 @@ const fields = [
   "value",
   "currency",
   "service_type",
+  "recurring_revenue",
   "resources",
   "budget",
   "budget_currency",
@@ -26,6 +27,28 @@ const fields = [
 // Campos monetários/horas ficam em TEXT com decimal canônico para preservar a
 // precisão que o NUMERIC do PostgreSQL garantia (ex.: "1234.56").
 const decimalFields = new Set(["value", "budget", "project_hours"]);
+
+export async function listOpportunityOptions() {
+  const db = getDb();
+  const options = { technology: [] as string[], service_type: [] as string[] };
+  for (const type of ["technology", "service_type"] as const) {
+    const rows = db.prepare(
+      `SELECT name FROM opportunity_options WHERE type = ?
+       UNION SELECT ${type} AS name FROM opportunities WHERE ${type} IS NOT NULL AND ${type} <> ''`,
+    ).all(type) as { name: string }[];
+    options[type] = rows.map((row) => row.name).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }
+  return options;
+}
+
+export async function createOpportunityOption(type: "technology" | "service_type", name: string) {
+  const db = getDb();
+  if (db.prepare(`SELECT 1 FROM opportunities WHERE ${type} = ? LIMIT 1`).get(name)) return null;
+  const result = db.prepare(
+    "INSERT OR IGNORE INTO opportunity_options (id, type, name) VALUES (?, ?, ?)",
+  ).run(randomUUID(), type, name);
+  return result.changes ? name : null;
+}
 
 function normalizeField(field: string, value: unknown) {
   if (value === "" || value === undefined || value === null) return null;
@@ -124,6 +147,8 @@ export async function getOpportunity(
 }
 
 export const sqliteOpportunitiesRepository: OpportunitiesRepository = {
+  listOpportunityOptions,
+  createOpportunityOption,
   listOpportunities,
   createOpportunity,
   changeOpportunityStatus,

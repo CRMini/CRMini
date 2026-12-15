@@ -8,6 +8,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { formatBrazilDate, getBrazilDateString } from "@/lib/brazil-date";
 import { matchesSearch } from "@/lib/search-match";
 import { toProjectHours } from "@/lib/project-time";
+import OpportunityOptionField from "@/components/opportunity-option-field";
 
 type Company = {
   id: string;
@@ -37,6 +38,7 @@ type Opportunity = {
   customer_need?: string | null;
   offered_solution?: string | null;
   project_hours?: string | null;
+  recurring_revenue?: number;
 };
 const statuses = [
   "Em andamento",
@@ -48,6 +50,18 @@ const statuses = [
 ];
 const reasons = ["Preço", "Prazo", "Tecnologia", "Solução"];
 const currencies = ["BRL", "USD", "EUR", "PES"];
+function formatCurrencyInput(value: string) {
+  const digits = value.replace(/\D/g, "").slice(0, 15);
+  return (Number(digits || "0") / 100).toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+function canonicalCurrency(value: string) {
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  return `${digits.slice(0, -2) || "0"}.${digits.slice(-2).padStart(2, "0")}`;
+}
 export default function OpportunitiesView({
   mode = "list",
   id,
@@ -58,6 +72,7 @@ export default function OpportunitiesView({
   const router = useRouter();
   const [companies, setCompanies] = useState<Company[]>([]),
     [items, setItems] = useState<Opportunity[]>([]),
+    [savedOptions, setSavedOptions] = useState({ technology: [] as string[], service_type: [] as string[] }),
     [record, setRecord] = useState<Opportunity | null>(null),
     [loading, setLoading] = useState(mode === "list"),
     [recordLoading, setRecordLoading] = useState(mode === "edit"),
@@ -69,9 +84,14 @@ export default function OpportunitiesView({
     [contactId, setContactId] = useState(""),
     [status, setStatus] = useState(statuses[0]),
     [search, setSearch] = useState(""),
-    [filterCompany, setFilterCompany] = useState(""),
     [filterStatus, setFilterStatus] = useState(""),
-    [openedAt, setOpenedAt] = useState("");
+    [openedAt, setOpenedAt] = useState(""),
+    [view, setView] = useState<"grid" | "kanban">("grid"),
+    [closeSort, setCloseSort] = useState<"asc" | "desc">("asc"),
+    [valueInput, setValueInput] = useState(""),
+    [budgetInput, setBudgetInput] = useState(""),
+    [currency, setCurrency] = useState("BRL"),
+    [budgetCurrency, setBudgetCurrency] = useState("BRL");
   async function refresh() {
     setLoading(true);
     try {
@@ -88,7 +108,15 @@ export default function OpportunitiesView({
         .then((r) => r.json())
         .then(setCompanies),
     ];
-    if (mode === "list") requests.push(refresh());
+    requests.push(refresh());
+    requests.push(fetch("/api/opportunities/options").then(async (response) => {
+      if (!response.ok) throw new Error("Não foi possível carregar as opções.");
+      const options = await response.json();
+      setSavedOptions({
+        technology: Array.isArray(options.technology) ? options.technology : [],
+        service_type: Array.isArray(options.service_type) ? options.service_type : [],
+      });
+    }));
     Promise.all(requests).catch((e: Error) => setError(e.message));
   }, [mode]);
 
@@ -112,6 +140,10 @@ export default function OpportunitiesView({
         setContactId(data.contact_id || "");
         setStatus(data.status || statuses[0]);
         setOpenedAt(String(data.opened_at || "").slice(0, 10));
+        setValueInput(data.value == null ? "" : Number(data.value).toLocaleString("pt-BR", { minimumFractionDigits: 2 }));
+        setBudgetInput(data.budget == null ? "" : Number(data.budget).toLocaleString("pt-BR", { minimumFractionDigits: 2 }));
+        setCurrency(data.currency ?? "BRL");
+        setBudgetCurrency(data.budget_currency ?? "BRL");
       })
       .catch((reason: Error) => {
         if (active) setError(reason.message);
@@ -139,9 +171,20 @@ export default function OpportunitiesView({
         `${item.name} ${item.company_name} ${item.contact_name}`,
         search,
       ) &&
-      (!filterCompany || filterCompany === item.company_id) &&
       (!filterStatus || item.status === filterStatus),
   );
+  const sorted = [...filtered].sort((left, right) => {
+    if (!left.expected_close_at) return right.expected_close_at ? 1 : 0;
+    if (!right.expected_close_at) return -1;
+    return closeSort === "asc"
+      ? left.expected_close_at.localeCompare(right.expected_close_at)
+      : right.expected_close_at.localeCompare(left.expected_close_at);
+  });
+  const technologies = Array.from(new Set([...savedOptions.technology, ...items.map((item) => item.technology).filter((value): value is string => Boolean(value))]));
+  const services = Array.from(new Set([...savedOptions.service_type, ...items.map((item) => item.service_type).filter((value): value is string => Boolean(value))]));
+  function addOption(type: "technology" | "service_type", value: string) {
+    setSavedOptions((current) => ({ ...current, [type]: [...current[type], value] }));
+  }
   async function changeStatus(item: Opportunity, next: string) {
     const loss_reason =
       next === "Perdida"
@@ -176,6 +219,11 @@ export default function OpportunitiesView({
       toProjectHours(form.get("project_time") as string, durationUnit) ?? "",
     );
     delete data.project_time;
+    data.value = canonicalCurrency(valueInput);
+    data.budget = canonicalCurrency(budgetInput);
+    data.currency = currency;
+    data.budget_currency = data.budget ? budgetCurrency : "";
+    data.recurring_revenue = form.has("recurring_revenue") ? "1" : "0";
     data.contact_id = contactId;
     if (!data.opened_at) data.opened_at = getBrazilDateString();
     if (data.status !== "Perdida") data.loss_reason = "";
@@ -187,7 +235,7 @@ export default function OpportunitiesView({
         {
           method: editing ? "PUT" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
+          body: JSON.stringify({ ...data, recurring_revenue: Number(data.recurring_revenue) }),
         },
       );
       const result = await response.json();
@@ -332,41 +380,25 @@ export default function OpportunitiesView({
                   ))}
                 </select>
               </label>
+              <OpportunityOptionField label="Tecnologia" name="technology" initialValue={record?.technology ?? ""} options={technologies} onCreated={(value) => addOption("technology", value)} />
               <label className="form-field">
-                Tecnologia
+                Valor ({currency})
                 <input
-                  name="technology"
-                  defaultValue={record?.technology ?? ""}
-                />
-              </label>
-              <label className="form-field">
-                Valor
-                <input
-                  name="value"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  defaultValue={record?.value ?? ""}
+                  inputMode="numeric"
+                  value={valueInput}
+                  onChange={(event) => setValueInput(formatCurrencyInput(event.target.value))}
                 />
               </label>
               <label className="form-field">
                 Moeda do valor
-                <select
-                  name="currency"
-                  defaultValue={record?.currency ?? "BRL"}
-                >
-                  {currencies.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
+                <select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+                  {currencies.map((option) => <option key={option}>{option}</option>)}
                 </select>
               </label>
-              <label className="form-field">
-                Tipo do serviço
-                <input
-                  name="service_type"
-                  placeholder="Suporte, implantação..."
-                  defaultValue={record?.service_type ?? ""}
-                />
+              <OpportunityOptionField label="Tipo do serviço" name="service_type" initialValue={record?.service_type ?? ""} options={services} onCreated={(value) => addOption("service_type", value)} />
+              <label className="checkbox-field opportunity-recurring-field">
+                <input type="checkbox" name="recurring_revenue" defaultChecked={record?.recurring_revenue === 1} />
+                Receita recorrente
               </label>
               <label className="form-field">
                 Recursos
@@ -376,25 +408,17 @@ export default function OpportunitiesView({
                 />
               </label>
               <label className="form-field">
-                Orçamento da empresa
+                Orçamento da empresa ({budgetCurrency})
                 <input
-                  name="budget"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  defaultValue={record?.budget ?? ""}
+                  inputMode="numeric"
+                  value={budgetInput}
+                  onChange={(event) => setBudgetInput(formatCurrencyInput(event.target.value))}
                 />
               </label>
               <label className="form-field">
                 Moeda do budget
-                <select
-                  name="budget_currency"
-                  defaultValue={record?.budget_currency ?? ""}
-                >
-                  <option value="">—</option>
-                  {currencies.map((c) => (
-                    <option key={c}>{c}</option>
-                  ))}
+                <select value={budgetCurrency} onChange={(event) => setBudgetCurrency(event.target.value)}>
+                  {currencies.map((option) => <option key={option}>{option}</option>)}
                 </select>
               </label>
               <label className="form-field">
@@ -512,21 +536,6 @@ export default function OpportunitiesView({
               onChange={(e) => setSearch(e.target.value)}
             />
             <label>
-              <span>Empresa</span>
-              <select
-                aria-label="Filtrar por empresa"
-                value={filterCompany}
-                onChange={(e) => setFilterCompany(e.target.value)}
-              >
-                <option value="">Todos</option>
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.company_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
               <span>Status</span>
               <select
                 aria-label="Filtrar por status"
@@ -542,6 +551,10 @@ export default function OpportunitiesView({
             <span className="contact-count">
               {filtered.length} oportunidade(s)
             </span>
+            <div className="opportunity-view-switch lead-view-toggle" role="group" aria-label="Visualização das oportunidades">
+              <button type="button" className="filter-button" aria-pressed={view === "grid"} onClick={() => setView("grid")}>Grid</button>
+              <button type="button" className="filter-button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}>Kanban</button>
+            </div>
           </div>
           {error && (
             <p className="form-error" role="alert">
@@ -559,6 +572,23 @@ export default function OpportunitiesView({
                 </Link>
               }
             />
+          ) : view === "kanban" ? (
+            <div className="opportunity-kanban lead-kanban" role="region" aria-label="Kanban de oportunidades" tabIndex={0}>
+              {statuses.map((stage) => (
+                <section key={stage} className="opportunity-kanban-column lead-kanban-column" aria-label={stage}>
+                  <h2>{stage} ({filtered.filter((item) => item.status === stage).length})</h2>
+                  {!filtered.some((item) => item.status === stage) && <p>Nenhuma oportunidade neste status.</p>}
+                  {sorted.filter((item) => item.status === stage).map((item) => (
+                    <Link className="opportunity-kanban-card lead-kanban-card" key={item.id} href={`/oportunidades/${item.id}`}>
+                      <b>{item.name}</b>
+                      <span>{item.company_name} · {item.contact_name}</span>
+                      <span>Previsão: {formatBrazilDate(item.expected_close_at)}</span>
+                      {item.value && <span>{item.currency} {Number(item.value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>}
+                    </Link>
+                  ))}
+                </section>
+              ))}
+            </div>
           ) : (
             <div
               className="opportunity-table"
@@ -571,12 +601,17 @@ export default function OpportunitiesView({
                 <span role="columnheader">Tecnologia</span>
                 <span role="columnheader">Empresa</span>
                 <span role="columnheader">Contato</span>
-                <span role="columnheader">Status</span>
                 <span role="columnheader">Valor</span>
-                <span role="columnheader">Abertura / previsão</span>
+                <span role="columnheader">Abertura</span>
+                <span role="columnheader">
+                  <button type="button" className="opportunity-sort" onClick={() => setCloseSort((sort) => sort === "asc" ? "desc" : "asc")}>
+                    Previsão de fechamento {closeSort === "asc" ? "↑" : "↓"}
+                  </button>
+                </span>
+                <span role="columnheader">Status</span>
                 <span role="columnheader">Ações</span>
               </div>
-              {filtered.map((o) => (
+              {sorted.map((o) => (
                 <article
                   className="opportunity-table-row"
                   role="row"
@@ -609,30 +644,22 @@ export default function OpportunitiesView({
                   <span role="cell" data-label="Contato">
                     {o.contact_name}
                   </span>
-                  <label
-                    className="opportunity-status"
-                    role="cell"
-                    data-label="Status"
-                  >
-                    <select
-                      aria-label={`Status de ${o.name}`}
-                      value={o.status}
-                      onChange={(e) => changeStatus(o, e.target.value)}
-                    >
-                      {statuses.map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </select>
-                  </label>
                   <span role="cell" data-label="Valor">
                     {o.value == null
                       ? "—"
                       : `${o.currency} ${Number(o.value).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`}
                   </span>
-                  <span role="cell" data-label="Abertura / previsão">
-                    {formatBrazilDate(o.opened_at)} /{" "}
+                  <span role="cell" data-label="Abertura">
+                    {formatBrazilDate(o.opened_at)}
+                  </span>
+                  <span role="cell" data-label="Previsão de fechamento">
                     {formatBrazilDate(o.expected_close_at)}
                   </span>
+                  <label className="opportunity-status" role="cell" data-label="Status">
+                    <select aria-label={`Status de ${o.name}`} value={o.status} onChange={(e) => changeStatus(o, e.target.value)}>
+                      {statuses.map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </label>
                   <span
                     className="opportunity-row-actions"
                     role="cell"

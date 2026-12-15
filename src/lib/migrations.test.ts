@@ -129,6 +129,25 @@ function backupFiles(dir: string) {
   return fs.readdirSync(dir).filter((file) => file.includes(".bak-"));
 }
 
+describe("migration 014: catálogo de oportunidades", () => {
+  it("cria catálogo no banco existente sem modificar valores históricos", () => {
+    const db = new Database(":memory:");
+    try {
+      db.exec("CREATE TABLE opportunities (id TEXT PRIMARY KEY, technology TEXT, service_type TEXT)");
+      db.prepare("INSERT INTO opportunities (id, technology, service_type) VALUES (?, ?, ?)").run("opp-1", "Legado", "Serviço legado");
+      const sql = fs.readFileSync(path.join(COMPANIES_MIGRATION_DIR, "014_opportunity_options.sql"), "utf8");
+      db.exec(sql);
+      expect(tableExists(db, "opportunity_options")).toBe(true);
+      db.prepare("INSERT INTO opportunity_options (id, type, name) VALUES (?, ?, ?)").run("opt-1", "technology", "Novo");
+      expect(() => db.prepare("INSERT INTO opportunity_options (id, type, name) VALUES (?, ?, ?)").run("opt-2", "technology", "Novo")).toThrow();
+      expect(() => db.prepare("INSERT INTO opportunity_options (id, type, name) VALUES (?, ?, ?)").run("opt-3", "inválido", "Novo")).toThrow();
+      expect(db.prepare("SELECT technology, service_type FROM opportunities WHERE id = ?").get("opp-1")).toEqual({ technology: "Legado", service_type: "Serviço legado" });
+    } finally {
+      db.close();
+    }
+  });
+});
+
 function createLegacyTasksDatabase(db: SqliteDatabase) {
   db.pragma("foreign_keys = ON");
   db.exec(`
@@ -1602,6 +1621,8 @@ describe("CLI de migrations", () => {
       { version: "010" },
       { version: "011" },
       { version: "012" },
+      { version: "013" },
+      { version: "014" },
     ]);
     expect(tableExists(db, "app_settings")).toBe(true);
     expect(tableExists(db, "events")).toBe(true);

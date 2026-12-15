@@ -123,6 +123,8 @@ export interface ContactsRepository {
 }
 
 export interface OpportunitiesRepository {
+  listOpportunityOptions(): Promise<{ technology: string[]; service_type: string[] }>;
+  createOpportunityOption(type: "technology" | "service_type", name: string): Promise<string | null>;
   listOpportunities(
     query: string | null,
     companyId: string | null,

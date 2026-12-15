@@ -112,6 +112,9 @@ export async function PUT(
       { error: "Informe nome, cliente e contato." },
       { status: 400 },
     );
+  if (companyBody.recurring_revenue !== undefined &&
+      companyBody.recurring_revenue !== 0 && companyBody.recurring_revenue !== 1)
+    return NextResponse.json({ error: "Receita recorrente inválida." }, { status: 400 });
   const statuses = [
       "Em andamento",
       "Desenvolvimento",

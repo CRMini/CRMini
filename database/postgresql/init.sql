@@ -114,6 +114,13 @@ CREATE INDEX IF NOT EXISTS companies_company_name_idx ON companies(company_name)
 -- events. O PostgreSQL aceita um índice único como alvo de FK.
 CREATE UNIQUE INDEX IF NOT EXISTS contacts_id_company_id_uidx ON contacts(id, company_id);
 
+CREATE TABLE IF NOT EXISTS opportunity_options (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL CHECK (type IN ('technology', 'service_type')),
+  name TEXT NOT NULL,
+  UNIQUE (type, name)
+);
+
 CREATE TABLE IF NOT EXISTS opportunities (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -123,6 +130,7 @@ CREATE TABLE IF NOT EXISTS opportunities (
   value TEXT,
   currency TEXT NOT NULL DEFAULT 'BRL' CHECK (currency IN ('BRL','USD','EUR','PES')),
   service_type TEXT,
+  recurring_revenue INTEGER NOT NULL DEFAULT 0 CHECK (recurring_revenue IN (0, 1)),
   resources TEXT,
   budget TEXT,
   budget_currency TEXT CHECK (budget_currency IS NULL OR budget_currency IN ('BRL','USD','EUR','PES')),

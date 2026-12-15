@@ -42,6 +42,20 @@ const validUpdate = () => ({
   currency: "BRL",
 });
 
+describe("receita recorrente na edição", () => {
+  it("rejeita valor inválido e aceita 0/1 sem substituir campos ausentes", async () => {
+    updateOpportunity.mockReset();
+    const invalid = await PUT(jsonRequest("PUT", { ...validUpdate(), recurring_revenue: true }), params);
+    expect(invalid.status).toBe(400);
+    await expect(invalid.json()).resolves.toEqual({ error: "Receita recorrente inválida." });
+    expect(updateOpportunity).not.toHaveBeenCalled();
+    updateOpportunity.mockResolvedValue({ id: "opp-1", recurring_revenue: 0 });
+    const valid = await PUT(jsonRequest("PUT", { ...validUpdate(), recurring_revenue: 0 }), params);
+    expect(valid.status).toBe(200);
+    expect(updateOpportunity).toHaveBeenCalledWith("opp-1", expect.objectContaining({ recurring_revenue: 0 }));
+  });
+});
+
 describe("GET /api/opportunities/[id]", () => {
   beforeEach(() => {
     getOpportunity.mockReset();

@@ -20,6 +20,7 @@ const fields = [
   "value",
   "currency",
   "service_type",
+  "recurring_revenue",
   "resources",
   "budget",
   "budget_currency",
@@ -36,6 +37,29 @@ const fields = [
 // Campos monetários/horas ficam em TEXT com decimal canônico para preservar a
 // precisão (ex.: "1234.56").
 const decimalFields = new Set(["value", "budget", "project_hours"]);
+
+export async function listOpportunityOptions() {
+  const options = { technology: [] as string[], service_type: [] as string[] };
+  for (const type of ["technology", "service_type"] as const) {
+    const result = await getPostgresPool().query<{ name: string }>(
+      `SELECT name FROM opportunity_options WHERE type = $1
+       UNION SELECT ${type} AS name FROM opportunities WHERE ${type} IS NOT NULL AND ${type} <> ''`,
+      [type],
+    );
+    options[type] = result.rows.map((row) => row.name).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }
+  return options;
+}
+
+export async function createOpportunityOption(type: "technology" | "service_type", name: string) {
+  const result = await getPostgresPool().query<{ name: string }>(
+    `INSERT INTO opportunity_options (id, type, name)
+     SELECT $1, $2, $3 WHERE NOT EXISTS (SELECT 1 FROM opportunities WHERE ${type} = $3)
+     ON CONFLICT (type, name) DO NOTHING RETURNING name`,
+    [randomUUID(), type, name],
+  );
+  return result.rows[0]?.name ?? null;
+}
 
 function normalizeField(field: string, value: unknown) {
   if (value === "" || value === undefined || value === null) return null;
@@ -149,6 +173,8 @@ export async function getOpportunity(
 }
 
 export const postgresOpportunitiesRepository: OpportunitiesRepository = {
+  listOpportunityOptions,
+  createOpportunityOption,
   listOpportunities,
   createOpportunity,
   changeOpportunityStatus,

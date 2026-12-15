@@ -1,5 +1,13 @@
 import { getRepositories } from "./registry";
 
+export function listOpportunityOptions() {
+  return getRepositories().opportunities.listOpportunityOptions();
+}
+
+export function createOpportunityOption(type: "technology" | "service_type", name: string) {
+  return getRepositories().opportunities.createOpportunityOption(type, name);
+}
+
 export function listOpportunities(
   query: string | null,
   companyId: string | null,
