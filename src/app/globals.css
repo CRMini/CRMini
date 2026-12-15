@@ -1873,44 +1873,51 @@ main.records-page .company-logo img {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px #3986531c;
 }
+/* A grade de tarefas só rola quando as cinco colunas não cabem. */
+.task-list-section {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+}
+.task-list-section:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .task-list-header,
 .task-row {
   display: grid;
   grid-template-columns:
-    minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.8fr) 112px;
+    minmax(0, 1.7fr) minmax(0, 1.2fr) minmax(0, 0.8fr) minmax(0, 0.65fr)
+    124px;
+  min-width: 540px;
+  padding-inline: 17px;
   gap: 14px;
   align-items: center;
 }
 .task-list-header {
-  padding: 10px 17px;
+  padding-block: 10px;
   background: #f5f7f4;
-  border: 1px solid var(--line);
-  border-bottom: 0;
-  border-radius: 7px 7px 0 0;
+  border-bottom: 1px solid var(--line);
   color: #777;
   font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.35px;
 }
-.task-list-header span:first-child {
-  padding-inline-start: 54px;
-}
 .task-list-header span:last-child {
   text-align: end;
-}
-.task-list-section .contact-list {
-  border-radius: 0 0 7px 7px;
-  overflow: visible;
 }
 main.records-page .task-filters {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .task-row > [role="cell"] {
+  grid-area: auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.task-row-summary {
+.task-row > .task-row-summary {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -1920,16 +1927,12 @@ main.records-page .task-filters {
 }
 .task-row .contact-list-person > span,
 .task-row .contact-list-company small {
+  overflow: visible;
   white-space: normal;
 }
 .task-date {
   font-size: 11px;
   color: #666;
-}
-.task-row-controls {
-  display: grid;
-  justify-items: end;
-  gap: 7px;
 }
 .task-display-status {
   color: #555e55;
@@ -1940,41 +1943,9 @@ main.records-page .task-filters {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  flex-wrap: wrap;
   gap: 5px;
 }
 @media (max-width: 900px) {
-  .task-list-header {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .task-list-section .contact-list {
-    border-radius: 7px;
-  }
-  .task-row {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 13px;
-    gap: 9px;
-  }
-  .task-row > [role="cell"]:not(.task-row-summary) {
-    grid-column: 1;
-    grid-row: auto;
-    padding-inline-start: 49px;
-  }
-  .task-row-summary {
-    gap: 9px;
-  }
-  .task-row-controls {
-    justify-items: start;
-  }
-  .task-row-actions {
-    justify-content: flex-start;
-  }
   main.records-page .task-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1982,9 +1953,6 @@ main.records-page .task-filters {
 @media (max-width: 600px) {
   main.records-page .task-filters {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .task-row > [role="cell"]:not(.task-row-summary) {
-    padding-inline-start: 45px;
   }
 }
 /* Navegação global fixa, sem conteúdo promocional nem rolagem própria. */

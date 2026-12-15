@@ -594,9 +594,9 @@ describe("Edição de lead", () => {
     const table = await screen.findByRole("table", { name: /Tarefas do lead por criação/ });
     const grid = within(table);
     expect(grid.getAllByRole("columnheader").map((header) => header.textContent))
-      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status e ações"]);
+      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status", "Ações"]);
     const [, firstRow, secondRow] = grid.getAllByRole("row");
-    const [taskCell, contextCell, dateCell, statusCell] = within(firstRow).getAllByRole("cell");
+    const [taskCell, contextCell, dateCell, statusCell, actionsCell] = within(firstRow).getAllByRole("cell");
     expect(taskCell).toHaveTextContent("Tarefa mais recente");
     expect(taskCell).toHaveTextContent("Ligar · 20 min");
     expect(taskCell).toHaveTextContent("Confirmar próximos passos");
@@ -612,9 +612,9 @@ describe("Edição de lead", () => {
     expect(within(dateCell).getByText("14/12/2026, 09:00"))
       .toHaveAttribute("datetime", "2026-12-14T12:00:00.000Z");
     expect(statusCell).toHaveTextContent("Atrasada");
-    expect(within(statusCell).getByRole("link", { name: "Editar tarefa Tarefa mais recente" }))
+    expect(within(actionsCell).getByRole("link", { name: "Editar tarefa Tarefa mais recente" }))
       .toHaveAttribute("href", "/tarefas/t2/editar");
-    fireEvent.click(within(statusCell).getByRole("button", { name: "Encerrar tarefa Tarefa mais recente" }));
+    fireEvent.click(within(actionsCell).getByRole("button", { name: "Encerrar tarefa Tarefa mais recente" }));
     expect(await screen.findByText(/Concluída/)).toBeVisible();
     expect(screen.queryByRole("link", { name: /Editar tarefa/ })).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith("/api/tasks?lead_id=lead-1", expect.any(Object));

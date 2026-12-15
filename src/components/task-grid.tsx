@@ -31,14 +31,20 @@ export function TaskGrid({
   onChanged: () => void | Promise<void>;
 }) {
   return (
-    <div className="task-list-section" role="table" aria-label={label}>
+    <div
+      className="task-list-section"
+      role="table"
+      aria-label={label}
+      tabIndex={0}
+    >
       <div className="task-list-header" role="row">
         <span role="columnheader">Tarefa</span>
         <span role="columnheader">Contexto</span>
         <span role="columnheader">Data e hora</span>
-        <span role="columnheader">Status e ações</span>
+        <span role="columnheader">Status</span>
+        <span role="columnheader">Ações</span>
       </div>
-      <div className="contact-list" role="rowgroup">
+      <div role="rowgroup">
         {tasks.map((task) => {
           const relatedName = taskContextName(task);
           return (
@@ -69,8 +75,10 @@ export function TaskGrid({
                   {formatBrazilDateTime(task.scheduled_at)}
                 </time>
               </div>
-              <div className="task-row-controls" role="cell" data-label="Status e ações">
+              <div role="cell" data-label="Status">
                 <span className="task-display-status">{task.display_status ?? task.status}</span>
+              </div>
+              <div role="cell" data-label="Ações">
                 <TaskActions task={task} onChanged={onChanged} />
               </div>
             </div>

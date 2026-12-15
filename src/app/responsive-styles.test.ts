@@ -342,40 +342,76 @@ describe("Responsividade dos estilos globais", () => {
     }
   });
 
-  it("empilha as células de tarefas sem esconder o cabeçalho da tecnologia assistiva em ≤ 900px", () => {
-    const taskRow = ruleInMedia("(max-width: 900px)", ".task-row");
-    const columns = value(taskRow.body, "grid-template-columns") ?? "";
-    expect(columns).toBe("minmax(0, 1fr)");
-    expect(gridTrackCount(columns)).toBe(1);
+  it.each(["desktop", "1100px", "900px", "680px", "600px"])(
+    "mantém cinco colunas alinhadas e sem divisores de tarefas em %s",
+    (breakpoint) => {
+      const mediaRules =
+        breakpoint === "desktop"
+          ? []
+          : cleanTopBlocks.flatMap((block) => {
+              const maxWidthQuery = /^@media\s+\(max-width:\s*(\d+)px\)$/;
+              const maxWidth = block.prelude.match(maxWidthQuery)?.[1];
+              return maxWidth && Number.parseInt(breakpoint) <= Number(maxWidth)
+                ? topLevelBlocks(block.body)
+                : [];
+            });
+      const rules = [...cleanTopBlocks, ...mediaRules];
+      function declaration(selector: string, property: string) {
+        return rules
+          .filter((rule) => selectorParts(rule.prelude).includes(selector))
+          .map((rule) => value(rule.body, property))
+          .filter((entry) => entry !== undefined)
+          .at(-1);
+      }
 
-    const header = ruleInMedia("(max-width: 900px)", ".task-list-header");
-    expect(value(header.body, "display")).not.toBe("none");
-    expect(value(header.body, "position")).toBe("absolute");
-    expect(value(header.body, "clip-path")).toBe("inset(50%)");
+      const columns = declaration(".task-row", "grid-template-columns") ?? "";
+      expect(gridTrackCount(columns)).toBe(5);
+      expect(declaration(".task-list-header", "grid-template-columns")).toBe(
+        columns,
+      );
+      expect(declaration(".task-list-header", "display")).toBe("grid");
+      expect(declaration(".task-list-header", "clip-path")).toBeUndefined();
+      expect(declaration(".task-row", "gap")).toBe("14px");
+      expect(declaration(".task-list-header", "gap")).toBe("14px");
 
-    const stackedCells = ruleInMedia(
-      "(max-width: 900px)",
-      '.task-row > [role="cell"]:not(.task-row-summary)',
+      const cell = '.task-row > [role="cell"]';
+      expect(declaration(cell, "overflow-wrap")).toBe("anywhere");
+      expect(declaration(cell, "grid-area")).toBe("auto");
+      const cellRules = rules.filter((rule) =>
+        selectorParts(rule.prelude).some(
+          (selector) =>
+            selector.startsWith(".task-row >") ||
+            selector.startsWith(".task-list-header >"),
+        ),
+      );
+      const cellDividersOrStacking =
+        /(?:^|;)\s*(?:border[\w-]*|grid-column|grid-row|content)\s*:/;
+      for (const rule of cellRules) {
+        expect(rule.body, rule.prelude).not.toMatch(cellDividersOrStacking);
+      }
+    },
+  );
+
+  it("rola apenas a grade de tarefas quando a largura mínima não cabe e preserva os alvos de toque", () => {
+    const table = rulesWithSelector(cleanCss, ".task-list-section")[0];
+    const [tracks] = rulesWithSelector(cleanCss, ".task-row");
+    const actions = rulesWithSelector(cleanCss, ".task-row-actions")[0];
+    const touchAction = ruleInMedia(
+      "(max-width: 600px)",
+      "main.records-page .row-action",
     );
-    expect(gridColumn(stackedCells.body)).toBe("1");
-    expect(value(stackedCells.body, "grid-row")).toBe("auto");
-  });
+    expect(value(table.body, "overflow-x")).toBe("auto");
+    expect(value(table.body, "min-width")).toBe("0");
+    expect(value(tracks.body, "min-width")).toBe("540px");
 
-  it("alinha as quatro colunas da grade de tarefas e permite encolher as colunas de conteúdo", () => {
-    const base = topBlocks.find((block) =>
-      selectorParts(block.prelude).includes(".task-row"),
+    const columns = value(tracks.body, "grid-template-columns") ?? "";
+    const actionColumnWidth = Number.parseInt(columns.split(" ").at(-1) ?? "");
+    const touchWidth = Number.parseInt(value(touchAction.body, "width")!);
+    const actionGap = Number.parseInt(value(actions.body, "gap")!);
+    expect(touchWidth).toBe(38);
+    expect(actionColumnWidth).toBeGreaterThanOrEqual(
+      3 * touchWidth + 2 * actionGap,
     );
-    expect(base, "regra base de .task-row ausente").toBeDefined();
-    if (!base) return;
-
-    const columns = value(base.body, "grid-template-columns") ?? "";
-    const header = topBlocks.find((block) => selectorParts(block.prelude).includes(".task-list-header"));
-    expect(value(header?.body ?? "", "grid-template-columns")).toBe(columns);
-    expect(gridTrackCount(columns)).toBe(4);
-    expect(columns.split("minmax(0, ")).toHaveLength(4);
-
-    const list = topBlocks.find((block) => selectorParts(block.prelude).includes(".task-list-section .contact-list"));
-    expect(value(list?.body ?? "", "overflow")).toBe("visible");
   });
 
   it("mantém os mínimos da linha de contato dentro de 901px", () => {

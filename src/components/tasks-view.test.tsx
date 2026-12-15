@@ -123,12 +123,64 @@ describe("TasksView — lista de tarefas", () => {
     resolveTasks(jsonResponse([task()]));
 
     expect(await screen.findByText("Revisar proposta")).toBeInTheDocument();
-    const table = screen.getByRole("table", { name: "Lista de tarefas" });
-    expect(within(table).getAllByRole("columnheader").map((header) => header.textContent))
-      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status e ações"]);
     expect(screen.getByText(/30 min/)).toBeInTheDocument();
     expect(screen.getByText("1 tarefa(s)")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("separa detalhes, contexto, data, status e ações em cinco células", async () => {
+    mockTasksFetch([
+      task({
+        contact_name: "Contato Fictício",
+        contact_description: "Descrição fictícia do contato",
+        responsible: "Pessoa responsável",
+        display_status: "Atrasada",
+      }),
+    ]);
+    render(<TasksView />);
+
+    const table = await screen.findByRole("table", { name: "Lista de tarefas" });
+    table.focus();
+    expect(table).toHaveFocus();
+    const [header, row] = within(table).getAllByRole("row");
+    expect(
+      within(header)
+        .getAllByRole("columnheader")
+        .map((column) => column.textContent),
+    ).toEqual(["Tarefa", "Contexto", "Data e hora", "Status", "Ações"]);
+
+    const cells = within(row).getAllByRole("cell");
+    expect(cells).toHaveLength(5);
+    const [details, context, date, status, actions] = cells.map((cell) =>
+      within(cell),
+    );
+    expect(details.getByText("Revisar proposta")).toBeInTheDocument();
+    expect(details.getByText("Reunião · 30 min")).toBeInTheDocument();
+    expect(details.getByText("Alinhar próximos passos")).toBeInTheDocument();
+    expect(
+      details.getByText("Responsável: Pessoa responsável"),
+    ).toBeInTheDocument();
+    expect(context.getByText("Empresa Fictícia")).toBeInTheDocument();
+    expect(context.getByText("Contato Fictício")).toBeInTheDocument();
+    expect(
+      context.getByText("Descrição fictícia do contato"),
+    ).toBeInTheDocument();
+    expect(context.getByText("Empresa")).toBeInTheDocument();
+    expect(date.getByText(/14\/10\/2026.*10:30/)).toHaveAttribute(
+      "datetime",
+      "2026-10-14T13:30:00.000Z",
+    );
+    expect(cells[3]).toHaveTextContent(/^Atrasada$/);
+    expect(status.queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      actions.getByRole("link", { name: "Editar tarefa Revisar proposta" }),
+    ).toBeInTheDocument();
+    expect(
+      actions.getByRole("button", { name: "Encerrar tarefa Revisar proposta" }),
+    ).toBeInTheDocument();
+    expect(
+      actions.getByRole("button", { name: "Cancelar tarefa Revisar proposta" }),
+    ).toBeInTheDocument();
   });
 
   it("mostra estado vazio para lista sem resultados", async () => {
@@ -262,7 +314,11 @@ describe("TasksView — lista de tarefas", () => {
     mockTasksFetch([task({ status, display_status: status })]);
     render(<TasksView />);
 
-    await screen.findByText("Revisar proposta");
+    const table = await screen.findByRole("table", { name: "Lista de tarefas" });
+    const cells = within(table).getAllByRole("cell");
+    expect(cells).toHaveLength(5);
+    expect(cells[3]).toHaveTextContent(status);
+    expect(cells[4]).toBeEmptyDOMElement();
     expect(screen.queryByRole("button", { name: /Encerrar tarefa/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Cancelar tarefa/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Editar tarefa Revisar proposta" })).not.toBeInTheDocument();

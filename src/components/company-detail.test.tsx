@@ -289,9 +289,9 @@ describe("CompanyDetail", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Tarefas" }));
     const grid = within(await screen.findByRole("table", { name: /Tarefas da empresa por atualização/ }));
     expect(grid.getAllByRole("columnheader").map((header) => header.textContent))
-      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status e ações"]);
+      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status", "Ações"]);
     const [, firstRow, leadRow, contactRow, opportunityRow] = grid.getAllByRole("row");
-    const [taskCell, contextCell, dateCell, statusCell] = within(firstRow).getAllByRole("cell");
+    const [taskCell, contextCell, dateCell, statusCell, actionsCell] = within(firstRow).getAllByRole("cell");
     expect(taskCell).toHaveTextContent("Ligar para a empresa");
     expect(taskCell).toHaveTextContent("Ligar · 15 min");
     expect(taskCell).toHaveTextContent("Confirmar interesse");
@@ -302,7 +302,7 @@ describe("CompanyDetail", () => {
     expect(dateCell).toHaveTextContent("13/12/2026, 23:30");
     expect(statusCell).toHaveTextContent("Atrasada");
     expect(
-      within(statusCell).getByRole("link", { name: "Editar tarefa Ligar para a empresa" }),
+      within(actionsCell).getByRole("link", { name: "Editar tarefa Ligar para a empresa" }),
     ).toHaveAttribute("href", "/tarefas/t1/editar");
     expect(leadRow).toHaveTextContent("Tarefa do lead convertido");
     expect(within(leadRow).getByText("Lead")).toBeVisible();

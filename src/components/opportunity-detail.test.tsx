@@ -188,9 +188,9 @@ describe("OpportunityDetail", () => {
     expect(tasksPanel).not.toHaveAttribute("hidden");
     const grid = within(await within(tasksPanel!).findByRole("table", { name: /Tarefas da oportunidade por atualização/ }));
     expect(grid.getAllByRole("columnheader").map((header) => header.textContent))
-      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status e ações"]);
+      .toEqual(["Tarefa", "Contexto", "Data e hora", "Status", "Ações"]);
     const [, firstRow, secondRow] = grid.getAllByRole("row");
-    const [taskCell, contextCell, dateCell, statusCell] = within(firstRow).getAllByRole("cell");
+    const [taskCell, contextCell, dateCell, statusCell, actionsCell] = within(firstRow).getAllByRole("cell");
     expect(taskCell).toHaveTextContent("Revisar proposta");
     expect(taskCell).toHaveTextContent("Reunião · 30 min");
     expect(taskCell).toHaveTextContent("Conferir condições");
@@ -203,9 +203,9 @@ describe("OpportunityDetail", () => {
     expect(secondRow).toHaveTextContent("Retornar sobre condições");
     expect(within(secondRow).queryByRole("button")).not.toBeInTheDocument();
     expect(within(tasksPanel!).getByRole("heading", { name: "Tarefas" })).toBeInTheDocument();
-    expect(within(statusCell).getByRole("link", { name: "Editar tarefa Revisar proposta" }))
+    expect(within(actionsCell).getByRole("link", { name: "Editar tarefa Revisar proposta" }))
       .toHaveAttribute("href", "/tarefas/task-1/editar");
-    expect(within(statusCell).getByRole("button", { name: "Cancelar tarefa Revisar proposta" })).toBeVisible();
+    expect(within(actionsCell).getByRole("button", { name: "Cancelar tarefa Revisar proposta" })).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith("/api/tasks?opportunity_id=opp-1", expect.any(Object));
     fireEvent.keyDown(tasks, { key: "End" });
     expect(details).toHaveFocus();
