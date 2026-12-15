@@ -280,7 +280,7 @@ Breakpoints reais do projeto: `1100px`, `900px`, `680px`, `600px` e `min-width: 
 | `≤ 1100px` | Grade de oportunidades rola horizontalmente (exceção justificada), seus filtros passam a 2 colunas e a linha de clientes quebra em duas linhas                                   |
 | `≤ 900px`  | Sidebar `215px` (recolhida permanece `72px`); linha de contato em 4 colunas com as ações em linha própria; filtros de contatos/tarefas em 2 colunas; `.metric-grid` em 2 colunas |
 | `≤ 680px`  | Sidebar automática de `62px`, com o botão de recolher oculto; `form-grid` em 1 coluna; `h1` `25px`; `form-actions` com menos padding; `.metric-grid` em 1 coluna                 |
-| `≤ 600px`  | Filtros em 1 coluna; listas viram blocos empilhados; cabeçalho de tabela oculto; alvos de toque com pelo menos `38px` de altura                                                  |
+| `≤ 600px`  | Filtros em 1 coluna; listas de contatos e oportunidades viram blocos empilhados; alvos de toque com pelo menos `38px` de altura                                                  |
 | `≥ 901px`  | `.metric-grid` do painel em 4 colunas                                                                                                                                            |
 
 Regras:
@@ -290,7 +290,8 @@ Regras:
 - A grade de oportunidades permite overflow, por ter 8 colunas: role horizontalmente até `1100px`, oculte o cabeçalho e exiba cada célula como card com `data-label` em `≤ 600px`.
 - O Kanban de Leads mantém os seis status lado a lado em todas as larguras, com colunas de largura legível e rolagem horizontal restrita ao quadro. O quadro DEVE receber foco por teclado e mostrar foco visível; a página não deve transbordar lateralmente.
 - NÃO use `position: fixed` para ações; o padrão é `sticky` no `.form-actions`.
-- Listas de contatos e de tarefas NÃO DEVEM depender de `overflow: hidden` para esconder colunas: em `≤ 900px` a linha de contato usa 4 colunas e as ações ocupam uma linha própria; em `≤ 600px` a linha vira bloco empilhado.
+- A lista de contatos NÃO DEVE depender de `overflow: hidden` para esconder colunas: em `≤ 900px` a linha usa 4 colunas e as ações ocupam uma linha própria; em `≤ 600px` a linha vira bloco empilhado.
+- A grade de tarefas mantém o cabeçalho e as cinco colunas em todas as larguras, separadas por espaçamento. Quando a grade não cabe, a rolagem horizontal fica restrita a ela, com foco visível para navegação por teclado.
 - Filtros DEVEM reduzir para 2 colunas flexíveis em `≤ 900px` e para 1 coluna em `≤ 600px`; nenhum controle pode manter `minmax()` com mínimo fixo que estoure a viewport.
 - A sidebar usa `height: 100dvh` com rolagem vertical própria, para continuar navegável em viewports baixas.
 - A sidebar expandida usa `248px` e pode ser recolhida para `72px` (só ícones) pelo `.sidebar-toggle`; a preferência é híbrida (`localStorage` no navegador, `preferences.json` no Electron). Em `≤ 680px` ela fica sempre em `62px` e o botão é oculto.
