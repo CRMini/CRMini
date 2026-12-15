@@ -54,6 +54,7 @@ export type CreateTaskInput = {
   contact_type: string;
   subject: string;
   description?: string | null;
+  responsible?: string | null;
   scheduled_at: string;
   /** Duração estimada da atividade em minutos; opcional e maior que zero. */
   duration_minutes?: number | string | null;
@@ -75,6 +76,7 @@ export type UpdateTaskInput = {
   contact_type: string;
   subject: string;
   description?: string | null;
+  responsible?: string | null;
   duration_minutes?: number | string | null;
   scheduled_at: string;
 };

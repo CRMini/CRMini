@@ -34,7 +34,7 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
 
   beforeEach(async () => {
     await client.query(
-      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+      "DELETE FROM events; DELETE FROM tasks; DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
     );
   });
 
@@ -92,16 +92,22 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
       });
     });
 
-    it("persiste a duração estimada quando informada", async () => {
+    it("persiste duração e responsável, e lê a descrição do contato", async () => {
       const { companyId, contactId } = await createCompany(
         "Empresa de Tarefas Ltda.",
       );
+      await client.query("UPDATE contacts SET notes = $1 WHERE id = $2", ["Descrição fictícia", contactId]);
       const created = await repo.createTask({
         ...baseTask(companyId, contactId),
         duration_minutes: 45,
+        responsible: "  Responsável de teste  ",
       });
 
-      expect(created!.duration_minutes).toBe(45);
+      expect(created).toMatchObject({
+        duration_minutes: 45,
+        responsible: "Responsável de teste",
+        contact_description: "Descrição fictícia",
+      });
     });
 
     it("retorna null para cliente desativado", async () => {
@@ -233,6 +239,52 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
     });
   });
 
+  it("ordena tarefas de Lead por criação e agrega o Lead convertido sem mover o vínculo", async () => {
+    const { companyId, contactId } = await createCompany("Empresa convertida");
+    await client.query(`
+      INSERT INTO industries (id, name) VALUES ('industry-task-test', 'Indústria de teste');
+      INSERT INTO segments (id, name) VALUES ('segment-task-test', 'Segmento de teste');
+      INSERT INTO leads (id, company_name, trade_name, tax_id, industry_id, segment_id,
+        revenue_band, employee_band, street, street_number, neighborhood, city_id, state,
+        postal_code, country_id, lead_source_id)
+      VALUES ('lead-task-test', 'Lead de teste', 'Lead de teste', '00000000000000',
+        'industry-task-test', 'segment-task-test', 'Até R$ 10 milhões', '1-50',
+        'Rua Fictícia', '1', 'Centro', 'city-sao-paulo', 'SP', '00000-000',
+        'country-brasil', 'lead-source-site')
+    `);
+    const leadContext = { type: "lead", id: "lead-task-test" } as const;
+    const input = {
+      contact_type: "Tarefa",
+      subject: "Acompanhar lead",
+      scheduled_at: "2026-12-10T12:00:00Z",
+    };
+    const first = await repo.createTask({ ...input, context: leadContext });
+    const second = await repo.createTask({ ...input, context: leadContext });
+    await client.query(
+      `UPDATE tasks SET created_at = $1, updated_at = $2 WHERE id = $3`,
+      ["2020-01-01T00:00:00.000Z", "2030-01-01T00:00:00.000Z", first!.id],
+    );
+
+    expect((await repo.listTasks(null, null, null, leadContext.id)).map((row) => row.id))
+      .toEqual([second!.id, first!.id]);
+    expect(await repo.listTasks(null, null, null, null, companyId)).toEqual([]);
+
+    await client.query(
+      `INSERT INTO opportunities (id, name, company_id, contact_id)
+       VALUES ('opp-task-test', 'Oportunidade de teste', $1, $2)`,
+      [companyId, contactId],
+    );
+    await client.query(
+      `UPDATE leads SET status = 'Qualificado', opportunity_id = 'opp-task-test',
+       converted_at = '2026-12-10T12:00:00.000Z' WHERE id = $1`,
+      [leadContext.id],
+    );
+    expect(await repo.listTasks(null, null, null, null, companyId)).toMatchObject([
+      { id: first!.id, context: leadContext }, { id: second!.id, context: leadContext },
+    ]);
+    expect(await repo.listTasks(null, null, null, null, null, "opp-task-test")).toEqual([]);
+  });
+
   describe("getTask e updateTask", () => {
     it("consulta, substitui os campos editáveis e preserva o contexto", async () => {
       const { companyId, contactId } = await createCompany(
@@ -254,6 +306,7 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
         subject: "Retornar proposta agora",
         scheduled_at: "2026-10-13T10:00:00-03:00",
         duration_minutes: 30,
+        responsible: "Responsável fictício",
       });
 
       expect(updated).toMatchObject({
@@ -262,6 +315,7 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
         subject: "Retornar proposta agora",
         scheduled_at: "2026-10-13T13:00:00.000Z",
         duration_minutes: 30,
+        responsible: "Responsável fictício",
         description: null,
         context: { type: "company", id: companyId },
         related_contact_id: contactId,
@@ -275,6 +329,7 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
       expect(withoutOptionals).toMatchObject({
         description: null,
         duration_minutes: null,
+        responsible: null,
         context: { type: "company", id: companyId },
       });
 
@@ -289,6 +344,19 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
   });
 
   describe("updateTaskStatus", () => {
+    it.each(["Concluída", "Cancelada"])("bloqueia edição e transição depois de %s", async (status) => {
+      const { companyId, contactId } = await createCompany("Empresa de teste");
+      const task = await repo.createTask(baseTask(companyId, contactId));
+      const changed = await repo.updateTaskStatus(task!.id, status);
+      expect(changed).toMatchObject({ status, status_changed_at: expect.any(String) });
+      await expect(repo.updateTask(task!.id, { ...baseTask(companyId, contactId), subject: "Outro assunto" })).resolves.toBeNull();
+      await expect(repo.updateTaskStatus(task!.id, status === "Concluída" ? "Cancelada" : "Concluída")).resolves.toBeNull();
+      await expect(repo.updateTaskStatus(task!.id, status)).resolves.toMatchObject({
+        status_changed_at: changed!.status_changed_at,
+        updated_at: changed!.updated_at,
+      });
+    });
+
     it("alterna o status e retorna null para inexistente", async () => {
       const { companyId, contactId } = await createCompany(
         "Empresa de Tarefas Ltda.",

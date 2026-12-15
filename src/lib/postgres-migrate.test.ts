@@ -97,6 +97,9 @@ function fakePostgresClient(state: FakePostgresState) {
       if (sql.startsWith("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tasks' AND column_name = 'status_changed_at'")) {
         return { rows: state.canonicalSchema ? [{}] : [] };
       }
+      if (sql.startsWith("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tasks' AND column_name = 'responsible'")) {
+        return { rows: state.canonicalSchema ? [{}] : [] };
+      }
       if (
         sql.startsWith(
           "SELECT 1 WHERE (SELECT COUNT(*) FROM information_schema.columns",
@@ -217,14 +220,14 @@ describe("migrations PostgreSQL: listMigrations e readAppliedIf", () => {
       publicRelations: ["companies", "contacts", "leads", "schema_migrations"],
     });
     const result = await migrate("postgres://unused", fakePostgresClient(state));
-    expect(result.applied).toEqual(["006", "007", "008", "009"]);
+    expect(result.applied).toEqual(["006", "007", "008", "009", "010"]);
     expect(result.adopted).toEqual([]);
     const ddlIndex = state.queries.findIndex((sql) => sql.includes("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_name"));
     const insertIndex = state.queries.findIndex((sql) => sql.startsWith("INSERT INTO schema_migrations") && sql !== "");
     expect(ddlIndex).toBeGreaterThan(-1);
     expect(state.queries[ddlIndex]).toContain("CREATE TABLE IF NOT EXISTS lead_contacts");
     expect(insertIndex).toBeGreaterThan(ddlIndex);
-    expect(state.insertedVersions).toEqual(["006", "007", "008", "009"]);
+    expect(state.insertedVersions).toEqual(["006", "007", "008", "009", "010"]);
   });
 
   it("exige as três preferências e a tabela antes de adotar 006", () => {
@@ -312,9 +315,9 @@ describe("guardas do migrador PostgreSQL", () => {
     expect(summary).toEqual({
       isNew: true,
       applied: [],
-      adopted: ["001", "002", "003", "004", "005", "006", "007", "008", "009"],
+      adopted: ["001", "002", "003", "004", "005", "006", "007", "008", "009", "010"],
     });
-    expect(state.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009"]);
+    expect(state.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009", "010"]);
     expect(state.leadStatusHistory).toEqual([]);
     expect(
       state.queries.some((sql) =>
@@ -381,9 +384,9 @@ describe("guardas do migrador PostgreSQL", () => {
       "postgres://unused",
       fakePostgresClient(canonical),
     );
-    expect(adopted.adopted).toEqual(["001", "007", "009"]);
+    expect(adopted.adopted).toEqual(["001", "007", "009", "010"]);
     expect(adopted.applied).toEqual(["002", "003", "004", "005", "006", "008"]);
-    expect(canonical.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009"]);
+    expect(canonical.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009", "010"]);
 
     const partial = fakeState({
       tables: ["companies", "contacts", "opportunities", "tasks", "events"],
@@ -473,9 +476,9 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["002", "003", "004", "005", "006", "007", "008", "009"]);
+    expect(summary.applied).toEqual(["002", "003", "004", "005", "006", "007", "008", "009", "010"]);
     expect(summary.adopted).toEqual([]);
-    expect(state.insertedVersions).toEqual(["002", "003", "004", "005", "006", "007", "008", "009"]);
+    expect(state.insertedVersions).toEqual(["002", "003", "004", "005", "006", "007", "008", "009", "010"]);
     expect(state.leads).toEqual(existingLeads);
     expect(state.leadStatusHistory).toEqual([
       {
@@ -551,7 +554,7 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["003", "004", "005", "006", "007", "008", "009"]);
+    expect(summary.applied).toEqual(["003", "004", "005", "006", "007", "008", "009", "010"]);
     // A migration 003 cria task_entity_links/task_contact_associations e faz o
     // backfill dos vínculos antigos, sem depender de leads.
     expect(state.taskEntityLinksMigrationApplied).toBe(true);
@@ -653,6 +656,39 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     }
 
+    it("migration 010 normaliza tarefas e preserva cancelamento e vínculos", async () => {
+      const client = new Client({ connectionString: testUrl });
+      await client.connect();
+      try {
+        await dropCrmTables(client);
+        await migrate(testUrl as string);
+        // Simula o esquema imediatamente anterior à migration, somente neste banco descartável.
+        await client.query(`
+          DELETE FROM schema_migrations WHERE version = '010';
+          ALTER TABLE tasks DROP COLUMN responsible;
+          INSERT INTO companies (id, company_name) VALUES ('company-test', 'Empresa de teste');
+          INSERT INTO tasks (id, contact_type, subject, scheduled_at, status, status_changed_at)
+          VALUES ('task-legacy', 'email', 'Legada', '2026-12-10T12:00:00.000Z',
+                  'Cancelada', '2026-12-10T14:00:00.000Z');
+          INSERT INTO task_entity_links (task_id, entity_type, entity_id)
+          VALUES ('task-legacy', 'company', 'company-test');
+        `);
+        await expect(migrate(testUrl as string)).resolves.toMatchObject({ applied: ["010"] });
+        const result = await client.query(`
+          SELECT t.contact_type, t.responsible, t.status, t.status_changed_at, l.entity_id
+          FROM tasks t JOIN task_entity_links l ON l.task_id = t.id
+          WHERE t.id = 'task-legacy'
+        `);
+        expect(result.rows).toEqual([{
+          contact_type: "Tarefa", responsible: null, status: "Cancelada",
+          status_changed_at: "2026-12-10T14:00:00.000Z", entity_id: "company-test",
+        }]);
+        await expect(migrate(testUrl as string)).resolves.toMatchObject({ applied: [], adopted: [] });
+      } finally {
+        await client.end();
+      }
+    });
+
     it("renomeia clients para companies preservando dados e FKs", async () => {
       const client = new Client({ connectionString: testUrl });
       await client.connect();
@@ -670,7 +706,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001", "002", "003", "004"]);
+      expect(summary.applied).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009", "010"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -724,7 +760,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001", "002", "003", "004"]);
+      expect(summary.applied).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009", "010"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -752,7 +788,7 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       const summary = await migrate(testUrl as string);
       expect(summary.isNew).toBe(true);
       expect(summary.applied).toEqual([]);
-      expect(summary.adopted).toEqual(["001", "002", "003", "004"]);
+      expect(summary.adopted).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009", "010"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
@@ -784,14 +820,15 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
       await client.end();
 
       const summary = await migrate(testUrl as string);
-      expect(summary.applied).toEqual(["001", "002", "003", "004"]);
+      expect(summary.applied).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009", "010"]);
 
       const verify = new Client({ connectionString: testUrl });
       await verify.connect();
       const backfilled = await verify.query(
-        `SELECT association.contact_id, link.entity_type, link.entity_id
+        `SELECT association.contact_id, link.entity_type, link.entity_id, task.contact_type, task.responsible
          FROM task_contact_associations association
          JOIN task_entity_links link ON link.task_id = association.task_id
+         JOIN tasks task ON task.id = association.task_id
          WHERE association.task_id = 'task-legacy'`,
       );
       expect(backfilled.rows).toEqual([
@@ -799,6 +836,8 @@ describe.runIf(Boolean(testUrl) && disposablePostgres)(
           contact_id: "contact-1",
           entity_type: "company",
           entity_id: "company-1",
+          contact_type: "Tarefa",
+          responsible: null,
         },
       ]);
 

@@ -133,6 +133,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
           null,
           "2026-10-12T12:00:00.000Z",
           null,
+          null,
         ]);
         expect(clientQuery.mock.calls.map(([sql]) => sql)).toEqual([
           "BEGIN",
@@ -163,6 +164,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
       const result = await createTask({
         ...validTask,
         duration_minutes: 45,
+        responsible: "  Pessoa responsável  ",
         context: { type: "company", id: "company-1" },
       });
 
@@ -177,6 +179,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
         null,
         "2026-10-12T12:00:00.000Z",
         45,
+        "Pessoa responsável",
       ]);
     });
 
@@ -397,12 +400,12 @@ describe("tasks (PostgreSQL) sem banco real", () => {
       expect(values[5]).toBe("company-1");
     });
 
-    it("parametriza o vínculo com o Lead e ordena por atualização", async () => {
+    it("parametriza o vínculo com o Lead e ordena por criação", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
       await listTasks(null, null, null, "lead-1");
       const [sql, values] = poolQuery.mock.calls[0];
       expect(sql).toContain("link.entity_type = 'lead' AND link.entity_id = $5");
-      expect(sql).toContain("ORDER BY t.updated_at DESC, t.id DESC");
+      expect(sql).toContain("ORDER BY t.created_at DESC, t.id DESC");
       expect(values[4]).toBe("lead-1");
     });
 
@@ -587,6 +590,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
         null,
         30,
         "2026-10-13T13:00:00.000Z",
+        null,
       ]);
       // A releitura acontece depois do COMMIT, em outra conexão do pool.
       expect(poolQuery.mock.calls[0][1]).toEqual(["task-1"]);
@@ -625,6 +629,7 @@ describe("tasks (PostgreSQL) sem banco real", () => {
         null,
         null,
         "2026-10-12T12:00:00.000Z",
+        null,
       ]);
       expect(updated?.description).toBeNull();
       expect(updated?.duration_minutes).toBeNull();

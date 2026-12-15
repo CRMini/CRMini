@@ -49,6 +49,17 @@ const editableBody = () => ({
   scheduled_at: "2026-10-12T09:00:00-03:00",
 });
 
+it.each(["PUT", "PATCH"])("retorna 409 para alteração %s de tarefa finalizada", async (method) => {
+  getTask.mockResolvedValue({ ...existingTask(), status: "Cancelada" });
+  updateTask.mockResolvedValue(null);
+  updateTaskStatus.mockResolvedValue(null);
+  const response = method === "PUT"
+    ? await PUT(jsonRequest(method, editableBody()), params)
+    : await PATCH(jsonRequest(method, { status: "Concluída" }), params);
+  expect(response.status).toBe(409);
+  await expect(response.json()).resolves.toEqual({ error: "Tarefa encerrada ou cancelada não pode ser alterada." });
+});
+
 beforeEach(() => {
   getTask.mockReset();
   updateTask.mockReset();
@@ -134,6 +145,7 @@ describe("PUT /api/tasks/[id]", () => {
       "Informe uma data e hora válidas.",
     ],
     ["duração inválida", { duration_minutes: -1 }, "Duração inválida."],
+    ["responsável inválido", { responsible: 123 }, "Informe um responsável com até 200 caracteres."],
   ])("retorna 400 para %s sem chamar o repositório", async (_label, change, message) => {
     const response = await PUT(
       jsonRequest("PUT", { ...editableBody(), ...change }),

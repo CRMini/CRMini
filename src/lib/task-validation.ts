@@ -110,6 +110,7 @@ function isValidTimestamp(value: unknown): value is string {
 
   const date = value.slice(0, 10);
   const parsedDate = new Date(`${date}T00:00:00.000Z`);
+  if (!Number.isFinite(parsedDate.getTime())) return false;
   const normalizedDate = parsedDate.toISOString().slice(0, 10);
 
   if (normalizedDate !== date) {
@@ -183,6 +184,14 @@ function validateDuration(body: TaskValidationInput): string | null {
   return null;
 }
 
+function validateResponsible(body: TaskValidationInput): string | null {
+  const value = body.responsible;
+  if (value != null && (typeof value !== "string" || value.length > 200)) {
+    return "Informe um responsável com até 200 caracteres.";
+  }
+  return null;
+}
+
 export function validateTask(body: TaskValidationInput): string | null {
   return (
     validateContactType(body) ??
@@ -194,6 +203,7 @@ export function validateTask(body: TaskValidationInput): string | null {
         : "Informe empresa e contato.") ??
     validateSchedule(body) ??
     validateDescription(body) ??
+    validateResponsible(body) ??
     validateDuration(body)
   );
 }
@@ -208,6 +218,7 @@ export function validateTaskUpdate(body: TaskValidationInput): string | null {
     validateSubject(body) ??
     validateSchedule(body) ??
     validateDescription(body) ??
+    validateResponsible(body) ??
     validateDuration(body)
   );
 }

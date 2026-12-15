@@ -425,6 +425,11 @@ describe("Documento OpenAPI", () => {
     expect(task.properties?.context_name?.type).toEqual(["string", "null"]);
 
     const create = document.components.schemas.TaskCreate;
+    expect(task.properties?.contact_description?.type).toEqual(["string", "null"]);
+    for (const schema of [task, create, document.components.schemas.TaskUpdate]) {
+      expect(schema.properties?.responsible?.maxLength).toBe(200);
+      expect(schema.required).not.toContain("responsible");
+    }
     expect(create.properties?.duration_minutes?.minimum).toBe(1);
     expect(create.required).not.toContain("duration_minutes");
   });
@@ -446,10 +451,12 @@ describe("Documento OpenAPI", () => {
       { $ref: "#/components/schemas/Task" },
     );
     expect(item.put?.responses?.["404"]).toBeDefined();
+    expect(item.put?.responses?.["409"]).toBeDefined();
 
     expect(item.patch?.responses?.["200"]?.content?.["application/json"]?.schema).toEqual(
       { $ref: "#/components/schemas/Task" },
     );
+    expect(item.patch?.responses?.["409"]).toBeDefined();
   });
 
   it("documenta os contextos e o contrato HTTP de criação de tarefa", () => {

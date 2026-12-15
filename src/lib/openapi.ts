@@ -712,6 +712,13 @@ export const openApiDocument = {
             schema: { type: "string", minLength: 1 },
           },
           {
+            name: "opportunity_id",
+            in: "query",
+            required: false,
+            description: "Somente tarefas vinculadas diretamente à oportunidade; não combinar com `lead_id` ou `company_id`.",
+            schema: { type: "string", minLength: 1 },
+          },
+          {
             name: "date",
             in: "query",
             required: false,
@@ -764,7 +771,7 @@ export const openApiDocument = {
         tags: ["Tarefas"],
         summary: "Substitui os campos editáveis de uma tarefa",
         description:
-          "Substitui tipo, assunto, descrição, duração e agendamento. O contexto da tarefa não é alterado; campos de descrição e duração omitidos são limpos.",
+          "Substitui tipo, assunto, descrição, responsável, duração e agendamento de tarefa não finalizada. O contexto é preservado e campos opcionais omitidos são limpos.",
         requestBody: {
           required: true,
           content: jsonContent(ref("TaskUpdate")),
@@ -775,6 +782,7 @@ export const openApiDocument = {
             "Corpo, tipo, assunto, data ou duração inválidos; descrição longa demais ou falha ao atualizar.",
           ),
           "404": errorResponse("Tarefa não encontrada."),
+          "409": errorResponse("Tarefa encerrada ou cancelada não pode ser alterada."),
         },
       },
       patch: {
@@ -782,7 +790,7 @@ export const openApiDocument = {
         tags: ["Tarefas"],
         summary: "Altera o status de uma tarefa",
         description:
-          "Aceita apenas `Concluída` e `Cancelada`: tarefas agendadas não são reabertas por aqui.",
+          "Permite encerrar (`Concluída`) ou cancelar (`Cancelada`) uma tarefa ainda agendada, inclusive atrasada. Repetir o estado final não altera a tarefa.",
         requestBody: {
           required: true,
           content: jsonContent(ref("TaskStatusUpdate")),
@@ -791,6 +799,7 @@ export const openApiDocument = {
           "200": success("Status da tarefa alterado.", ref("Task")),
           "400": errorResponse("Status inválido."),
           "404": errorResponse("Tarefa não encontrada."),
+          "409": errorResponse("Tarefa encerrada ou cancelada não pode ser alterada."),
         },
       },
     },
@@ -1950,6 +1959,7 @@ export const openApiDocument = {
             description: "Assunto, até 200 caracteres.",
           },
           description: nullableString("Descrição, até 5000 caracteres."),
+          responsible: { ...nullableString("Responsável em texto livre."), maxLength: 200 },
           scheduled_at: {
             type: "string",
             format: "date-time",
@@ -2002,6 +2012,7 @@ export const openApiDocument = {
           contact_name: nullableString(
             "Nome do contato; presente na listagem.",
           ),
+          contact_description: nullableString("Descrição do contato vinculado, quando disponível."),
           created_at: {
             type: "string",
             format: "date-time",
@@ -2101,6 +2112,7 @@ export const openApiDocument = {
             description: "Assunto, até 200 caracteres.",
           },
           description: nullableString("Descrição, até 5000 caracteres."),
+          responsible: { ...nullableString("Responsável em texto livre."), maxLength: 200 },
           scheduled_at: {
             type: "string",
             format: "date-time",
@@ -2147,6 +2159,7 @@ export const openApiDocument = {
           description: nullableString(
             "Descrição, até 5000 caracteres; omitida limpa o valor atual.",
           ),
+          responsible: { ...nullableString("Responsável em texto livre; omitido limpa o valor atual."), maxLength: 200 },
           scheduled_at: {
             type: "string",
             format: "date-time",

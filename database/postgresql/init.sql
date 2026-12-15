@@ -169,6 +169,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   contact_type TEXT NOT NULL CHECK (contact_type IN ('Tarefa','Ligar','Reunião','Almoço','Visita','WhatsApp','email','telefone','compromisso')),
   subject TEXT NOT NULL CHECK (length(trim(subject)) > 0),
   description TEXT,
+  responsible TEXT CHECK (responsible IS NULL OR length(responsible) <= 200),
   scheduled_at TEXT NOT NULL,
   duration_minutes INTEGER CHECK (duration_minutes IS NULL OR duration_minutes > 0),
   -- `Atrasada` nunca é gravada: é derivada de scheduled_at vencido na leitura.

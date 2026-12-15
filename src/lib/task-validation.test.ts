@@ -15,6 +15,16 @@ const validTask = {
 };
 
 describe("validateTask", () => {
+  it("aceita responsável opcional e respeita o limite do texto", () => {
+    expect(validateTask({ ...validTask, responsible: null })).toBeNull();
+    expect(validateTask({ ...validTask, responsible: "x".repeat(200) })).toBeNull();
+    expect(validateTask({ ...validTask, responsible: "x".repeat(201) })).toBe("Informe um responsável com até 200 caracteres.");
+  });
+
+  it("rejeita mês inexistente sem lançar exceção", () => {
+    expect(validateTask({ ...validTask, scheduled_at: "2026-13-09T14:00:00-03:00" }))
+      .toBe("Informe uma data e hora válidas.");
+  });
   it.each([...TASK_CONTACT_TYPES])("aceita o tipo %s", (contact_type) => {
     expect(validateTask({ ...validTask, contact_type })).toBeNull();
   });

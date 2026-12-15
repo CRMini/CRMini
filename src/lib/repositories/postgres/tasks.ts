@@ -22,7 +22,7 @@ type TaskRow = Record<string, any> & {
 };
 
 const taskSelect = `
-  SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at,
+  SELECT t.id, t.contact_type, t.subject, t.description, t.responsible, t.scheduled_at,
      t.duration_minutes, t.status, t.status_changed_at, t.updated_at,
      link.entity_type AS context_type, link.entity_id AS context_id,
      association.contact_id AS related_contact_id,
@@ -51,7 +51,8 @@ const taskSelect = `
        p.full_name,
        op.full_name,
        NULLIF(trim(concat_ws(' ', l.contact_first_name, l.contact_last_name)), '')
-     ) AS contact_name
+     ) AS contact_name,
+     COALESCE(related_contact.notes, p.notes, op.notes) AS contact_description
   FROM tasks t
    LEFT JOIN task_entity_links link ON link.task_id = t.id
    LEFT JOIN task_contact_associations association
@@ -124,7 +125,8 @@ export async function listTasks(
        OR (link.entity_type = 'contact' AND p.company_id = $6)
        OR (link.entity_type = 'opportunity' AND o.company_id = $6)
        OR (link.entity_type = 'lead' AND converted_opportunity.company_id = $6))
-     ORDER BY ${leadId !== null || companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at"}`,
+     ORDER BY ${leadId !== null ? "t.created_at DESC, t.id DESC"
+       : companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at"}`,
     [start, end, status, now, leadId, companyId, opportunityId],
   );
   return result.rows.map(withTaskContext);
@@ -198,9 +200,9 @@ export async function createTask(
     const taskId = randomUUID();
     const taskResult = await client.query<Record<string, any>>(
       `INSERT INTO tasks (
-         id, contact_type, subject, description, scheduled_at, duration_minutes
+         id, contact_type, subject, description, scheduled_at, duration_minutes, responsible
        )
-       VALUES ($1, $2, $3, $4, $5, $6)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
       [
         taskId,
@@ -209,6 +211,7 @@ export async function createTask(
         body.description || null,
         scheduledAt,
         normalizeDuration(body.duration_minutes),
+        body.responsible?.trim() || null,
       ],
     );
     const row = taskResult.rows[0];
@@ -269,8 +272,9 @@ export async function updateTask(
          description = $4,
          duration_minutes = $5,
          scheduled_at = $6,
+         responsible = $7,
          updated_at = ${nowUtcSql}
-       WHERE id = $1
+       WHERE id = $1 AND status = 'Agendada'
        RETURNING id`,
       [
         id,
@@ -279,6 +283,7 @@ export async function updateTask(
         body.description || null,
         normalizeDuration(body.duration_minutes),
         scheduledAt,
+        body.responsible?.trim() || null,
       ],
     );
     if (!updated.rows[0]) {
@@ -330,8 +335,8 @@ export async function updateTaskStatus(
          WHEN $2 IN ('Concluída', 'Cancelada') THEN ${nowUtcSql}
          ELSE NULL END,
        status = $2,
-       updated_at = ${nowUtcSql}
-       WHERE id = $1
+       updated_at = CASE WHEN status = $2 THEN updated_at ELSE ${nowUtcSql} END
+       WHERE id = $1 AND (status = 'Agendada' OR status = $2)
        RETURNING id`,
       [id, status],
     );

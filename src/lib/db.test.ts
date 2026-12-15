@@ -57,6 +57,7 @@ describe("getDb", () => {
       "contact_type",
       "subject",
       "description",
+      "responsible",
       "scheduled_at",
       "duration_minutes",
       "status",
@@ -161,7 +162,7 @@ describe("getDb", () => {
     }
   });
 
-  it("registra as versões 001 a 015 em schema_migrations no banco novo", () => {
+  it("registra as versões 001 a 016 em schema_migrations no banco novo", () => {
     const rows = getDb()
       .prepare("SELECT version, name FROM schema_migrations ORDER BY version")
       .all();
@@ -181,6 +182,7 @@ describe("getDb", () => {
       { version: "013", name: "opportunity_recurring_revenue" },
       { version: "014", name: "opportunity_options" },
       { version: "015", name: "task_status_changed_at" },
+      { version: "016", name: "task_responsible" },
     ]);
   });
 });

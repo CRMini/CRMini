@@ -1303,6 +1303,24 @@ describe("migration 009: contextos de tarefas", () => {
   });
 });
 
+describe("migration 016: responsável e tipos de tarefa legados", () => {
+  it("normaliza apenas os tipos legados e preserva os dados existentes", () => {
+    const db = new Database(":memory:");
+    db.exec(`CREATE TABLE tasks (id TEXT PRIMARY KEY, contact_type TEXT,
+      status TEXT CHECK (status IN ('Agendada', 'Concluída', 'Cancelada')),
+      status_changed_at TEXT, updated_at TEXT);
+      INSERT INTO tasks VALUES
+        ('legacy', 'telefone', 'Cancelada', '2026-12-10T14:00:00.000Z', 'antigo'),
+        ('current', 'WhatsApp', 'Agendada', NULL, 'atual');`);
+    db.exec(fs.readFileSync(path.join(process.cwd(), "database/migrations/016_task_responsible.sql"), "utf8"));
+    expect(db.prepare("SELECT * FROM tasks ORDER BY id").all()).toEqual([
+      { id: "current", contact_type: "WhatsApp", status: "Agendada", status_changed_at: null, updated_at: "atual", responsible: null },
+      { id: "legacy", contact_type: "Tarefa", status: "Cancelada", status_changed_at: "2026-12-10T14:00:00.000Z", updated_at: "antigo", responsible: null },
+    ]);
+    db.close();
+  });
+});
+
 describe("migration 015: data de transição das tarefas", () => {
   it("acrescenta coluna nula sem inferir data a partir de updated_at", () => {
     const db = new Database(":memory:");
@@ -1638,6 +1656,7 @@ describe("CLI de migrations", () => {
       { version: "013" },
       { version: "014" },
       { version: "015" },
+      { version: "016" },
     ]);
     expect(tableExists(db, "app_settings")).toBe(true);
     expect(tableExists(db, "events")).toBe(true);

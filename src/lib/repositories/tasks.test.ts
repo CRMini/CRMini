@@ -111,6 +111,12 @@ const taskWithContext = (context: TaskContext) => ({
 });
 
 describe("createTask", () => {
+  it("persiste o responsável e identifica a descrição do contato associado", async () => {
+    getDb().prepare("UPDATE contacts SET notes = ? WHERE id = ?").run("Descrição fictícia", contactId);
+    const task = await createTask({ ...baseTask(), responsible: "  Pessoa responsável  " });
+    expect(task).toMatchObject({ responsible: "Pessoa responsável", contact_description: "Descrição fictícia" });
+    await expect(updateTask(task!.id, { ...baseTask(), responsible: " " })).resolves.toMatchObject({ responsible: null });
+  });
   it("cria tarefa com assunto limpo e instante normalizado em UTC", async () => {
     const created = (await createTask(baseTask())) as Record<string, unknown>;
 
@@ -392,9 +398,28 @@ describe("listTasks", () => {
       company_id: companyId,
       context: { type: "lead", id: leadId },
     });
-    expect(await listTasks(null, null, null, leadId)).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: task!.id })]),
-    );
+    expect(await listTasks(null, null, null, leadId)).toEqual([
+      expect.objectContaining({ id: task!.id, context: { type: "lead", id: leadId } }),
+    ]);
+    expect(await listTasks(null, null, null, null, null, opportunityId)).toEqual([]);
+  });
+
+  it("ordena tarefas da empresa e da oportunidade pela atualização, não pelo agendamento", async () => {
+    const input = taskWithContext({ type: "opportunity", id: opportunityId });
+    const first = await createTask({ ...input, scheduled_at: "2029-01-01T00:00:00.000Z" });
+    const second = await createTask({ ...input, scheduled_at: "2028-01-01T00:00:00.000Z" });
+    const updateTimestamp = getDb().prepare("UPDATE tasks SET updated_at = ? WHERE id = ?");
+    updateTimestamp.run("2026-12-14T12:30:00.000Z", first!.id);
+    updateTimestamp.run("2026-12-14T12:00:00.000Z", second!.id);
+
+    const companyTasks = await listTasks(null, null, null, null, companyId);
+    const opportunityTasks = await listTasks(null, null, null, null, null, opportunityId);
+    const expectedOrder = [first!.id, second!.id];
+    const companyOrder = companyTasks
+      .map((row) => row.id)
+      .filter((id) => expectedOrder.includes(id));
+    expect(companyOrder).toEqual(expectedOrder);
+    expect(opportunityTasks.map((row) => row.id)).toEqual(expectedOrder);
   });
 
   it("filtra pelo vínculo com o Lead e ordena por criação, não agendamento", async () => {
@@ -402,8 +427,8 @@ describe("listTasks", () => {
     const first = await createTask(task);
     await createTask(baseTask());
     const last = await createTask({ ...task, scheduled_at: "2029-01-01T00:00:00Z" });
-    getDb().prepare("UPDATE tasks SET created_at = ? WHERE id = ?")
-      .run("2020-01-01T00:00:00.000Z", first!.id);
+    getDb().prepare("UPDATE tasks SET created_at = ?, updated_at = ? WHERE id = ?")
+      .run("2020-01-01T00:00:00.000Z", "2030-01-01T00:00:00.000Z", first!.id);
     const rows = await listTasks(null, null, null, leadId);
     expect(rows.map(row => row.id)).toEqual([last!.id, first!.id]);
     expect(await listTasks(null, null, null, "outro")).toEqual([]);
@@ -580,7 +605,7 @@ describe("getTask e updateTask", () => {
 });
 
 describe("updateTaskStatus", () => {
-  it("preserva o instante da conclusão ao editar e repetir o status; não atribui data a legados", async () => {
+  it("bloqueia edição e mudança de estado após a conclusão; repetir o status é idempotente", async () => {
     const created = (await createTask(baseTask())) as Record<string, unknown>;
     const id = created.id as string;
     expect(created.status_changed_at).toBeNull();
@@ -588,13 +613,20 @@ describe("updateTaskStatus", () => {
     const completedAt = done!.status_changed_at;
     expect(completedAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
     getDb().prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run("2020-01-01T00:00:00.000Z", id);
-    await updateTask(id, { ...baseTask(), subject: "Assunto editado" });
-    expect((await getTask(id))!.status_changed_at).toBe(completedAt);
-    expect((await updateTaskStatus(id, "Concluída"))!.status_changed_at).toBe(completedAt);
+    await expect(updateTask(id, { ...baseTask(), subject: "Assunto editado" })).resolves.toBeNull();
+    await expect(updateTaskStatus(id, "Cancelada")).resolves.toBeNull();
+    expect(await getTask(id)).toMatchObject({ subject: "Retornar proposta", status_changed_at: completedAt });
+    expect(await updateTaskStatus(id, "Concluída")).toMatchObject({ status_changed_at: completedAt, updated_at: "2020-01-01T00:00:00.000Z" });
     expect((await listTasks(null, null, "Concluída", null, companyId))[0].status_changed_at).toBe(completedAt);
 
     getDb().prepare("UPDATE tasks SET status_changed_at = NULL, updated_at = ? WHERE id = ?").run("2020-01-01T00:00:00.000Z", id);
     expect((await getTask(id))!.status_changed_at).toBeNull();
+  });
+  it("bloqueia edição e conclusão depois do cancelamento", async () => {
+    const task = await createTask(baseTask());
+    await expect(updateTaskStatus(task!.id, "Cancelada")).resolves.toMatchObject({ status: "Cancelada" });
+    await expect(updateTask(task!.id, baseTask())).resolves.toBeNull();
+    await expect(updateTaskStatus(task!.id, "Concluída")).resolves.toBeNull();
   });
   it("alterna o status e retorna null para inexistente", async () => {
     const created = (await createTask(baseTask())) as Record<string, unknown>;

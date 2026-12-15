@@ -7,6 +7,12 @@ import { validateTaskUpdate } from "@/lib/task-validation";
 
 export const runtime = "nodejs";
 
+async function taskMutationFailure(id: string) {
+  return (await getTask(id))
+    ? NextResponse.json({ error: "Tarefa encerrada ou cancelada não pode ser alterada." }, { status: 409 })
+    : NextResponse.json({ error: "Tarefa não encontrada." }, { status: 404 });
+}
+
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -45,11 +51,7 @@ export async function PUT(
   try {
     // O PUT substitui os campos editáveis; o contexto da tarefa não muda.
     const updated = await updateTask(id, parsed.body as UpdateTaskInput);
-    if (!updated)
-      return NextResponse.json(
-        { error: "Tarefa não encontrada." },
-        { status: 404 },
-      );
+    if (!updated) return await taskMutationFailure(id);
     return NextResponse.json(toCompanyFields(updated));
   } catch {
     return NextResponse.json(
@@ -69,16 +71,12 @@ export async function PATCH(
   });
   if (!parsed.ok) return parsed.response;
   const body = parsed.body;
-  if (!body || !["Concluída", "Cancelada"].includes(String(body.status)))
+  if (body.status !== "Concluída" && body.status !== "Cancelada")
     return NextResponse.json({ error: "Status inválido." }, { status: 400 });
   const { id } = await params;
   try {
     const updated = await updateTaskStatus(id, body.status);
-    if (!updated)
-      return NextResponse.json(
-        { error: "Tarefa não encontrada." },
-        { status: 404 },
-      );
+    if (!updated) return await taskMutationFailure(id);
     return NextResponse.json(toCompanyFields(updated));
   } catch {
     return NextResponse.json(

@@ -17,7 +17,7 @@ type TaskRow = Record<string, any> & {
 };
 
 const taskSelect = `
-  SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at,
+  SELECT t.id, t.contact_type, t.subject, t.description, t.responsible, t.scheduled_at,
     t.duration_minutes, t.status, t.status_changed_at, t.updated_at,
     link.entity_type AS context_type, link.entity_id,
     association.contact_id AS related_contact_id,
@@ -52,7 +52,8 @@ const taskSelect = `
       opportunity_contact.full_name,
       NULLIF(trim(COALESCE(lead.contact_first_name, '') || ' ' || COALESCE(lead.contact_last_name, '')), ''),
       associated_contact.full_name
-    ) AS contact_name
+    ) AS contact_name,
+    COALESCE(context_contact.notes, opportunity_contact.notes, associated_contact.notes) AS contact_description
   FROM tasks t
   JOIN task_entity_links link ON link.task_id = t.id
   LEFT JOIN task_contact_associations association ON association.task_id = t.id
@@ -173,7 +174,8 @@ export async function listTasks(
          OR (link.entity_type = 'contact' AND context_contact.company_id = @companyId)
          OR (link.entity_type = 'opportunity' AND opportunity.company_id = @companyId)
          OR (link.entity_type = 'lead' AND converted_opportunity.company_id = @companyId))
-       ORDER BY ${leadId !== null || companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at"}`,
+       ORDER BY ${leadId !== null ? "t.created_at DESC, t.id DESC"
+         : companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at"}`,
     )
     .all({ start, end, status, now, leadId, companyId, opportunityId }) as TaskRow[];
   return rows.map(withTaskContext);
@@ -205,15 +207,16 @@ export async function createTask(
     const taskId = randomUUID();
     db.prepare(
       `INSERT INTO tasks (
-        id, contact_type, subject, description, scheduled_at, duration_minutes
+        id, contact_type, subject, description, scheduled_at, duration_minutes, responsible
       ) VALUES (
-        @id, @contact_type, @subject, @description, @scheduled_at, @duration_minutes
+        @id, @contact_type, @subject, @description, @scheduled_at, @duration_minutes, @responsible
       )`,
     ).run({
       id: taskId,
       contact_type: body.contact_type,
       subject: body.subject.trim(),
       description: body.description || null,
+      responsible: body.responsible?.trim() || null,
       scheduled_at: scheduledAt,
       duration_minutes: normalizeDuration(body.duration_minutes),
     });
@@ -259,16 +262,18 @@ export async function updateTask(
            contact_type = @contact_type,
            subject = @subject,
            description = @description,
+           responsible = @responsible,
            duration_minutes = @duration_minutes,
            scheduled_at = @scheduled_at,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE id = @id`,
+         WHERE id = @id AND status = 'Agendada'`,
       )
       .run({
         id,
         contact_type: body.contact_type,
         subject: body.subject.trim(),
         description: body.description || null,
+        responsible: body.responsible?.trim() || null,
         duration_minutes: normalizeDuration(body.duration_minutes),
         scheduled_at: scheduledAt,
       });
@@ -297,8 +302,8 @@ export async function updateTaskStatus(
            WHEN @status IN ('Concluída', 'Cancelada') THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
            ELSE NULL END,
          status = @status,
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-         WHERE id = @id`,
+         updated_at = CASE WHEN status = @status THEN updated_at ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END
+         WHERE id = @id AND (status = 'Agendada' OR status = @status)`,
       )
       .run({ id, status });
     if (result.changes === 0) return null;
