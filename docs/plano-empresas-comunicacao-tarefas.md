@@ -120,6 +120,7 @@ Desktop: sem login e SQLite. Online: proprietário da Empresa é o e-mail do cri
 | 13/12/2026 | Implementação funcional inicial descrita no plano, com pendências; não confundir premissas com decisões confirmadas. | Registro histórico: `npm test` 2075; coverage 88,02/84,92/84,07/89,75%; lint/build/diff-check OK. | `3502509` | Decisões abertas da §3; PostgreSQL real pendente. |
 | 13/12/2026 | UI refinada: tooltip, abas acessíveis da ficha e alinhamento da grade; commits têm testes relacionados. | Validação posterior reportada: `npm test` 2080; coverage 88,04/84,97/84,2/89,75%; lint/build OK. Nesta revisão `npm test` executado: 2080 passaram, 107 ignorados. | `a1e7cfa`, `9c5fecc`, `b513f95` | Resolver decisões e completar cobertura/aceite; integração PostgreSQL real pendente. |
 | 13/12/2026 | Revisão documental: corrigidas marcações de confirmação indevida, estado parcial e notas obsoletas; inventário histórico preservado. | `git diff --check`: passou. | Nenhum | Decisão: concluir escopo com as pendências abaixo ou adiar o restante. |
+| 14/12/2026 | Melhorias finalizadas em oportunidades: visualizações Kanban/grade, filtros, receita recorrente e opções personalizáveis de tecnologia/serviço. Tarefas: abas de oportunidades, tarefas vinculadas, ciclo de vida e timeline de histórico. Migrations SQLite/PostgreSQL adicionadas, mas não aplicadas a banco real. | Não informado nesta atualização. | `06f467b`, `1cbf2b0` | Migrations não aplicadas a banco real. |
 
 ### Inventário verificado nesta sessão (E0 ainda incompleta)
 
