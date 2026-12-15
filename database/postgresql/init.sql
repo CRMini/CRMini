@@ -173,6 +173,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   duration_minutes INTEGER CHECK (duration_minutes IS NULL OR duration_minutes > 0),
   -- `Atrasada` nunca é gravada: é derivada de scheduled_at vencido na leitura.
   status TEXT NOT NULL DEFAULT 'Agendada' CHECK (status IN ('Agendada','Concluída','Cancelada')),
+  status_changed_at TEXT,
   created_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   updated_at TEXT NOT NULL DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
 );

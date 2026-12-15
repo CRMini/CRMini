@@ -23,7 +23,7 @@ type TaskRow = Record<string, any> & {
 
 const taskSelect = `
   SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at,
-     t.duration_minutes, t.status,
+     t.duration_minutes, t.status, t.status_changed_at, t.updated_at,
      link.entity_type AS context_type, link.entity_id AS context_id,
      association.contact_id AS related_contact_id,
      CASE
@@ -101,6 +101,7 @@ export async function listTasks(
   status: string | null,
   leadId: string | null = null,
   companyId: string | null = null,
+  opportunityId: string | null = null,
 ): Promise<Record<string, any>[]> {
   // `Atrasada` é o único estado derivado: corresponde a `Agendada` com
   // agendamento já vencido, e `Agendada` no filtro exclui essas tarefas. O
@@ -117,13 +118,14 @@ export async function listTasks(
          OR ($3::text NOT IN ('Atrasada', 'Agendada') AND t.status = $3::text)
        )
      AND ($5::text IS NULL OR (link.entity_type = 'lead' AND link.entity_id = $5))
+     AND ($7::text IS NULL OR (link.entity_type = 'opportunity' AND link.entity_id = $7))
      AND ($6::text IS NULL OR
        (link.entity_type = 'company' AND link.entity_id = $6)
        OR (link.entity_type = 'contact' AND p.company_id = $6)
        OR (link.entity_type = 'opportunity' AND o.company_id = $6)
        OR (link.entity_type = 'lead' AND converted_opportunity.company_id = $6))
-     ORDER BY ${leadId !== null || companyId !== null ? "t.created_at DESC, t.id DESC" : "t.scheduled_at"}`,
-    [start, end, status, now, leadId, companyId],
+     ORDER BY ${leadId !== null || companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at"}`,
+    [start, end, status, now, leadId, companyId, opportunityId],
   );
   return result.rows.map(withTaskContext);
 }
@@ -323,7 +325,11 @@ export async function updateTaskStatus(
     transactionStarted = true;
 
     const updated = await client.query(
-      `UPDATE tasks SET status = $2,
+      `UPDATE tasks SET status_changed_at = CASE
+         WHEN status = $2 THEN status_changed_at
+         WHEN $2 IN ('Concluída', 'Cancelada') THEN ${nowUtcSql}
+         ELSE NULL END,
+       status = $2,
        updated_at = ${nowUtcSql}
        WHERE id = $1
        RETURNING id`,

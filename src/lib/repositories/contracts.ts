@@ -152,6 +152,7 @@ export interface TasksRepository {
     status: string | null,
     leadId?: string | null,
     companyId?: string | null,
+    opportunityId?: string | null,
   ): Promise<Record<string, any>[]>;
   getTask(id: string): Promise<Record<string, any> | null>;
   createTask(

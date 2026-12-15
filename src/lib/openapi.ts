@@ -1963,6 +1963,11 @@ export const openApiDocument = {
               "Duração estimada da atividade em minutos; opcional e nunca negativa.",
           },
           status: { type: "string", enum: taskStatuses },
+          status_changed_at: {
+            type: ["string", "null"],
+            format: "date-time",
+            description: "Instante UTC da transição ao status atual; nulo para tarefas antigas sem data de transição conhecida.",
+          },
           display_status: {
             type: "string",
             enum: taskDisplayStatuses,

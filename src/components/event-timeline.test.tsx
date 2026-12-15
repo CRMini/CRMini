@@ -39,12 +39,54 @@ afterEach(() => {
 });
 
 describe("EventTimeline — lista", () => {
+  it("move a tarefa concluída para o histórico sem duplicá-la e ordena pendentes pela atualização", async () => {
+    const tasks = [
+      { id: "task-old", subject: "Mais antiga", status: "Agendada", display_status: "Atrasada", scheduled_at: "2026-10-01T12:00:00.000Z", updated_at: "2026-10-01T12:00:00.000Z", context: { type: "company", id: "client-1" } },
+      { id: "task-done", subject: "Finalizada", status: "Concluída", display_status: "Concluída", scheduled_at: "2026-10-02T12:00:00.000Z", updated_at: "2026-10-03T12:00:00.000Z", status_changed_at: "2026-10-03T10:00:00.000Z", context: { type: "company", id: "client-1" } },
+      { id: "task-new", subject: "Mais recente", status: "Agendada", display_status: "Agendada", scheduled_at: "2026-10-04T12:00:00.000Z", updated_at: "2026-10-04T12:00:00.000Z", context: { type: "company", id: "client-1" } },
+    ];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).startsWith("/api/tasks")) return jsonResponse(tasks);
+      return jsonResponse([]);
+    });
+    render(<EventTimeline clientId="client-1" />);
+    expect(await screen.findByText("Finalizada")).toBeInTheDocument();
+    const pending = screen.getByRole("list", { name: "Tarefas por atualização mais recente" });
+    expect(within(pending).queryByText("Finalizada")).not.toBeInTheDocument();
+    expect(within(pending).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      expect.stringContaining("Mais recente"),
+      expect.stringContaining("Mais antiga"),
+    ]);
+    expect(screen.getByText("Tarefa concluída")).toBeInTheDocument();
+    expect(screen.getByText("Finalizada").closest("li")?.querySelector("time")).toHaveAttribute("dateTime", "2026-10-03T10:00:00.000Z");
+    expect(screen.getByRole("link", { name: /Nova tarefa/ })).toHaveAttribute(
+      "href", "/tarefas/nova?context_type=company&context_id=client-1",
+    );
+  });
+  it("ordena pelo dia civil de São Paulo e não inventa data para tarefa legada", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).startsWith("/api/tasks")) return jsonResponse([
+        { id: "old", subject: "Legada", status: "Cancelada", updated_at: "2026-10-20T12:00:00.000Z", status_changed_at: null, context: { type: "company", id: "client-1" } },
+        { id: "new", subject: "Concluída na véspera", status: "Concluída", updated_at: "2026-10-20T12:00:00.000Z", status_changed_at: "2026-10-03T02:30:00.000Z", context: { type: "company", id: "client-1" } },
+      ]);
+      return jsonResponse([{ ...baseEvent, title: "Evento do dia seguinte", occurred_at: "2026-10-03" }]);
+    });
+    render(<EventTimeline clientId="client-1" />);
+    expect(await screen.findByText("Concluída na véspera")).toBeInTheDocument();
+    const history = screen.getAllByRole("list")[0];
+    expect(within(history).getAllByRole("listitem").map((item) => item.querySelector("b")?.textContent)).toEqual([
+      "Evento do dia seguinte", "Concluída na véspera", "Legada",
+    ]);
+    expect(screen.getByText("Legada").closest("li")).toHaveTextContent("Data da transição desconhecida");
+    expect(screen.getByText("Concluída na véspera").closest("li")).toHaveTextContent("02/10/2026");
+  });
   it("mostra carregamento e depois o estado vazio", async () => {
     let resolveEvents!: (response: Response) => void;
     vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
       if (String(input).startsWith("/api/opportunities")) {
         return Promise.resolve(jsonResponse([]));
       }
+      if (String(input).startsWith("/api/tasks")) return Promise.resolve(jsonResponse([]));
       return new Promise<Response>((resolve) => {
         resolveEvents = resolve;
       });
@@ -72,6 +114,7 @@ describe("EventTimeline — lista", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       if (String(input).startsWith("/api/opportunities"))
         return jsonResponse([]);
+      if (String(input).startsWith("/api/tasks")) return jsonResponse([]);
       return jsonResponse({ error: "Falha ao carregar o histórico." }, false);
     });
 
@@ -86,6 +129,7 @@ describe("EventTimeline — lista", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
       if (String(input).startsWith("/api/opportunities"))
         return jsonResponse([]);
+      if (String(input).startsWith("/api/tasks")) return jsonResponse([]);
       return jsonResponse([
         {
           ...baseEvent,

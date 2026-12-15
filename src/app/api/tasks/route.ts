@@ -16,9 +16,14 @@ export async function GET(request: NextRequest) {
     const params = request.nextUrl.searchParams;
     const leadId = params.get("lead_id");
     const companyId = params.get("company_id");
+    const opportunityId = params.get("opportunity_id");
     if (leadId !== null && (!leadId.trim() || params.getAll("lead_id").length > 1))
       return NextResponse.json({ error: "Lead inválido." }, { status: 400 });
-    if ((companyId !== null && (!companyId.trim() || params.getAll("company_id").length > 1)) || (leadId !== null && companyId !== null))
+    if (
+      (companyId !== null && (!companyId.trim() || params.getAll("company_id").length > 1)) ||
+      (opportunityId !== null && (!opportunityId.trim() || params.getAll("opportunity_id").length > 1)) ||
+      [leadId, companyId, opportunityId].filter((value) => value !== null).length > 1
+    )
       return NextResponse.json({ error: "Contexto inválido." }, { status: 400 });
     const day = params.get("date");
     const range = day ? saoPauloDayRange(day) : null;
@@ -35,7 +40,11 @@ export async function GET(request: NextRequest) {
           range?.end ?? null,
           status,
           leadId,
-          ...(companyId === null ? [] : [companyId]),
+          ...(opportunityId !== null
+            ? [null, opportunityId]
+            : companyId !== null
+              ? [companyId]
+              : []),
         ),
       ),
     );

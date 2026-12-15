@@ -94,6 +94,9 @@ function fakePostgresClient(state: FakePostgresState) {
       if (sql.startsWith("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'opportunities' AND column_name = 'recurring_revenue'")) {
         return { rows: state.canonicalSchema ? [{}] : [] };
       }
+      if (sql.startsWith("SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tasks' AND column_name = 'status_changed_at'")) {
+        return { rows: state.canonicalSchema ? [{}] : [] };
+      }
       if (
         sql.startsWith(
           "SELECT 1 WHERE (SELECT COUNT(*) FROM information_schema.columns",
@@ -214,14 +217,14 @@ describe("migrations PostgreSQL: listMigrations e readAppliedIf", () => {
       publicRelations: ["companies", "contacts", "leads", "schema_migrations"],
     });
     const result = await migrate("postgres://unused", fakePostgresClient(state));
-    expect(result.applied).toEqual(["006", "007", "008"]);
+    expect(result.applied).toEqual(["006", "007", "008", "009"]);
     expect(result.adopted).toEqual([]);
     const ddlIndex = state.queries.findIndex((sql) => sql.includes("ALTER TABLE contacts ADD COLUMN IF NOT EXISTS owner_name"));
     const insertIndex = state.queries.findIndex((sql) => sql.startsWith("INSERT INTO schema_migrations") && sql !== "");
     expect(ddlIndex).toBeGreaterThan(-1);
     expect(state.queries[ddlIndex]).toContain("CREATE TABLE IF NOT EXISTS lead_contacts");
     expect(insertIndex).toBeGreaterThan(ddlIndex);
-    expect(state.insertedVersions).toEqual(["006", "007", "008"]);
+    expect(state.insertedVersions).toEqual(["006", "007", "008", "009"]);
   });
 
   it("exige as três preferências e a tabela antes de adotar 006", () => {
@@ -309,9 +312,9 @@ describe("guardas do migrador PostgreSQL", () => {
     expect(summary).toEqual({
       isNew: true,
       applied: [],
-      adopted: ["001", "002", "003", "004", "005", "006", "007", "008"],
+      adopted: ["001", "002", "003", "004", "005", "006", "007", "008", "009"],
     });
-    expect(state.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006", "007", "008"]);
+    expect(state.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009"]);
     expect(state.leadStatusHistory).toEqual([]);
     expect(
       state.queries.some((sql) =>
@@ -378,9 +381,9 @@ describe("guardas do migrador PostgreSQL", () => {
       "postgres://unused",
       fakePostgresClient(canonical),
     );
-    expect(adopted.adopted).toEqual(["001", "007"]);
+    expect(adopted.adopted).toEqual(["001", "007", "009"]);
     expect(adopted.applied).toEqual(["002", "003", "004", "005", "006", "008"]);
-    expect(canonical.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006", "007", "008"]);
+    expect(canonical.insertedVersions).toEqual(["001", "002", "003", "004", "005", "006", "007", "008", "009"]);
 
     const partial = fakeState({
       tables: ["companies", "contacts", "opportunities", "tasks", "events"],
@@ -470,9 +473,9 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["002", "003", "004", "005", "006", "007", "008"]);
+    expect(summary.applied).toEqual(["002", "003", "004", "005", "006", "007", "008", "009"]);
     expect(summary.adopted).toEqual([]);
-    expect(state.insertedVersions).toEqual(["002", "003", "004", "005", "006", "007", "008"]);
+    expect(state.insertedVersions).toEqual(["002", "003", "004", "005", "006", "007", "008", "009"]);
     expect(state.leads).toEqual(existingLeads);
     expect(state.leadStatusHistory).toEqual([
       {
@@ -548,7 +551,7 @@ describe("guardas do migrador PostgreSQL", () => {
       fakePostgresClient(state),
     );
 
-    expect(summary.applied).toEqual(["003", "004", "005", "006", "007", "008"]);
+    expect(summary.applied).toEqual(["003", "004", "005", "006", "007", "008", "009"]);
     // A migration 003 cria task_entity_links/task_contact_associations e faz o
     // backfill dos vínculos antigos, sem depender de leads.
     expect(state.taskEntityLinksMigrationApplied).toBe(true);

@@ -1,10 +1,11 @@
 "use client";
 
 import { FormEvent, useEffect, useId, useState } from "react";
+import Link from "next/link";
 import EmptyState from "@/components/empty-state";
 import Field from "@/components/form-field";
 import { RowActionButton } from "@/components/row-action";
-import { formatBrazilDate, getBrazilDateString } from "@/lib/brazil-date";
+import { formatBrazilDate, formatBrazilDateTime, getBrazilDateString } from "@/lib/brazil-date";
 import { eventTypes, type EventType } from "@/lib/event-validation";
 
 type ContactOption = { id: string; full_name: string };
@@ -24,6 +25,17 @@ type TimelineEvent = {
   company_name: string;
   opportunity_name: string | null;
   contact_name: string | null;
+};
+type TimelineTask = {
+  id: string;
+  subject: string;
+  description: string | null;
+  status: string;
+  display_status: string;
+  scheduled_at: string;
+  updated_at: string;
+  status_changed_at: string | null;
+  context: { type: string; id: string };
 };
 
 const typeLabels: Record<EventType, string> = {
@@ -57,6 +69,8 @@ export default function EventTimeline({
   title?: string;
 }) {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
+  const [tasks, setTasks] = useState<TimelineTask[]>([]);
+  const [tasksError, setTasksError] = useState("");
   const [opportunities, setOpportunities] = useState<OpportunityOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -105,6 +119,39 @@ export default function EventTimeline({
     load(typeFilter);
     // A lista é refeita quando a empresa, a oportunidade ou o filtro muda.
   }, [clientId, opportunityId, typeFilter]);
+  async function loadTasks() {
+    setTasksError("");
+    try {
+      const response = await fetch(`/api/tasks?company_id=${encodeURIComponent(clientId)}`);
+      if (!response.ok) throw new Error("Não foi possível carregar as tarefas.");
+      const rows = await response.json();
+      if (!Array.isArray(rows)) throw new Error("Não foi possível carregar as tarefas.");
+      setTasks(rows.filter((task: TimelineTask) =>
+        typeof task.subject === "string" && typeof task.updated_at === "string" &&
+        (!opportunityId || (task.context?.type === "opportunity" && task.context.id === opportunityId)),
+      ));
+    } catch {
+      setTasks([]);
+      setTasksError("Não foi possível carregar as tarefas.");
+    }
+  }
+  async function updateTaskStatus(task: TimelineTask, status: "Concluída" | "Cancelada") {
+    if (status === "Cancelada" && !window.confirm(`Cancelar a tarefa “${task.subject}”?`)) return;
+    try {
+      const response = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!response.ok) throw new Error("Não foi possível atualizar a tarefa.");
+      await loadTasks();
+    } catch (reason) {
+      setError((reason as Error).message);
+    }
+  }
+  useEffect(() => {
+    void loadTasks();
+  }, [clientId, opportunityId]);
 
   useEffect(() => {
     if (lockOpportunity) return;
@@ -431,7 +478,7 @@ export default function EventTimeline({
         <p className="form-error" role="alert">
           {error}
         </p>
-      ) : events.length === 0 ? (
+      ) : events.length === 0 && !tasks.some((task) => task.status === "Concluída" || task.status === "Cancelada") ? (
         <EmptyState
           icon="🗓"
           title="Nenhum evento registrado"
@@ -439,7 +486,30 @@ export default function EventTimeline({
         />
       ) : (
         <ol className="event-timeline">
-          {events.map((event) => (
+          {[...events.map((event) => ({ kind: "event" as const, date: event.occurred_at, event })),
+            ...tasks.filter((task) => task.status === "Concluída" || task.status === "Cancelada").map((task) => ({
+              kind: "task" as const, date: task.status_changed_at, task,
+            }))].sort((a, b) => {
+              // Eventos têm apenas dia civil: agrupá-los no dia local da tarefa,
+              // sem interpretar YYYY-MM-DD como um instante UTC.
+              const dayA = a.kind === "event" ? a.date : a.date ? getBrazilDateString(new Date(a.date)) : "";
+              const dayB = b.kind === "event" ? b.date : b.date ? getBrazilDateString(new Date(b.date)) : "";
+              return dayB.localeCompare(dayA) ||
+                (a.kind === "event" ? 0 : 1) - (b.kind === "event" ? 0 : 1) ||
+                (b.date ?? "").localeCompare(a.date ?? "");
+            }).map((entry) => entry.kind === "task" ? (
+            <li className="event-item" key={`task-${entry.task.id}`}>
+              <div className="event-item-header">
+                {entry.date
+                  ? <time dateTime={entry.date}>{formatBrazilDateTime(entry.date)}</time>
+                  : <span>Data da transição desconhecida</span>}
+                <span className="event-type">Tarefa {entry.task.status === "Concluída" ? "concluída" : "cancelada"}</span>
+              </div>
+              <b className="event-item-title">{entry.task.subject}</b>
+              {entry.task.description && <p className="event-item-details">{entry.task.description}</p>}
+            </li>
+          ) : (
+            (() => { const event = entry.event; return (
             <li className="event-item" key={event.id}>
               <div className="event-item-header">
                 <time dateTime={event.occurred_at}>
@@ -485,9 +555,34 @@ export default function EventTimeline({
                 )}
               </div>
             </li>
+            ); })()
           ))}
         </ol>
       )}
+      {!opportunityId && (<div className="form-section-heading">
+        <div><h2>Tarefas</h2><p>Acompanhamentos pendentes vinculados a este registro.</p></div>
+        <Link className="filter-button" href={`/tarefas/nova?context_type=${opportunityId ? "opportunity" : "company"}&context_id=${encodeURIComponent(opportunityId ?? clientId)}`}>＋ Nova tarefa</Link>
+      </div>)}
+      {!opportunityId && tasksError && <p className="form-error" role="alert">{tasksError}</p>}
+      {!opportunityId && (<ol className="event-timeline opportunity-related-tasks" tabIndex={0} aria-label="Tarefas por atualização mais recente">
+        {tasks.filter((task) => task.status === "Agendada").sort((a, b) => b.updated_at.localeCompare(a.updated_at)).map((task) => (
+          <li className="event-item" key={task.id}>
+            <div className="event-item-header">
+              <time dateTime={task.scheduled_at}>{formatBrazilDateTime(task.scheduled_at)}</time>
+              <span className="event-type">{task.display_status}</span>
+            </div>
+            <b className="event-item-title">{task.subject}</b>
+            {task.description && <p className="event-item-details">{task.description}</p>}
+            <div className="event-item-actions">
+              <Link className="text-link" href={`/tarefas/${task.id}/editar`}>Editar tarefa {task.subject}</Link>
+              {task.status === "Agendada" && <>
+                <RowActionButton icon="✓" label={`Concluir tarefa ${task.subject}`} onClick={() => void updateTaskStatus(task, "Concluída")} />
+                <RowActionButton icon="⊘" tone="danger" label={`Cancelar tarefa ${task.subject}`} onClick={() => void updateTaskStatus(task, "Cancelada")} />
+              </>}
+            </div>
+          </li>
+        ))}
+      </ol>)}
     </section>
   );
 }

@@ -95,6 +95,7 @@ function task(overrides: Record<string, unknown> = {}) {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState({}, "", "/");
   sessionStorage.clear();
   vi.restoreAllMocks();
   router.push.mockReset();
@@ -244,6 +245,20 @@ describe("TasksView — lista de tarefas", () => {
 });
 
 describe("TasksView — criação", () => {
+  it("pré-seleciona a oportunidade indicada na URL e cria tarefa no contexto correto", async () => {
+    window.history.replaceState({}, "", "/tarefas/nova?context_type=opportunity&context_id=opportunity-1");
+    const fetchMock = mockReferenceFetch();
+    render(<TasksView mode="form" />);
+    expect(await screen.findByRole("option", { name: "Oportunidade Fictícia" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Contexto *")).toHaveValue("opportunity");
+    expect(screen.getByLabelText("Oportunidade *")).toHaveValue("opportunity-1");
+    fireEvent.change(screen.getByRole("textbox", { name: "Assunto *" }), { target: { value: "Revisar" } });
+    fireEvent.change(screen.getByLabelText("Data e hora *"), { target: { value: "2026-10-14T10:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Criar tarefa" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tarefas"));
+    expect(newTaskBody(fetchMock).context).toEqual({ type: "opportunity", id: "opportunity-1" });
+  });
+
   it("permite criar tarefa de empresa sem contato relacionado nem duração", async () => {
     const fetchMock = mockReferenceFetch();
     render(<TasksView mode="form" />);

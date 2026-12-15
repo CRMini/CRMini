@@ -131,6 +131,26 @@ export default function TasksView({
   const [form, setForm] = useState({ ...emptyForm });
   const [taskLoaded, setTaskLoaded] = useState(!isEdit);
 
+  useEffect(() => {
+    if (mode !== "form") return;
+    const params = new URLSearchParams(window.location.search);
+    const contextType = params.get("context_type");
+    const contextId = params.get("context_id");
+    if (
+      contextId &&
+      (contextType === "company" ||
+        contextType === "contact" ||
+        contextType === "opportunity" ||
+        contextType === "lead")
+    ) {
+      setForm((current) => ({
+        ...current,
+        context_type: contextType,
+        context_id: contextId,
+      }));
+    }
+  }, [mode]);
+
   const loadTasks = useCallback(async () => {
     setLoading(true);
     setError("");

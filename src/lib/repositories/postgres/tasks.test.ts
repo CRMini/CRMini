@@ -376,6 +376,15 @@ describe("tasks (PostgreSQL) sem banco real", () => {
   });
 
   describe("listTasks", () => {
+    it("parametriza o vínculo direto à oportunidade sem misturar outros contextos", async () => {
+      poolQuery.mockResolvedValue({ rows: [] });
+      await listTasks(null, null, null, null, null, "opportunity-1");
+      const [sql, values] = poolQuery.mock.calls[0];
+      expect(sql).toContain("link.entity_type = 'opportunity' AND link.entity_id = $7");
+      expect(sql).toContain("ORDER BY t.updated_at DESC, t.id DESC");
+      expect(values[6]).toBe("opportunity-1");
+    });
+
     it("parametriza a empresa e inclui vínculos por contato e oportunidade", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
       await listTasks(null, null, null, null, "company-1");
@@ -388,12 +397,12 @@ describe("tasks (PostgreSQL) sem banco real", () => {
       expect(values[5]).toBe("company-1");
     });
 
-    it("parametriza o vínculo com o Lead e ordena por criação", async () => {
+    it("parametriza o vínculo com o Lead e ordena por atualização", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
       await listTasks(null, null, null, "lead-1");
       const [sql, values] = poolQuery.mock.calls[0];
       expect(sql).toContain("link.entity_type = 'lead' AND link.entity_id = $5");
-      expect(sql).toContain("ORDER BY t.created_at DESC, t.id DESC");
+      expect(sql).toContain("ORDER BY t.updated_at DESC, t.id DESC");
       expect(values[4]).toBe("lead-1");
     });
 
@@ -462,7 +471,8 @@ describe("tasks (PostgreSQL) sem banco real", () => {
       expect(sql).toContain("LEFT JOIN contacts");
       expect(sql).toContain("LEFT JOIN opportunities");
       expect(sql).toContain("LEFT JOIN leads");
-      expect(values).toHaveLength(6);
+      expect(values).toHaveLength(7);
+      expect(values[6]).toBeNull();
       expect(values[0]).toBe("start");
       expect(values[1]).toBe("end");
       expect(values[2]).toBe("Agendada");
@@ -659,6 +669,9 @@ describe("tasks (PostgreSQL) sem banco real", () => {
       const updated = await updateTaskStatus("task-1", "Concluída");
 
       expect(clientQuery.mock.calls[1][1]).toEqual(["task-1", "Concluída"]);
+      expect(clientQuery.mock.calls[1][0]).toContain("WHEN status = $2 THEN status_changed_at");
+      expect(clientQuery.mock.calls[1][0]).toContain("status_changed_at = CASE");
+      expect(poolQuery.mock.calls[0][0]).toContain("t.status_changed_at");
       expect(clientQuery.mock.calls.map(([sql]) => sql)).toEqual([
         "BEGIN",
         expect.stringContaining("UPDATE tasks"),

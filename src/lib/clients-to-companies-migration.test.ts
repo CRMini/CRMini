@@ -222,7 +222,7 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
     const summary = runMigration(db, file);
 
     expect(summary.isNew).toBe(false);
-    expect(summary.applied).toEqual(["007", "008", "009", "010", "011", "012", "013", "014"]);
+    expect(summary.applied).toEqual(["007", "008", "009", "010", "011", "012", "013", "014", "015"]);
 
     // Tabela/colunas canônicas.
     expect(tableExists(db, "companies")).toBe(true);
@@ -379,6 +379,7 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
       "012",
       "013",
       "014",
+      "015",
     ]);
     db.close();
   });
@@ -399,7 +400,7 @@ describe("migrations 007/008 renomeiam clientes e registram histórico (SQLite)"
     expect(tableExists(db, "companies")).toBe(true);
     expect(
       db.prepare("SELECT COUNT(*) AS total FROM schema_migrations").get(),
-    ).toEqual({ total: 14 });
+    ).toEqual({ total: 15 });
     expect(tableExists(db, "lead_status_history")).toBe(true);
     expect(db.pragma("foreign_key_check")).toEqual([]);
     db.close();

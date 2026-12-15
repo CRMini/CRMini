@@ -72,6 +72,24 @@ describe("GET /api/tasks", () => {
     expect(listTasks).toHaveBeenCalledWith(null, null, null, null, "c1");
   });
 
+  it("restringe a listagem ao contexto da oportunidade", async () => {
+    const response = await GET(new NextRequest("http://localhost/api/tasks?opportunity_id=o1"));
+    expect(response.status).toBe(200);
+    expect(listTasks).toHaveBeenCalledWith(null, null, null, null, null, "o1");
+  });
+
+  it.each([
+    "opportunity_id=+",
+    "opportunity_id=a&opportunity_id=b",
+    "opportunity_id=a&company_id=b",
+    "opportunity_id=a&lead_id=b",
+  ])("rejeita contexto de oportunidade inválido %s", async (params) => {
+    const response = await GET(new NextRequest(`http://localhost/api/tasks?${params}`));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Contexto inválido." });
+    expect(listTasks).not.toHaveBeenCalled();
+  });
+
   it.each(["company_id=+", "company_id=a&company_id=b", "company_id=a&lead_id=b"])(
     "rejeita o contexto inválido %s", async (params) => {
       const response = await GET(new NextRequest(`http://localhost/api/tasks?${params}`));

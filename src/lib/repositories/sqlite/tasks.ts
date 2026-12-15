@@ -18,7 +18,7 @@ type TaskRow = Record<string, any> & {
 
 const taskSelect = `
   SELECT t.id, t.contact_type, t.subject, t.description, t.scheduled_at,
-    t.duration_minutes, t.status,
+    t.duration_minutes, t.status, t.status_changed_at, t.updated_at,
     link.entity_type AS context_type, link.entity_id,
     association.contact_id AS related_contact_id,
     CASE
@@ -149,6 +149,7 @@ export async function listTasks(
   status: string | null,
   leadId: string | null = null,
   companyId: string | null = null,
+  opportunityId: string | null = null,
 ): Promise<Record<string, any>[]> {
   // `Atrasada` é o único estado derivado: corresponde a `Agendada` com
   // agendamento já vencido, e `Agendada` no filtro exclui essas tarefas. O
@@ -166,14 +167,15 @@ export async function listTasks(
            OR (@status NOT IN ('Atrasada', 'Agendada') AND t.status = @status)
          )
        AND (@leadId IS NULL OR (link.entity_type = 'lead' AND link.entity_id = @leadId))
+       AND (@opportunityId IS NULL OR (link.entity_type = 'opportunity' AND link.entity_id = @opportunityId))
        AND (@companyId IS NULL OR
          (link.entity_type = 'company' AND link.entity_id = @companyId)
          OR (link.entity_type = 'contact' AND context_contact.company_id = @companyId)
          OR (link.entity_type = 'opportunity' AND opportunity.company_id = @companyId)
          OR (link.entity_type = 'lead' AND converted_opportunity.company_id = @companyId))
-       ORDER BY ${leadId !== null || companyId !== null ? "t.created_at DESC, t.id DESC" : "t.scheduled_at"}`,
+       ORDER BY ${leadId !== null || companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at"}`,
     )
-    .all({ start, end, status, now, leadId, companyId }) as TaskRow[];
+    .all({ start, end, status, now, leadId, companyId, opportunityId }) as TaskRow[];
   return rows.map(withTaskContext);
 }
 
@@ -290,7 +292,11 @@ export async function updateTaskStatus(
   const update = db.transaction(() => {
     const result = db
       .prepare(
-        `UPDATE tasks SET status = @status,
+        `UPDATE tasks SET status_changed_at = CASE
+           WHEN status = @status THEN status_changed_at
+           WHEN @status IN ('Concluída', 'Cancelada') THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+           ELSE NULL END,
+         status = @status,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
          WHERE id = @id`,
       )

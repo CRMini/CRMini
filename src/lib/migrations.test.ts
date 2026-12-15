@@ -1303,6 +1303,20 @@ describe("migration 009: contextos de tarefas", () => {
   });
 });
 
+describe("migration 015: data de transição das tarefas", () => {
+  it("acrescenta coluna nula sem inferir data a partir de updated_at", () => {
+    const db = new Database(":memory:");
+    db.exec("CREATE TABLE tasks (id TEXT PRIMARY KEY, status TEXT NOT NULL, updated_at TEXT NOT NULL)");
+    db.prepare("INSERT INTO tasks VALUES (?, ?, ?)").run("legacy", "Concluída", "2026-10-20T12:00:00.000Z");
+    const migration = fs.readFileSync(path.join(process.cwd(), "database/migrations/015_task_status_changed_at.sql"), "utf8");
+    db.exec(migration);
+    expect(db.prepare("SELECT status, updated_at, status_changed_at FROM tasks WHERE id = ?").get("legacy")).toEqual({
+      status: "Concluída", updated_at: "2026-10-20T12:00:00.000Z", status_changed_at: null,
+    });
+    db.close();
+  });
+});
+
 describe("migration 010: ciclo de vida das tarefas", () => {
   function applyTaskLifecycleMigration(db: SqliteDatabase) {
     const migrationsDir = path.join(root, "task-lifecycle-migrations");
@@ -1623,6 +1637,7 @@ describe("CLI de migrations", () => {
       { version: "012" },
       { version: "013" },
       { version: "014" },
+      { version: "015" },
     ]);
     expect(tableExists(db, "app_settings")).toBe(true);
     expect(tableExists(db, "events")).toBe(true);

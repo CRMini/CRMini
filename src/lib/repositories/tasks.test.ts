@@ -356,6 +356,21 @@ describe("createTask", () => {
 });
 
 describe("listTasks", () => {
+  it("lista somente tarefas com vínculo direto à oportunidade solicitada", async () => {
+    const linked = await createTask(taskWithContext({ type: "opportunity", id: opportunityId }));
+    await createTask(taskWithContext({ type: "company", id: companyId }));
+    await createTask(taskWithContext({ type: "contact", id: contactId }));
+    const otherOpportunity = await createOpportunity({
+      name: "Outra oportunidade",
+      company_id: companyId,
+      contact_id: contactId,
+    });
+    await createTask(taskWithContext({ type: "opportunity", id: String(otherOpportunity!.id) }));
+    const rows = await listTasks(null, null, null, null, null, opportunityId);
+    expect(rows.map((row) => row.id)).toEqual([linked!.id]);
+    expect(await listTasks(null, null, null, null, null, "oportunidade-ausente")).toEqual([]);
+  });
+
   it("filtra tarefas por empresa em qualquer contexto vinculado sem misturar Leads", async () => {
     const companyTask = await createTask(taskWithContext({ type: "company", id: companyId }));
     const contactTask = await createTask(taskWithContext({ type: "contact", id: contactId }));
@@ -565,6 +580,22 @@ describe("getTask e updateTask", () => {
 });
 
 describe("updateTaskStatus", () => {
+  it("preserva o instante da conclusão ao editar e repetir o status; não atribui data a legados", async () => {
+    const created = (await createTask(baseTask())) as Record<string, unknown>;
+    const id = created.id as string;
+    expect(created.status_changed_at).toBeNull();
+    const done = await updateTaskStatus(id, "Concluída");
+    const completedAt = done!.status_changed_at;
+    expect(completedAt).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
+    getDb().prepare("UPDATE tasks SET updated_at = ? WHERE id = ?").run("2020-01-01T00:00:00.000Z", id);
+    await updateTask(id, { ...baseTask(), subject: "Assunto editado" });
+    expect((await getTask(id))!.status_changed_at).toBe(completedAt);
+    expect((await updateTaskStatus(id, "Concluída"))!.status_changed_at).toBe(completedAt);
+    expect((await listTasks(null, null, "Concluída", null, companyId))[0].status_changed_at).toBe(completedAt);
+
+    getDb().prepare("UPDATE tasks SET status_changed_at = NULL, updated_at = ? WHERE id = ?").run("2020-01-01T00:00:00.000Z", id);
+    expect((await getTask(id))!.status_changed_at).toBeNull();
+  });
   it("alterna o status e retorna null para inexistente", async () => {
     const created = (await createTask(baseTask())) as Record<string, unknown>;
 
