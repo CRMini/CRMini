@@ -10,6 +10,7 @@ import {
   deactivateCompany,
   getCompany,
   listCompanyOptions,
+  listCompanySummaries,
   listCompanies,
   updateCompany,
 } from "./companies";
@@ -37,6 +38,48 @@ const baseClient = {
     { full_name: "João Souza", job_title: "Gerente" },
   ],
 };
+
+describe("listCompanySummaries", () => {
+  it("projeta somente o contato principal ativo e os campos exibidos", async () => {
+    const company = await createCompany(baseClient);
+    const rows = await listCompanySummaries(null, true);
+    expect(rows).toEqual([expect.objectContaining({
+      id: company.id,
+      is_active: true,
+      contact_name: "Maria Silva",
+      contact_email: "maria@example.com",
+    })]);
+    expect(rows[0]).not.toHaveProperty("contacts");
+    expect(rows[0]).not.toHaveProperty("tax_id");
+    expect(rows[0]).not.toHaveProperty("notes");
+    const contactId = (await getCompany(company.id)).company!.contacts
+      .find((contact: { is_primary: boolean }) => contact.is_primary).id;
+    await deactivateContact(contactId);
+    expect((await listCompanySummaries(null))[0].contact_name).toBe("João Souza");
+  });
+
+  it("busca por qualquer contato ativo sem projetar o contato que não é principal", async () => {
+    const company = await createCompany(baseClient);
+    expect((await listCompanySummaries("joao"))[0]).toMatchObject({
+      id: company.id, contact_name: "Maria Silva",
+    });
+    const secondId = (await getCompany(company.id)).company!.contacts
+      .find((contact: { full_name: string }) => contact.full_name === "João Souza").id;
+    await deactivateContact(secondId);
+    expect(await listCompanySummaries("joao")).toEqual([]);
+    expect(await listCompanySummaries("exemplo")).toHaveLength(1);
+    await deactivateCompany(company.id);
+    expect(await listCompanySummaries(null, true)).toEqual([]);
+    expect((await listCompanySummaries(null, false))[0].is_active).toBe(false);
+  });
+
+  it("inclui empresas sem contatos e usa e-mail da empresa como fallback na interface", async () => {
+    await createCompany({ company_name: "Sem contatos", email: "geral@example.test" });
+    expect(await listCompanySummaries(null)).toEqual([expect.objectContaining({
+      contact_name: null, contact_email: null, email: "geral@example.test",
+    })]);
+  });
+});
 
 describe("createCompany", () => {
   it("persiste descrição e bairro sem misturar observações antigas", async () => {

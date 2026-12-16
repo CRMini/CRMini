@@ -19,7 +19,8 @@ type Company = {
   logo_path?: string;
   last_contact_at?: string | null;
   is_active?: boolean;
-  contacts: { full_name: string; email?: string; is_primary: boolean }[];
+  contact_name: string | null;
+  contact_email: string | null;
 };
 
 export default function CompaniesView() {
@@ -32,7 +33,7 @@ export default function CompaniesView() {
     let active = true;
     const load = () => {
       setLoading(true);
-      const params = new URLSearchParams({ active: activeFilter });
+       const params = new URLSearchParams({ active: activeFilter, view: "list" });
       if (query) params.set("q", query);
       fetch(`/api/companies?${params}`)
         .then(async (response) => {
@@ -55,7 +56,7 @@ export default function CompaniesView() {
       const response = await fetch(`/api/companies/${id}`, { method: "DELETE" });
       if (!response.ok)
         throw new Error("Não foi possível remover ou desativar a empresa.");
-      const params = new URLSearchParams({ active: activeFilter });
+       const params = new URLSearchParams({ active: activeFilter, view: "list" });
       if (query) params.set("q", query);
       const refreshed = await fetch(`/api/companies?${params}`);
       if (!refreshed.ok) throw new Error("Não foi possível atualizar a lista de empresas.");
@@ -122,10 +123,7 @@ export default function CompaniesView() {
             ))}
           </div>
           {companies.map((company) => {
-            const main =
-              company.contacts?.find((contact) => contact.is_primary) ||
-              company.contacts?.[0];
-            return (
+             return (
               <article className="client-row company-grid-row company-grid-track" role="row" key={company.id}>
                 <div className="company-logo" role="cell" aria-label={`Logo de ${company.company_name}`}>
                   {company.logo_path ? (
@@ -147,9 +145,9 @@ export default function CompaniesView() {
                   <small>Nome fantasia: {company.trade_name || "—"}</small>
                 </div>
                 <div className="company-contact company-grid-cell" role="cell" data-label="Contato">
-                  <b>{main?.full_name || "Sem contato"}</b>
+                   <b>{company.contact_name || "Sem contato"}</b>
                   <small>
-                    {main?.email || company.email || "Nenhum e-mail"}
+                     {company.contact_email || company.email || "Nenhum e-mail"}
                   </small>
                 </div>
                 <span className="company-grid-cell" role="cell" data-label="Telefone">{company.phone || "—"}</span>

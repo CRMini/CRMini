@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { listCompanies, createCompany, listCompanyOptions } = vi.hoisted(() => ({
+const { listCompanies, listCompanySummaries, createCompany, listCompanyOptions } = vi.hoisted(() => ({
   listCompanies: vi.fn(),
+  listCompanySummaries: vi.fn(),
   createCompany: vi.fn(),
   listCompanyOptions: vi.fn(),
 }));
 
 vi.mock("@/lib/repositories/companies", () => ({
   listCompanies,
+  listCompanySummaries,
   createCompany,
   listCompanyOptions,
 }));
@@ -38,6 +40,7 @@ function rawPostRequest(body: string) {
 describe("GET /api/companies", () => {
   beforeEach(() => {
     listCompanies.mockReset();
+    listCompanySummaries.mockReset();
     listCompanyOptions.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -60,6 +63,24 @@ describe("GET /api/companies", () => {
       error: "Filtro de atividade inválido.",
     });
     expect(listCompanies).not.toHaveBeenCalled();
+    expect(listCompanySummaries).not.toHaveBeenCalled();
+  });
+
+  it("retorna projeção da listagem sem carregar a resposta completa", async () => {
+    const summary = { id: "c1", company_name: "Exemplo", contact_name: "Pessoa", contact_email: null };
+    listCompanySummaries.mockResolvedValue([summary]);
+    const response = await GET(getRequest("?view=list&q=%20Pessoa%20&active=false"));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([summary]);
+    expect(listCompanySummaries).toHaveBeenCalledWith("Pessoa", false);
+    expect(listCompanies).not.toHaveBeenCalled();
+  });
+
+  it("responde 503 quando a projeção falha", async () => {
+    listCompanySummaries.mockRejectedValue(new Error("falha de conexão"));
+    const response = await GET(getRequest("?view=list"));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "Não foi possível carregar as empresas." });
   });
 
   it("lista clientes sem busca quando nenhum parâmetro é informado", async () => {

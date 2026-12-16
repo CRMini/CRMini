@@ -17,6 +17,7 @@ import {
   deactivateCompany,
   getCompany,
   listCompanyOptions,
+  listCompanySummaries,
   listCompanies,
   updateCompany,
 } from "./companies";
@@ -27,6 +28,18 @@ beforeEach(() => {
 });
 
 describe("companies (PostgreSQL) sem banco real", () => {
+  it("consulta a projeção com busca parametrizada, contato ativo único e sem dados privados", async () => {
+    poolQuery.mockResolvedValue({ rows: [{ id: "c1", company_name: "Exemplo", is_active: 1, contact_name: null }] });
+    const rows = await listCompanySummaries("Pessoa", false);
+    expect(rows).toEqual([{ id: "c1", company_name: "Exemplo", is_active: true, contact_name: null }]);
+    const [sql, params] = poolQuery.mock.calls[0];
+    expect(params).toEqual(["Pessoa", 0]);
+    expect(sql).toContain("LEFT JOIN LATERAL");
+    expect(sql).toContain("EXISTS (SELECT 1 FROM contacts s");
+    expect(sql).toContain("s.is_active = 1");
+    expect(sql).not.toContain("c.*");
+    expect(sql).not.toContain("to_jsonb(p)");
+  });
   describe("listCompanies", () => {
     it("mapeia contatos nulos para [] e converte booleanos", async () => {
       poolQuery.mockResolvedValue({

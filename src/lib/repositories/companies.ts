@@ -7,6 +7,13 @@ export function listCompanies(
   return getRepositories().companies.listCompanies(search, active);
 }
 
+export function listCompanySummaries(
+  search: string | null,
+  active: boolean | null = null,
+): Promise<Record<string, any>[]> {
+  return getRepositories().companies.listCompanySummaries(search, active);
+}
+
 export function listCompanyOptions(includeInactive = false): Promise<
   Array<{
     id: string;

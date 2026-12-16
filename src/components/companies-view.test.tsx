@@ -148,7 +148,8 @@ describe("Lista de empresas", () => {
           industry: "Tecnologia",
           last_contact_at: "2026-12-10",
           is_active: true,
-          contacts: [{ full_name: "Pessoa Exemplo", email: "exemplo@invalid.test", is_primary: true }],
+           contact_name: "Pessoa Exemplo",
+           contact_email: "exemplo@invalid.test",
         },
         {
           id: "c2",
@@ -179,6 +180,9 @@ describe("Lista de empresas", () => {
       expect(within(row).getAllByRole("cell").slice(1, 7).map((cell) => cell.getAttribute("data-label"))).toEqual(labels.slice(0, 6));
     }
     expect(rows[1].querySelector('[data-label="Telefone"]')).toHaveTextContent("(11) 3000-0000");
+    expect(rows[1].querySelector('[data-label="Contato"]')).toHaveTextContent("Pessoa Exemplo");
+    expect(rows[1].querySelector('[data-label="Contato"]')).toHaveTextContent("exemplo@invalid.test");
+    expect(rows[2].querySelector('[data-label="Contato"]')).toHaveTextContent("Sem contato");
     expect(rows[1].querySelector('[data-label="Segmento"]')).toHaveTextContent("Tecnologia");
     expect(rows[1].querySelector('[data-label="Proprietário"]')).toHaveTextContent("Não disponível");
     expect(rows[1].querySelector('[data-label="Último contato"]')).toHaveTextContent("10/12/2026");
@@ -282,7 +286,7 @@ describe("Lista de empresas", () => {
     render(<CompaniesView />);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/companies?active=true");
+    expect(fetchMock).toHaveBeenCalledWith("/api/companies?active=true&view=list");
   });
 
   it("mantém busca e situação juntos na barra de filtros", async () => {
@@ -306,7 +310,7 @@ describe("Lista de empresas", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma empresa cadastrada" })).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Se houver contatos ou histórico"));
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/companies/c1", { method: "DELETE" });
-    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/companies?active=true");
+    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/companies?active=true&view=list");
   });
 
   it("aplica debounce nas buscas subsequentes", async () => {
@@ -333,7 +337,7 @@ describe("Lista de empresas", () => {
       vi.advanceTimersByTime(1);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&q=alfa");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&view=list&q=alfa");
   });
 
   it("ignora a resposta de uma busca anterior quando uma nova busca já resolveu", async () => {
@@ -364,7 +368,7 @@ describe("Lista de empresas", () => {
       vi.advanceTimersByTime(200);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&q=beta");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&view=list&q=beta");
 
     resolveSearch(
       ok([

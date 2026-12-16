@@ -4,6 +4,7 @@ import { hasAmbiguousClientFields } from "@/lib/repositories/client-compat";
 import {
   createCompany,
   listCompanies,
+  listCompanySummaries,
   listCompanyOptions,
 } from "@/lib/repositories/companies";
 
@@ -25,6 +26,8 @@ export async function GET(request: NextRequest) {
     if (activeParam !== null && !["true", "false", "all"].includes(activeParam))
       return NextResponse.json({ error: "Filtro de atividade inválido." }, { status: 400 });
     const active = activeParam === null || activeParam === "all" ? null : activeParam === "true";
+    if (request.nextUrl.searchParams.get("view") === "list")
+      return NextResponse.json(await listCompanySummaries(search || null, active));
     return NextResponse.json(await listCompanies(search || null, active));
   } catch (error) {
     console.error("Failed to list companies", error);

@@ -49,6 +49,32 @@ export async function listCompanies(
   return rows.map(mapCompanyRow);
 }
 
+export async function listCompanySummaries(
+  search: string | null,
+  active: boolean | null = null,
+): Promise<Record<string, any>[]> {
+  const rows = getDb().prepare(
+    `SELECT c.id, c.company_name, c.trade_name, c.industry, c.phone, c.email,
+       c.logo_path, c.is_active,
+       (SELECT MAX(e.occurred_at) FROM events e
+        WHERE e.company_id = c.id AND e.is_active = 1
+          AND e.event_type IN ('reuniao', 'ligacao', 'email', 'mensagem')) AS last_contact_at,
+       p.full_name AS contact_name, p.email AS contact_email
+     FROM companies c
+     LEFT JOIN contacts p ON p.id = (
+       SELECT id FROM contacts
+       WHERE company_id = c.id AND is_active = 1
+       ORDER BY is_primary DESC, created_at ASC, id ASC LIMIT 1
+     )
+     WHERE (@active IS NULL OR c.is_active = @active)
+       AND (@search IS NULL OR normalize(c.company_name) LIKE '%' || normalize(@search) || '%'
+         OR EXISTS (SELECT 1 FROM contacts s WHERE s.company_id = c.id AND s.is_active = 1
+           AND normalize(s.full_name) LIKE '%' || normalize(@search) || '%'))
+     ORDER BY c.created_at DESC, c.id DESC`,
+  ).all({ search, active: active === null ? null : Number(active) }) as Array<Record<string, any> & { is_active: number }>;
+  return rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
+}
+
 export async function listCompanyOptions(
   includeInactive = false,
 ): Promise<
@@ -262,6 +288,7 @@ export async function deactivateCompany(
 
 export const sqliteCompaniesRepository: CompaniesRepository = {
   listCompanies,
+  listCompanySummaries,
   listCompanyOptions,
   createCompany,
   getCompany,

@@ -52,6 +52,33 @@ export async function listCompanies(
   return result.rows.map(mapCompanyRow);
 }
 
+export async function listCompanySummaries(
+  search: string | null,
+  active: boolean | null = null,
+): Promise<Record<string, any>[]> {
+  const result = await getPostgresPool().query<Record<string, any> & { is_active: number }>(
+    `SELECT c.id, c.company_name, c.trade_name, c.industry, c.phone, c.email,
+       c.logo_path, c.is_active,
+       (SELECT MAX(e.occurred_at) FROM events e
+        WHERE e.company_id = c.id AND e.is_active = 1
+          AND e.event_type IN ('reuniao', 'ligacao', 'email', 'mensagem')) AS last_contact_at,
+       p.full_name AS contact_name, p.email AS contact_email
+     FROM companies c
+     LEFT JOIN LATERAL (
+       SELECT full_name, email FROM contacts
+       WHERE company_id = c.id AND is_active = 1
+       ORDER BY is_primary DESC, created_at ASC, id ASC LIMIT 1
+     ) p ON true
+     WHERE ($2::integer IS NULL OR c.is_active = $2::integer)
+       AND ($1::text IS NULL OR crm_normalize(c.company_name) LIKE '%' || crm_normalize($1) || '%'
+         OR EXISTS (SELECT 1 FROM contacts s WHERE s.company_id = c.id AND s.is_active = 1
+           AND crm_normalize(s.full_name) LIKE '%' || crm_normalize($1) || '%'))
+     ORDER BY c.created_at DESC, c.id DESC`,
+    [search, active === null ? null : Number(active)],
+  );
+  return result.rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
+}
+
 export async function listCompanyOptions(includeInactive = false): Promise<
   Array<{
     id: string;
@@ -274,6 +301,7 @@ export async function deactivateCompany(
 
 export const postgresCompaniesRepository: CompaniesRepository = {
   listCompanies,
+  listCompanySummaries,
   listCompanyOptions,
   createCompany,
   getCompany,

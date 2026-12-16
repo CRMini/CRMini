@@ -128,6 +128,19 @@ function propertyEnum(schemaName: string, propertyName: string): unknown[] {
 }
 
 describe("Documento OpenAPI", () => {
+  it("documenta a projeção de empresas sem contatos completos", () => {
+    const operation = document.paths["/api/companies"].get!;
+    expect(operation.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "view", schema: { type: "string", enum: ["list"] } }),
+    ]));
+    expect(operation.responses?.["200"].content?.["application/json"].schema?.oneOf)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ items: { $ref: "#/components/schemas/CompanySummary" } }),
+      ]));
+    const summary = document.components.schemas.CompanySummary;
+    expect(summary.properties?.contact_name).toBeDefined();
+    expect(summary.properties?.contacts).toBeUndefined();
+  });
   it("declara OpenAPI 3.1 e os metadados do CRMini", () => {
     expect(document.openapi).toBe("3.1.0");
     expect(document.info.title).toBe("CRMini API");

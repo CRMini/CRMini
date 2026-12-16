@@ -133,6 +133,14 @@ const compactParameter: JsonSchema = {
   schema: { type: "string", enum: ["1", "true"] },
 };
 
+const companyViewParameter: JsonSchema = {
+  name: "view",
+  in: "query",
+  required: false,
+  description: "Com `list`, retorna somente os campos da lista e o contato ativo prioritário (principal, ou primeiro por criação). Ignorado em `compact`.",
+  schema: { type: "string", enum: ["list"] },
+};
+
 const includeInactiveParameter: JsonSchema = {
   name: "include_inactive",
   in: "query",
@@ -211,10 +219,11 @@ export const openApiDocument = {
         tags: ["Empresas"],
         summary: "Lista empresas",
         description:
-          "Com `compact=1` ou `compact=true`, retorna as opções de empresa; caso contrário, retorna as empresas com seus contatos ativos.",
+           "Com `compact=1` ou `compact=true`, retorna opções de empresa; com `view=list`, a projeção de listagem; caso contrário, retorna as empresas completas com seus contatos ativos. A busca padrão/listagem considera o nome da empresa ou de qualquer contato ativo.",
         parameters: [
           qParameter,
-          compactParameter,
+           compactParameter,
+           companyViewParameter,
           includeInactiveParameter,
           {
             name: "active",
@@ -227,13 +236,14 @@ export const openApiDocument = {
         responses: {
           "200": {
             description:
-              "Lista de empresas ou, quando `compact` é informado, lista de opções de empresa.",
+               "Lista de empresas, opções compactas ou projeção de listagem.",
             content: {
               "application/json": {
                 schema: {
                   oneOf: [
                     { type: "array", items: ref("Company") },
-                    { type: "array", items: ref("CompanyOption") },
+                     { type: "array", items: ref("CompanyOption") },
+                     { type: "array", items: ref("CompanySummary") },
                   ],
                 },
               },
@@ -1075,6 +1085,24 @@ export const openApiDocument = {
           company_name: { type: "string" },
           trade_name: nullableString("Nome fantasia."),
           is_active: { type: "boolean" },
+        },
+      },
+      CompanySummary: {
+        type: "object",
+        description: "Campos da listagem; contato é o principal ativo ou, na ausência dele, o primeiro ativo por criação e id.",
+        required: ["id", "company_name", "is_active", "contact_name", "contact_email", "last_contact_at"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          company_name: { type: "string" },
+          trade_name: nullableString("Nome fantasia."),
+          industry: nullableString("Segmento."),
+          phone: nullableString("Telefone da empresa."),
+          email: nullableString("E-mail da empresa."),
+          logo_path: nullableString("Caminho do logo."),
+          is_active: { type: "boolean" },
+          contact_name: nullableString("Nome do contato exibido."),
+          contact_email: nullableString("E-mail do contato exibido."),
+          last_contact_at: nullableString("Data da última interação ativa."),
         },
       },
       CompanyContact: {

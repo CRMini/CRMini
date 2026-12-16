@@ -83,6 +83,7 @@ export type UpdateTaskInput = {
 
 export interface CompaniesRepository {
   listCompanies(search: string | null, active?: boolean | null): Promise<Record<string, any>[]>;
+  listCompanySummaries(search: string | null, active?: boolean | null): Promise<Record<string, any>[]>;
   listCompanyOptions(includeInactive?: boolean): Promise<
     Array<{
       id: string;
