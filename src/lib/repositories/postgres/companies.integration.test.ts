@@ -185,6 +185,20 @@ describe.runIf(Boolean(testUrl))("companies no PostgreSQL real", () => {
     });
   });
 
+  describe("listCompanyContactOptions", () => {
+    it("retorna somente nomes de contatos ativos, inclusive para empresas inativas", async () => {
+      const company = await repo.createCompany(baseClient);
+      const contacts = (await repo.getCompany(company.id)).company!.contacts as Array<{ id: string; full_name: string }>;
+      const inactive = contacts.find((contact) => contact.full_name === "Bruno Lima")!;
+      await client.query("UPDATE contacts SET is_active = 0 WHERE id = $1", [inactive.id]);
+      await repo.deactivateCompany(company.id);
+      expect(await repo.listCompanyContactOptions()).toEqual([{
+        id: company.id, company_name: baseClient.company_name, is_active: false,
+        contacts: [{ id: contacts.find((contact) => contact.full_name === "Ana Souza")!.id, full_name: "Ana Souza" }],
+      }]);
+    });
+  });
+
   describe("getCompany", () => {
     it("retorna found=false para cliente inexistente", async () => {
       const result = await repo.getCompany(

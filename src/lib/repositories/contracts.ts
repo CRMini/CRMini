@@ -81,9 +81,17 @@ export type UpdateTaskInput = {
   scheduled_at: string;
 };
 
+export type CompanyContactOption = {
+  id: string;
+  company_name: string;
+  is_active: boolean;
+  contacts: Array<{ id: string; full_name: string }>;
+};
+
 export interface CompaniesRepository {
   listCompanies(search: string | null, active?: boolean | null): Promise<Record<string, any>[]>;
   listCompanySummaries(search: string | null, active?: boolean | null): Promise<Record<string, any>[]>;
+  listCompanyContactOptions(): Promise<CompanyContactOption[]>;
   listCompanyOptions(includeInactive?: boolean): Promise<
     Array<{
       id: string;

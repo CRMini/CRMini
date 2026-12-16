@@ -104,8 +104,12 @@ export default function OpportunitiesView({
   useEffect(() => {
     setOpenedAt(getBrazilDateString());
     const requests: Promise<unknown>[] = [
-      fetch("/api/companies")
-        .then((r) => r.json())
+       fetch("/api/companies?view=references")
+         .then(async (r) => {
+           const data = await r.json();
+           if (!r.ok) throw new Error(data.error || "Não foi possível carregar as empresas.");
+           return data as Company[];
+         })
         .then(setCompanies),
     ];
     requests.push(refresh());
@@ -159,7 +163,7 @@ export default function OpportunitiesView({
   const company = companies.find((c) => c.id === clientId);
   const contactOptions = company?.contacts ?? [];
   const missingCompany = Boolean(
-    record && !companies.some((c) => c.id === record.company_id),
+    record && !companies.some((c) => c.id === record.company_id && c.is_active !== false),
   );
   const missingContact = Boolean(
     record?.contact_id &&

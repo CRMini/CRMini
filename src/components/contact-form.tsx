@@ -33,7 +33,7 @@ export default function ContactForm({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   useEffect(() => {
-    const loadCompanies = fetch("/api/companies").then(async (response) => {
+    const loadCompanies = fetch("/api/companies?compact=1").then(async (response) => {
       if (!response.ok) throw new Error("Não foi possível carregar as empresas.");
       return response.json() as Promise<Company[]>;
     });

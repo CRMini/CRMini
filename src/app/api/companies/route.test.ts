@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { listCompanies, listCompanySummaries, createCompany, listCompanyOptions } = vi.hoisted(() => ({
+const { listCompanies, listCompanySummaries, listCompanyContactOptions, createCompany, listCompanyOptions } = vi.hoisted(() => ({
   listCompanies: vi.fn(),
   listCompanySummaries: vi.fn(),
+  listCompanyContactOptions: vi.fn(),
   createCompany: vi.fn(),
   listCompanyOptions: vi.fn(),
 }));
@@ -11,6 +12,7 @@ const { listCompanies, listCompanySummaries, createCompany, listCompanyOptions }
 vi.mock("@/lib/repositories/companies", () => ({
   listCompanies,
   listCompanySummaries,
+  listCompanyContactOptions,
   createCompany,
   listCompanyOptions,
 }));
@@ -41,6 +43,7 @@ describe("GET /api/companies", () => {
   beforeEach(() => {
     listCompanies.mockReset();
     listCompanySummaries.mockReset();
+    listCompanyContactOptions.mockReset();
     listCompanyOptions.mockReset();
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -79,6 +82,23 @@ describe("GET /api/companies", () => {
   it("responde 503 quando a projeção falha", async () => {
     listCompanySummaries.mockRejectedValue(new Error("falha de conexão"));
     const response = await GET(getRequest("?view=list"));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "Não foi possível carregar as empresas." });
+  });
+
+  it("retorna referências mínimas incluindo empresas inativas, sem consultar a listagem completa", async () => {
+    const options = [{ id: "c1", company_name: "Empresa", is_active: false, contacts: [{ id: "p1", full_name: "Pessoa" }] }];
+    listCompanyContactOptions.mockResolvedValue(options);
+    const response = await GET(getRequest("?view=references&active=all&q=ignorado"));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual(options);
+    expect(listCompanyContactOptions).toHaveBeenCalledOnce();
+    expect(listCompanies).not.toHaveBeenCalled();
+  });
+
+  it("retorna 503 sem expor detalhes quando falha a consulta de referências", async () => {
+    listCompanyContactOptions.mockRejectedValue(new Error("detalhe privado"));
+    const response = await GET(getRequest("?view=references"));
     expect(response.status).toBe(503);
     await expect(response.json()).resolves.toEqual({ error: "Não foi possível carregar as empresas." });
   });

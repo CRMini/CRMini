@@ -17,6 +17,7 @@ import {
   deactivateCompany,
   getCompany,
   listCompanyOptions,
+  listCompanyContactOptions,
   listCompanySummaries,
   listCompanies,
   updateCompany,
@@ -28,6 +29,21 @@ beforeEach(() => {
 });
 
 describe("companies (PostgreSQL) sem banco real", () => {
+  it("projeta apenas os campos de seleção sem contatos inativos", async () => {
+    poolQuery.mockResolvedValue({ rows: [
+      { id: "c1", company_name: "Exemplo", is_active: 0, contacts: [{ id: "p1", full_name: "Pessoa" }] },
+      { id: "c2", company_name: "Vazia", is_active: 1, contacts: [] },
+    ] });
+    expect(await listCompanyContactOptions()).toEqual([
+      { id: "c1", company_name: "Exemplo", is_active: false, contacts: [{ id: "p1", full_name: "Pessoa" }] },
+      { id: "c2", company_name: "Vazia", is_active: true, contacts: [] },
+    ]);
+    const sql = poolQuery.mock.calls[0][0] as string;
+    expect(sql).toContain("p.is_active = 1");
+    expect(sql).not.toContain("c.*");
+    expect(sql).not.toContain("to_jsonb(p)");
+    expect(sql).not.toContain("WHERE c.is_active");
+  });
   it("consulta a projeção com busca parametrizada, contato ativo único e sem dados privados", async () => {
     poolQuery.mockResolvedValue({ rows: [{ id: "c1", company_name: "Exemplo", is_active: 1, contact_name: null }] });
     const rows = await listCompanySummaries("Pessoa", false);

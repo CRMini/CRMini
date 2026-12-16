@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CompaniesRepository } from "../contracts";
+import type { CompaniesRepository, CompanyContactOption } from "../contracts";
 import { getPostgresPool, withPostgresTransaction } from "./connection";
 
 /**
@@ -75,6 +75,19 @@ export async function listCompanySummaries(
            AND crm_normalize(s.full_name) LIKE '%' || crm_normalize($1) || '%'))
      ORDER BY c.created_at DESC, c.id DESC`,
     [search, active === null ? null : Number(active)],
+  );
+  return result.rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
+}
+
+export async function listCompanyContactOptions(): Promise<CompanyContactOption[]> {
+  const result = await getPostgresPool().query<Omit<CompanyContactOption, "is_active"> & { is_active: number }>(
+    `SELECT c.id, c.company_name, c.is_active,
+       COALESCE(jsonb_agg(jsonb_build_object('id', p.id, 'full_name', p.full_name))
+         FILTER (WHERE p.id IS NOT NULL), '[]'::jsonb) AS contacts
+     FROM companies c
+     LEFT JOIN contacts p ON p.company_id = c.id AND p.is_active = 1
+     GROUP BY c.id
+     ORDER BY c.company_name, c.id`,
   );
   return result.rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
 }
@@ -302,6 +315,7 @@ export async function deactivateCompany(
 export const postgresCompaniesRepository: CompaniesRepository = {
   listCompanies,
   listCompanySummaries,
+  listCompanyContactOptions,
   listCompanyOptions,
   createCompany,
   getCompany,

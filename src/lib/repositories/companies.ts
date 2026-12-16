@@ -1,4 +1,5 @@
 import { getRepositories } from "./registry";
+import type { CompanyContactOption } from "./contracts";
 
 export function listCompanies(
   search: string | null,
@@ -12,6 +13,10 @@ export function listCompanySummaries(
   active: boolean | null = null,
 ): Promise<Record<string, any>[]> {
   return getRepositories().companies.listCompanySummaries(search, active);
+}
+
+export function listCompanyContactOptions(): Promise<CompanyContactOption[]> {
+  return getRepositories().companies.listCompanyContactOptions();
 }
 
 export function listCompanyOptions(includeInactive = false): Promise<

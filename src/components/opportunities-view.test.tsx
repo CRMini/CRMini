@@ -42,7 +42,7 @@ afterEach(() => {
 describe("Lista de oportunidades", () => {
   it("formata valor em centavos, aceita novas opções e salva receita recorrente", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      if (String(input) === "/api/companies") return ok([{ id: "company-1", company_name: "Empresa Exemplo", is_active: true, contacts: [{ id: "contact-1", full_name: "Pessoa Exemplo" }] }]);
+       if (String(input) === "/api/companies?view=references") return ok([{ id: "company-1", company_name: "Empresa Exemplo", is_active: true, contacts: [{ id: "contact-1", full_name: "Pessoa Exemplo" }] }]);
       if (String(input) === "/api/opportunities/options" && init?.method === "POST") {
         const { name } = JSON.parse(String(init.body));
         return ok({ name });
@@ -76,7 +76,7 @@ describe("Lista de oportunidades", () => {
   });
   it("ordena por previsão de fechamento e alterna para Kanban sem mudar o status", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
-      String(input) === "/api/companies" ? ok([]) : ok([
+       String(input) === "/api/companies?view=references" ? ok([]) : ok([
         { id: "late", name: "Projeto Posterior", company_name: "Empresa B", contact_name: "Pessoa B", status: "Proposta", expected_close_at: "2026-12-10", opened_at: "2026-10-01" },
         { id: "early", name: "Projeto Anterior", company_name: "Empresa A", contact_name: "Pessoa A", status: "Em andamento", expected_close_at: "2026-11-01", opened_at: "2026-10-02" },
       ]),
@@ -177,7 +177,7 @@ describe("Lista de oportunidades", () => {
 
   it("exibe as oportunidades retornadas pela API", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/companies") return ok([]);
+       if (String(input) === "/api/companies?view=references") return ok([]);
       return ok([
         {
           id: "opportunity-1",
@@ -238,7 +238,7 @@ describe("Lista de oportunidades", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init) => {
         const url = String(input);
-        if (url === "/api/companies")
+         if (url === "/api/companies?view=references")
           return ok([
             {
               id: "client-1",
@@ -293,9 +293,31 @@ describe("Lista de oportunidades", () => {
     });
   });
 
+  it("preserva empresa inativa e contato inativo na edição com referências compactas", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/companies?view=references")
+        return ok([{ id: "client-1", company_name: "Empresa Inativa", is_active: false, contacts: [] }]);
+      if (url === "/api/opportunities/opp-1")
+        return ok({
+          id: "opp-1", name: "Projeto", company_id: "client-1", contact_id: "contact-1",
+          company_name: "Empresa Inativa", contact_name: "Contato Inativo", status: "Proposta",
+          currency: "BRL", value: "100.00", opened_at: "2026-10-01",
+        });
+      return ok([]);
+    });
+    render(<OpportunitiesView mode="edit" id="opp-1" />);
+    expect(await screen.findByRole("option", { name: "Empresa Inativa (inativo)" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Contato Inativo (inativo)" })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Empresa/)).toHaveValue("client-1");
+    expect(screen.getByLabelText(/Contato/)).toHaveValue("contact-1");
+    expect(fetchMock).toHaveBeenCalledWith("/api/companies?view=references");
+    expect(fetchMock).not.toHaveBeenCalledWith("/api/companies");
+  });
+
   it("busca oportunidades sem exigir acentos", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/companies") return ok([]);
+       if (String(input) === "/api/companies?view=references") return ok([]);
       return ok([
         {
           id: "opportunity-1",
@@ -351,7 +373,7 @@ describe("Lista de oportunidades", () => {
 
   it("exibe a mensagem de erro e não o vazio quando a API falha", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      if (String(input) === "/api/companies") return ok([]);
+       if (String(input) === "/api/companies?view=references") return ok([]);
       return failed({ error: "Falha ao carregar oportunidades." });
     });
 

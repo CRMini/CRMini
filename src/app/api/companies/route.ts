@@ -5,6 +5,7 @@ import {
   createCompany,
   listCompanies,
   listCompanySummaries,
+  listCompanyContactOptions,
   listCompanyOptions,
 } from "@/lib/repositories/companies";
 
@@ -21,6 +22,8 @@ export async function GET(request: NextRequest) {
       );
       return NextResponse.json(await listCompanyOptions(includeInactive));
     }
+    if (request.nextUrl.searchParams.get("view") === "references")
+      return NextResponse.json(await listCompanyContactOptions());
     const search = request.nextUrl.searchParams.get("q")?.trim();
     const activeParam = request.nextUrl.searchParams.get("active");
     if (activeParam !== null && !["true", "false", "all"].includes(activeParam))

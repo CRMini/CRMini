@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
-import type { CompaniesRepository } from "../contracts";
+import type { CompaniesRepository, CompanyContactOption } from "../contracts";
 
 const contactColumns = `
   'id', p.id, 'company_id', p.company_id, 'full_name', p.full_name,
@@ -73,6 +73,25 @@ export async function listCompanySummaries(
      ORDER BY c.created_at DESC, c.id DESC`,
   ).all({ search, active: active === null ? null : Number(active) }) as Array<Record<string, any> & { is_active: number }>;
   return rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
+}
+
+export async function listCompanyContactOptions(): Promise<CompanyContactOption[]> {
+  const rows = getDb()
+    .prepare(
+      `SELECT c.id, c.company_name, c.is_active,
+         COALESCE(json_group_array(json_object('id', p.id, 'full_name', p.full_name))
+           FILTER (WHERE p.id IS NOT NULL), '[]') AS contacts
+       FROM companies c
+       LEFT JOIN contacts p ON p.company_id = c.id AND p.is_active = 1
+       GROUP BY c.id
+       ORDER BY c.company_name, c.id`,
+    )
+    .all() as Array<Omit<CompanyContactOption, "is_active" | "contacts"> & { is_active: number; contacts: string }>;
+  return rows.map((row) => ({
+    ...row,
+    is_active: Boolean(row.is_active),
+    contacts: JSON.parse(row.contacts) as CompanyContactOption["contacts"],
+  }));
 }
 
 export async function listCompanyOptions(
@@ -289,6 +308,7 @@ export async function deactivateCompany(
 export const sqliteCompaniesRepository: CompaniesRepository = {
   listCompanies,
   listCompanySummaries,
+  listCompanyContactOptions,
   listCompanyOptions,
   createCompany,
   getCompany,

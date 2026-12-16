@@ -10,6 +10,7 @@ import {
   deactivateCompany,
   getCompany,
   listCompanyOptions,
+  listCompanyContactOptions,
   listCompanySummaries,
   listCompanies,
   updateCompany,
@@ -38,6 +39,35 @@ const baseClient = {
     { full_name: "João Souza", job_title: "Gerente" },
   ],
 };
+
+describe("listCompanyContactOptions", () => {
+  it("retorna apenas IDs e nomes dos contatos ativos sem dados privados", async () => {
+    const company = await createCompany(baseClient);
+    const original = (await getCompany(company.id)).company!;
+    const removed = original.contacts.find((contact: { full_name: string }) => contact.full_name === "João Souza");
+    await deactivateContact(removed.id);
+    expect(await listCompanyContactOptions()).toEqual([{
+      id: company.id,
+      company_name: "Empresa Exemplo Ltda.",
+      is_active: true,
+      contacts: [{
+        id: original.contacts.find((contact: { full_name: string }) => contact.full_name === "Maria Silva").id,
+        full_name: "Maria Silva",
+      }],
+    }]);
+  });
+
+  it("inclui empresa inativa sem contatos, para preservar o vínculo na edição", async () => {
+    const company = await createCompany({ company_name: "Sem contatos", notes: "Privado" });
+    await deactivateCompany(company.id);
+    expect(await listCompanyContactOptions()).toEqual([{
+      id: company.id,
+      company_name: "Sem contatos",
+      is_active: false,
+      contacts: [],
+    }]);
+  });
+});
 
 describe("listCompanySummaries", () => {
   it("projeta somente o contato principal ativo e os campos exibidos", async () => {

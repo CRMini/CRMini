@@ -45,7 +45,7 @@ function mockFetch(
           ? input.toString()
           : input.url;
     if (handler) return handler(url, init);
-    if (url === "/api/companies") return jsonResponse(companies);
+    if (url === "/api/companies?compact=1") return jsonResponse(companies);
     return jsonResponse({ id: "contact-1" }, true, 201);
   });
 }
@@ -76,7 +76,7 @@ afterEach(() => {
 describe("Novo contato", () => {
   it("oferece apenas Leads ativos não qualificados e explica a restrição", async () => {
     mockFetch((url) => {
-      if (url === "/api/companies") return jsonResponse(companies);
+      if (url === "/api/companies?compact=1") return jsonResponse(companies);
       if (url === "/api/leads") return jsonResponse([
         { id: "lead-1", company_name: "Lead aberto", status: "Novo", is_active: true },
         { id: "lead-2", company_name: "Lead convertido", status: "Qualificado", is_active: true },
@@ -143,7 +143,7 @@ describe("Novo contato", () => {
       screen.getByRole("checkbox").closest(".contact-primary-checkbox"),
     ).not.toBeNull();
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/companies"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/companies?compact=1"));
   });
 
   it("carrega no seletor apenas empresas ativas", async () => {
@@ -166,7 +166,7 @@ describe("Novo contato", () => {
     ["Lead", true],
   ])("exibe consentimento de e-mail marketing na criação para %s e envia a escolha", async (_source, lead) => {
     const fetchMock = mockFetch((url) => {
-      if (url === "/api/companies") return jsonResponse(companies);
+      if (url === "/api/companies?compact=1") return jsonResponse(companies);
       if (url === "/api/leads") return jsonResponse([{ id: "lead-1", company_name: "Lead aberto", status: "Novo", is_active: true }]);
       return jsonResponse({ id: "contact-1" }, true, 201);
     });
@@ -204,7 +204,7 @@ describe("Novo contato", () => {
   it("envia os dados, mostra o estado de salvamento e navega após o sucesso", async () => {
     let resolveSubmit!: (response: Response) => void;
     const fetchMock = mockFetch((url) => {
-      if (url === "/api/companies") return jsonResponse(companies);
+      if (url === "/api/companies?compact=1") return jsonResponse(companies);
       return new Promise<Response>((resolve) => {
         resolveSubmit = resolve;
       });
@@ -319,7 +319,7 @@ describe("Novo contato", () => {
 
   it("exibe a mensagem da API e permanece no formulário em caso de erro", async () => {
     mockFetch((url) =>
-      url === "/api/companies"
+      url === "/api/companies?compact=1"
         ? jsonResponse(companies)
         : jsonResponse({ error: "Empresa não encontrado ou inativo." }, false, 404),
     );
@@ -338,7 +338,7 @@ describe("Novo contato", () => {
 
   it("usa uma mensagem padrão quando a API não informa o erro", async () => {
     mockFetch((url) =>
-      url === "/api/companies"
+      url === "/api/companies?compact=1"
         ? jsonResponse(companies)
         : jsonResponse({}, false, 500),
     );
@@ -376,7 +376,7 @@ describe("Editar contato", () => {
     saveResponse: () => Response = () => jsonResponse({ id: "contact-1" }),
   ) {
     return mockFetch((url, init) => {
-      if (url === "/api/companies") return jsonResponse(companies);
+      if (url === "/api/companies?compact=1") return jsonResponse(companies);
       if (init?.method === "PUT") return saveResponse();
       return jsonResponse({ ...loadedContact, ...contactOverrides });
     });
@@ -442,7 +442,7 @@ describe("Editar contato", () => {
   it("mostra o carregamento enquanto o contato está pendente", async () => {
     let resolveContact!: (response: Response) => void;
     mockFetch((url) =>
-      url === "/api/companies"
+      url === "/api/companies?compact=1"
         ? jsonResponse(companies)
         : new Promise<Response>((resolve) => {
             resolveContact = resolve;
@@ -650,7 +650,7 @@ describe("Editar contato", () => {
 
   it("exibe a mensagem da API quando não consegue carregar o contato", async () => {
     mockFetch((url) =>
-      url === "/api/companies"
+      url === "/api/companies?compact=1"
         ? jsonResponse(companies)
         : jsonResponse({ error: "Contato não encontrado." }, false, 404),
     );
@@ -670,7 +670,7 @@ describe("Editar contato", () => {
 
   it("mantém o formulário carregado quando o carregamento das empresas falha", async () => {
     mockFetch((url) =>
-      url === "/api/companies"
+      url === "/api/companies?compact=1"
         ? jsonResponse({ error: "Falha interna." }, false, 500)
         : jsonResponse(loadedContact),
     );

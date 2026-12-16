@@ -131,15 +131,20 @@ describe("Documento OpenAPI", () => {
   it("documenta a projeção de empresas sem contatos completos", () => {
     const operation = document.paths["/api/companies"].get!;
     expect(operation.parameters).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: "view", schema: { type: "string", enum: ["list"] } }),
+      expect.objectContaining({ name: "view", schema: { type: "string", enum: ["list", "references"] } }),
     ]));
     expect(operation.responses?.["200"].content?.["application/json"].schema?.oneOf)
       .toEqual(expect.arrayContaining([
         expect.objectContaining({ items: { $ref: "#/components/schemas/CompanySummary" } }),
       ]));
+    expect(operation.responses?.["200"].content?.["application/json"].schema?.oneOf)
+      .toEqual(expect.arrayContaining([
+        expect.objectContaining({ items: { $ref: "#/components/schemas/CompanyContactOption" } }),
+      ]));
     const summary = document.components.schemas.CompanySummary;
     expect(summary.properties?.contact_name).toBeDefined();
     expect(summary.properties?.contacts).toBeUndefined();
+    expect(document.components.schemas.CompanyContactOption.properties?.contacts?.type).toBe("array");
   });
   it("declara OpenAPI 3.1 e os metadados do CRMini", () => {
     expect(document.openapi).toBe("3.1.0");
