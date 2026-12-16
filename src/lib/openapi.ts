@@ -141,6 +141,30 @@ const companyViewParameter: JsonSchema = {
   schema: { type: "string", enum: ["list", "references"] },
 };
 
+const companyPaginationParameters: JsonSchema[] = [
+  {
+    name: "paginated",
+    in: "query",
+    required: false,
+    description: "Somente em `view=list`: `1` ou `true` retorna um objeto paginado em vez do array legado.",
+    schema: { type: "string", enum: ["1", "true"] },
+  },
+  {
+    name: "page",
+    in: "query",
+    required: false,
+    description: "Número da página (a partir de 1); padrão 1. Usado com `paginated=1` e `view=list`.",
+    schema: { type: "integer", minimum: 1, default: 1 },
+  },
+  {
+    name: "pageSize",
+    in: "query",
+    required: false,
+    description: "Registros por página; padrão 25. Usado com `paginated=1` e `view=list`.",
+    schema: { type: "integer", enum: [25, 50, 100], default: 25 },
+  },
+];
+
 const includeInactiveParameter: JsonSchema = {
   name: "include_inactive",
   in: "query",
@@ -224,6 +248,7 @@ export const openApiDocument = {
           qParameter,
            compactParameter,
            companyViewParameter,
+          ...companyPaginationParameters,
           includeInactiveParameter,
           {
             name: "active",
@@ -244,7 +269,8 @@ export const openApiDocument = {
                     { type: "array", items: ref("Company") },
                      { type: "array", items: ref("CompanyOption") },
                      { type: "array", items: ref("CompanySummary") },
-                     { type: "array", items: ref("CompanyContactOption") },
+                      { type: "array", items: ref("CompanyContactOption") },
+                    ref("CompanySummaryPage"),
                   ],
                 },
               },
@@ -253,7 +279,7 @@ export const openApiDocument = {
           "503": errorResponse(
             "Não foi possível carregar as empresas por falha no banco de dados.",
           ),
-          "400": errorResponse("Filtro de atividade inválido."),
+           "400": errorResponse("Filtro de atividade ou paginação inválido."),
         },
       },
       post: {
@@ -1104,6 +1130,17 @@ export const openApiDocument = {
           contact_name: nullableString("Nome do contato exibido."),
           contact_email: nullableString("E-mail do contato exibido."),
           last_contact_at: nullableString("Data da última interação ativa."),
+        },
+      },
+      CompanySummaryPage: {
+        type: "object",
+        description: "Página de empresas em ordem decrescente de criação e ID; `hasMore` é calculado sem contagem total.",
+        required: ["items", "page", "pageSize", "hasMore"],
+        properties: {
+          items: { type: "array", items: ref("CompanySummary") },
+          page: { type: "integer", minimum: 1 },
+          pageSize: { type: "integer", enum: [25, 50, 100] },
+          hasMore: { type: "boolean" },
         },
       },
       CompanyContactOption: {

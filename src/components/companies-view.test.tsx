@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -24,7 +25,9 @@ vi.mock("next/link", () => ({
 import CompaniesView from "./companies-view";
 
 function ok(body: unknown) {
-  return { ok: true, json: async () => body } as Response;
+  return { ok: true, json: async () => Array.isArray(body)
+    ? { items: body, page: 1, pageSize: 25, hasMore: false }
+    : body } as Response;
 }
 
 function failed(body: unknown) {
@@ -45,6 +48,61 @@ afterEach(() => {
 });
 
 describe("Lista de empresas", () => {
+  it("navega entre páginas, permite escolher 50 e reinicia ao filtrar", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const params = new URL(String(input), "http://localhost").searchParams;
+      const current = Number(params.get("page"));
+      return ok({
+        items: [{ id: `c${current}`, company_name: `Empresa ${current}`, is_active: true }],
+        page: current,
+        pageSize: Number(params.get("pageSize")),
+        hasMore: current === 1 && !params.has("q"),
+      });
+    });
+    render(<CompaniesView />);
+    expect(await screen.findByText("Empresa 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Anterior" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    expect(await screen.findByText("Empresa 2")).toBeInTheDocument();
+    expect(screen.getByText("Página 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Próxima" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    expect(await screen.findByText("Empresa 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    expect(await screen.findByText("Empresa 2")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Empresas por página"), { target: { value: "50" } });
+    expect(await screen.findByText("Página 1")).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/companies?active=true&view=list&paginated=1&page=1&pageSize=50",
+    ));
+    fireEvent.change(screen.getByLabelText("Filtrar por situação"), { target: { value: "false" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/companies?active=false&view=list&paginated=1&page=1&pageSize=50",
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    expect(await screen.findByText("Empresa 2")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Buscar empresas"), { target: { value: "Pessoa" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/companies?active=false&view=list&paginated=1&page=1&pageSize=50&q=Pessoa",
+    ));
+    expect(screen.getByText("Página 1")).toBeInTheDocument();
+  });
+
+  it("volta à página anterior quando a última empresa da página é desativada", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(ok({ items: [{ id: "c1", company_name: "Primeira", is_active: true }], hasMore: true }))
+      .mockResolvedValueOnce(ok({ items: [{ id: "c2", company_name: "Segunda", is_active: true }], hasMore: false }))
+      .mockResolvedValueOnce({ ok: true, status: 204 } as Response)
+      .mockResolvedValueOnce(ok({ items: [], hasMore: false }))
+      .mockResolvedValueOnce(ok({ items: [{ id: "c1", company_name: "Primeira", is_active: true }], hasMore: false }));
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<CompaniesView />);
+    fireEvent.click(await screen.findByRole("button", { name: "Próxima" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Remover ou desativar empresa Segunda/ }));
+    expect(await screen.findByText("Primeira")).toBeInTheDocument();
+    expect(screen.getByText("Página 1")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&view=list&paginated=1&page=1&pageSize=25");
+  });
   it("mantém tooltip CSS de ação legível para nome de empresa longo sem recorte pela lista", async () => {
     const name = `Empresa ${"NomeExtenso".repeat(30)}`;
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -124,7 +182,7 @@ describe("Lista de empresas", () => {
     render(<CompaniesView />);
 
     expect(await screen.findByText("Empresa Alfa")).toBeInTheDocument();
-    expect(screen.getByText("1 empresa")).toBeInTheDocument();
+    expect(screen.getByText("1 empresa nesta página")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Ver detalhes de Empresa Alfa" }),
     ).toHaveAttribute("href", "/empresas/client-1");
@@ -246,7 +304,7 @@ describe("Lista de empresas", () => {
     expect(
       await screen.findByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("0 empresas")).toBeInTheDocument();
+    expect(screen.getByText("0 empresas nesta página")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -286,7 +344,7 @@ describe("Lista de empresas", () => {
     render(<CompaniesView />);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/companies?active=true&view=list");
+    expect(fetchMock).toHaveBeenCalledWith("/api/companies?active=true&view=list&paginated=1&page=1&pageSize=25");
   });
 
   it("mantém busca e situação juntos na barra de filtros", async () => {
@@ -295,7 +353,7 @@ describe("Lista de empresas", () => {
     const filters = screen.getByLabelText("Buscar empresas").closest(".company-filters");
     expect(filters).not.toBeNull();
     expect(within(filters as HTMLElement).getByLabelText("Filtrar por situação")).toBeInTheDocument();
-    expect(within(filters as HTMLElement).getByText("0 empresas")).toBeInTheDocument();
+    expect(within(filters as HTMLElement).getByText("0 empresas nesta página")).toBeInTheDocument();
   });
 
   it("confirma a remoção e atualiza a listagem conforme o resultado no servidor", async () => {
@@ -310,7 +368,7 @@ describe("Lista de empresas", () => {
     expect(await screen.findByRole("heading", { name: "Nenhuma empresa cadastrada" })).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Se houver contatos ou histórico"));
     expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/companies/c1", { method: "DELETE" });
-    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/companies?active=true&view=list");
+    expect(fetchMock).toHaveBeenNthCalledWith(3, "/api/companies?active=true&view=list&paginated=1&page=1&pageSize=25");
   });
 
   it("aplica debounce nas buscas subsequentes", async () => {
@@ -337,7 +395,7 @@ describe("Lista de empresas", () => {
       vi.advanceTimersByTime(1);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&view=list&q=alfa");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&view=list&paginated=1&page=1&pageSize=25&q=alfa");
   });
 
   it("ignora a resposta de uma busca anterior quando uma nova busca já resolveu", async () => {
@@ -368,7 +426,7 @@ describe("Lista de empresas", () => {
       vi.advanceTimersByTime(200);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&view=list&q=beta");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/companies?active=true&view=list&paginated=1&page=1&pageSize=25&q=beta");
 
     resolveSearch(
       ok([
@@ -399,6 +457,6 @@ describe("Lista de empresas", () => {
 
     expect(screen.getByText("Empresa Beta")).toBeInTheDocument();
     expect(screen.queryByText("Empresa Alfa")).not.toBeInTheDocument();
-    expect(screen.getByText("1 empresa")).toBeInTheDocument();
+    expect(screen.getByText("1 empresa nesta página")).toBeInTheDocument();
   });
 });

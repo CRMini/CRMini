@@ -70,6 +70,31 @@ describe("listCompanyContactOptions", () => {
 });
 
 describe("listCompanySummaries", () => {
+  it("pagina empresas em SQL antes da projeção de contatos e mantém ordenação estável", async () => {
+    const db = getDb();
+    const insert = db.prepare("INSERT INTO companies (id, company_name, created_at) VALUES (?, ?, ?)");
+    const insertContact = db.prepare("INSERT INTO contacts (id, company_id, full_name) VALUES (?, ?, ?)");
+    for (let index = 1; index <= 27; index++) {
+      const id = `company-${String(index).padStart(2, "0")}`;
+      insert.run(id, `Empresa ${index}`, "2026-01-01T00:00:00.000Z");
+      insertContact.run(`contact-${index}`, id, "Pessoa Busca");
+      insertContact.run(`secondary-${index}`, id, "Outra Pessoa");
+    }
+    const first = await listCompanySummaries("busca", true, { limit: 26, offset: 0 });
+    const second = await listCompanySummaries("busca", true, { limit: 26, offset: 25 });
+    expect(first).toHaveLength(26);
+    expect(first[0].id).toBe("company-27");
+    expect(first[25].id).toBe("company-02");
+    expect(second.map((row) => row.id)).toEqual(["company-02", "company-01"]);
+    expect(new Set(first.map((row) => row.id)).size).toBe(26);
+    expect(first[0].contact_name).toBe("Pessoa Busca");
+    expect(await listCompanySummaries("inexistente", true, { limit: 26, offset: 0 })).toEqual([]);
+    await deactivateCompany("company-27");
+    expect((await listCompanySummaries("busca", true, { limit: 2, offset: 0 })).map((row) => row.id))
+      .toEqual(["company-26", "company-25"]);
+    expect((await listCompanySummaries("busca", false, { limit: 2, offset: 0 })).map((row) => row.id))
+      .toEqual(["company-27"]);
+  });
   it("projeta somente o contato principal ativo e os campos exibidos", async () => {
     const company = await createCompany(baseClient);
     const rows = await listCompanySummaries(null, true);

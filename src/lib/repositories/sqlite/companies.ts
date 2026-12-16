@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
-import type { CompaniesRepository, CompanyContactOption } from "../contracts";
+import type { CompaniesRepository, CompanyContactOption, CompanySummary, CompanySummaryRange } from "../contracts";
 
 const contactColumns = `
   'id', p.id, 'company_id', p.company_id, 'full_name', p.full_name,
@@ -52,7 +52,8 @@ export async function listCompanies(
 export async function listCompanySummaries(
   search: string | null,
   active: boolean | null = null,
-): Promise<Record<string, any>[]> {
+  range?: CompanySummaryRange,
+): Promise<CompanySummary[]> {
   const rows = getDb().prepare(
     `SELECT c.id, c.company_name, c.trade_name, c.industry, c.phone, c.email,
        c.logo_path, c.is_active,
@@ -70,8 +71,13 @@ export async function listCompanySummaries(
        AND (@search IS NULL OR normalize(c.company_name) LIKE '%' || normalize(@search) || '%'
          OR EXISTS (SELECT 1 FROM contacts s WHERE s.company_id = c.id AND s.is_active = 1
            AND normalize(s.full_name) LIKE '%' || normalize(@search) || '%'))
-     ORDER BY c.created_at DESC, c.id DESC`,
-  ).all({ search, active: active === null ? null : Number(active) }) as Array<Record<string, any> & { is_active: number }>;
+     ORDER BY c.created_at DESC, c.id DESC
+     ${range ? "LIMIT @limit OFFSET @offset" : ""}`,
+  ).all({
+    search,
+    active: active === null ? null : Number(active),
+    ...(range ? { limit: range.limit, offset: range.offset } : {}),
+  }) as Array<Omit<CompanySummary, "is_active"> & { is_active: number }>;
   return rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
 }
 

@@ -23,23 +23,48 @@ type Company = {
   contact_email: string | null;
 };
 
+type CompanyPage = {
+  items: Company[];
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+};
+
+function listParams(active: string, query: string, page: number, pageSize: number) {
+  const params = new URLSearchParams({
+    active,
+    view: "list",
+    paginated: "1",
+    page: String(page),
+    pageSize: String(pageSize),
+  });
+  if (query) params.set("q", query);
+  return params;
+}
+
 export default function CompaniesView() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [query, setQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState("true");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   useEffect(() => {
     let active = true;
     const load = () => {
       setLoading(true);
-       const params = new URLSearchParams({ active: activeFilter, view: "list" });
-      if (query) params.set("q", query);
+      const params = listParams(activeFilter, query, page, pageSize);
       fetch(`/api/companies?${params}`)
         .then(async (response) => {
-          const data = await response.json();
-          if (!response.ok) throw new Error(data.error);
-          if (active) { setCompanies(data); setError(""); }
+          const data: CompanyPage & { error?: string } = await response.json();
+          if (!response.ok) throw new Error(data.error || "Não foi possível carregar as empresas.");
+          if (active) {
+            setCompanies(data.items);
+            setHasMore(data.hasMore);
+            setError("");
+          }
         })
         .catch((reason: Error) => { if (active) setError(reason.message); })
         .finally(() => { if (active) setLoading(false); });
@@ -47,7 +72,7 @@ export default function CompaniesView() {
     if (!query) load();
     else { const timer = setTimeout(load, 200); return () => { active = false; clearTimeout(timer); }; }
     return () => { active = false; };
-  }, [query, activeFilter]);
+  }, [query, activeFilter, page, pageSize]);
 
   async function deactivate(id: string) {
     if (!window.confirm("Remover esta empresa sem vínculos? Se houver contatos ou histórico, ela será desativada e os dados serão preservados."))
@@ -56,11 +81,15 @@ export default function CompaniesView() {
       const response = await fetch(`/api/companies/${id}`, { method: "DELETE" });
       if (!response.ok)
         throw new Error("Não foi possível remover ou desativar a empresa.");
-       const params = new URLSearchParams({ active: activeFilter, view: "list" });
-      if (query) params.set("q", query);
+      const params = listParams(activeFilter, query, page, pageSize);
       const refreshed = await fetch(`/api/companies?${params}`);
       if (!refreshed.ok) throw new Error("Não foi possível atualizar a lista de empresas.");
-      setCompanies(await refreshed.json());
+      const data: CompanyPage = await refreshed.json();
+      if (data.items.length === 0 && page > 1) setPage(page - 1);
+      else {
+        setCompanies(data.items);
+        setHasMore(data.hasMore);
+      }
       setError("");
     } catch (reason) {
       setError((reason as Error).message);
@@ -88,18 +117,24 @@ export default function CompaniesView() {
           aria-label="Buscar empresas"
           placeholder="Buscar empresa ou contato..."
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => { setPage(1); setQuery(event.target.value); }}
         />
         <label>
           <span>Situação</span>
-          <select aria-label="Filtrar por situação" value={activeFilter} onChange={(event) => setActiveFilter(event.target.value)}>
+          <select aria-label="Filtrar por situação" value={activeFilter} onChange={(event) => { setPage(1); setActiveFilter(event.target.value); }}>
             <option value="true">Ativas</option>
             <option value="false">Inativas</option>
             <option value="all">Todas</option>
           </select>
         </label>
+        <label>
+          <span>Por página</span>
+          <select aria-label="Empresas por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+            {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+          </select>
+        </label>
         <span className="contact-count">
-          {companies.length} {companies.length === 1 ? "empresa" : "empresas"}
+          {companies.length} {companies.length === 1 ? "empresa" : "empresas"} nesta página
         </span>
       </div>
       {error && <p className="form-error">{error}</p>}
@@ -180,6 +215,13 @@ export default function CompaniesView() {
             );
           })}
         </div>
+      )}
+      {!loading && !error && (
+        <nav className="company-pagination" aria-label="Páginas de empresas">
+          <button className="filter-button" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
+          <span>Página {page}</span>
+          <button className="filter-button" type="button" disabled={!hasMore} onClick={() => setPage(page + 1)}>Próxima</button>
+        </nav>
       )}
     </main>
   );

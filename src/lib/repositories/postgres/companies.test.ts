@@ -56,6 +56,18 @@ describe("companies (PostgreSQL) sem banco real", () => {
     expect(sql).not.toContain("c.*");
     expect(sql).not.toContain("to_jsonb(p)");
   });
+  it("limita empresas em SQL sem alterar a consulta legada", async () => {
+    poolQuery.mockResolvedValue({ rows: [{ id: "c1", is_active: 1 }] });
+    await listCompanySummaries("Busca", true, { limit: 51, offset: 100 });
+    const [sql, values] = poolQuery.mock.calls[0];
+    expect(sql).toContain("ORDER BY c.created_at DESC, c.id DESC");
+    expect(sql).toContain("LIMIT $3 OFFSET $4");
+    expect(sql).toContain("EXISTS (SELECT 1 FROM contacts s");
+    expect(values).toEqual(["Busca", 1, 51, 100]);
+    await listCompanySummaries(null);
+    expect(poolQuery.mock.calls[1][0]).not.toContain("LIMIT $3");
+    expect(poolQuery.mock.calls[1][1]).toEqual([null, null]);
+  });
   describe("listCompanies", () => {
     it("mapeia contatos nulos para [] e converte booleanos", async () => {
       poolQuery.mockResolvedValue({

@@ -88,9 +88,25 @@ export type CompanyContactOption = {
   contacts: Array<{ id: string; full_name: string }>;
 };
 
+export type CompanySummary = {
+  id: string;
+  company_name: string;
+  trade_name: string | null;
+  industry: string | null;
+  phone: string | null;
+  email: string | null;
+  logo_path: string | null;
+  is_active: boolean;
+  last_contact_at: string | null;
+  contact_name: string | null;
+  contact_email: string | null;
+};
+
+export type CompanySummaryRange = { limit: number; offset: number };
+
 export interface CompaniesRepository {
   listCompanies(search: string | null, active?: boolean | null): Promise<Record<string, any>[]>;
-  listCompanySummaries(search: string | null, active?: boolean | null): Promise<Record<string, any>[]>;
+  listCompanySummaries(search: string | null, active?: boolean | null, range?: CompanySummaryRange): Promise<CompanySummary[]>;
   listCompanyContactOptions(): Promise<CompanyContactOption[]>;
   listCompanyOptions(includeInactive?: boolean): Promise<
     Array<{

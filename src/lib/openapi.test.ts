@@ -128,6 +128,20 @@ function propertyEnum(schemaName: string, propertyName: string): unknown[] {
 }
 
 describe("Documento OpenAPI", () => {
+  it("descreve a paginação opt-in sem substituir o array de empresas", () => {
+    const operation = document.paths["/api/companies"].get!;
+    expect(operation.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "paginated" }),
+      expect.objectContaining({ name: "page", schema: expect.objectContaining({ default: 1 }) }),
+      expect.objectContaining({ name: "pageSize", schema: expect.objectContaining({ enum: [25, 50, 100] }) }),
+    ]));
+    expect(operation.responses?.["200"].content?.["application/json"].schema?.oneOf)
+      .toEqual(expect.arrayContaining([
+        { type: "array", items: { $ref: "#/components/schemas/Company" } },
+        { $ref: "#/components/schemas/CompanySummaryPage" },
+      ]));
+    expect(document.components.schemas.CompanySummaryPage.properties?.items?.type).toBe("array");
+  });
   it("documenta a projeção de empresas sem contatos completos", () => {
     const operation = document.paths["/api/companies"].get!;
     expect(operation.parameters).toEqual(expect.arrayContaining([

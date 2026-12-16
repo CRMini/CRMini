@@ -96,6 +96,75 @@ describe("GET /api/companies", () => {
     expect(listCompanies).not.toHaveBeenCalled();
   });
 
+  it("pagina apenas no modo opt-in e pede uma linha extra para calcular hasMore", async () => {
+    const rows = Array.from({ length: 26 }, (_, index) => ({ id: `c${index}`, company_name: `Empresa ${index}` }));
+    listCompanySummaries.mockResolvedValue(rows);
+    const response = await GET(getRequest("?view=list&paginated=1&active=true&q=%20alfa%20"));
+    expect(response.status).toBe(200);
+    expect(listCompanySummaries).toHaveBeenCalledWith("alfa", true, { limit: 26, offset: 0 });
+    await expect(response.json()).resolves.toEqual({
+      items: rows.slice(0, 25), page: 1, pageSize: 25, hasMore: true,
+    });
+    listCompanySummaries.mockResolvedValueOnce([]);
+    const last = await GET(getRequest("?view=list&paginated=true&page=2&pageSize=50"));
+    expect(listCompanySummaries).toHaveBeenLastCalledWith(null, null, { limit: 51, offset: 50 });
+    await expect(last.json()).resolves.toEqual({ items: [], page: 2, pageSize: 50, hasMore: false });
+  });
+
+  it("aceita o máximo de 100 registros e encerra quando retorna exatamente esse limite", async () => {
+    const rows = Array.from({ length: 100 }, (_, index) => ({ id: `c${index}` }));
+    listCompanySummaries.mockResolvedValue(rows);
+    const response = await GET(getRequest("?view=list&paginated=1&pageSize=100"));
+    expect(response.status).toBe(200);
+    expect(listCompanySummaries).toHaveBeenCalledWith(null, null, { limit: 101, offset: 0 });
+    await expect(response.json()).resolves.toEqual({
+      items: rows, page: 1, pageSize: 100, hasMore: false,
+    });
+  });
+
+  it.each([
+    "?view=list&paginated=0",
+    "?view=list&paginated=1&page=0",
+    "?view=list&paginated=1&page=-1",
+    "?view=list&paginated=1&page=1.5",
+    "?view=list&paginated=1&page=NaN",
+    "?view=list&paginated=1&page=99999999999999999999",
+    "?view=list&paginated=1&pageSize=10",
+    "?view=list&paginated=1&pageSize=101",
+    "?view=list&paginated=1&pageSize=0",
+    "?view=list&paginated=1&pageSize=50%20",
+  ])("rejeita paginação inválida sem consultar banco: %s", async (query) => {
+    const response = await GET(getRequest(query));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: query.includes("paginated=0") ? "Paginação inválida." : "Página ou tamanho de página inválido.",
+    });
+    expect(listCompanySummaries).not.toHaveBeenCalled();
+  });
+
+  it("preserva array legado mesmo se page for informado fora do opt-in", async () => {
+    listCompanySummaries.mockResolvedValue([{ id: "c1" }]);
+    const response = await GET(getRequest("?view=list&page=2"));
+    await expect(response.json()).resolves.toEqual([{ id: "c1" }]);
+    expect(listCompanySummaries).toHaveBeenCalledWith(null, null);
+  });
+
+  it("mantém a resposta completa em array quando a paginação não é solicitada", async () => {
+    listCompanies.mockResolvedValue([{ id: "c1", contacts: [{ id: "p1" }] }]);
+    const response = await GET(getRequest("?page=2&pageSize=50&q=contato"));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual([{ id: "c1", contacts: [{ id: "p1" }] }]);
+    expect(listCompanies).toHaveBeenCalledWith("contato", null);
+    expect(listCompanySummaries).not.toHaveBeenCalled();
+  });
+
+  it("retorna 503 sem detalhes internos quando falha a consulta paginada", async () => {
+    listCompanySummaries.mockRejectedValue(new Error("falha SQL"));
+    const response = await GET(getRequest("?view=list&paginated=1"));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "Não foi possível carregar as empresas." });
+  });
+
   it("retorna 503 sem expor detalhes quando falha a consulta de referências", async () => {
     listCompanyContactOptions.mockRejectedValue(new Error("detalhe privado"));
     const response = await GET(getRequest("?view=references"));

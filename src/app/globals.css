@@ -3951,3 +3951,12 @@ main.records-page .opportunity-sort {
 main.records-page .opportunity-sort:focus-visible {
   outline: 2px solid var(--accent);
 }
+/* Paginação da lista de empresas */
+main.records-page .company-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0;
+}

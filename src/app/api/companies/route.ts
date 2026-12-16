@@ -11,6 +11,10 @@ import {
 
 export const runtime = "nodejs";
 
+const positiveIntegerPattern = /^[1-9]\d*$/;
+const allowedPageSizes = [25, 50, 100];
+const maxOffset = 2_147_483_647;
+
 export async function GET(request: NextRequest) {
   try {
     const compact = ["1", "true"].includes(
@@ -29,8 +33,34 @@ export async function GET(request: NextRequest) {
     if (activeParam !== null && !["true", "false", "all"].includes(activeParam))
       return NextResponse.json({ error: "Filtro de atividade inválido." }, { status: 400 });
     const active = activeParam === null || activeParam === "all" ? null : activeParam === "true";
-    if (request.nextUrl.searchParams.get("view") === "list")
+    if (request.nextUrl.searchParams.get("view") === "list") {
+      const paginated = request.nextUrl.searchParams.get("paginated");
+      if (paginated !== null && !["1", "true"].includes(paginated))
+        return NextResponse.json({ error: "Paginação inválida." }, { status: 400 });
+      if (paginated !== null) {
+        const pageValue = request.nextUrl.searchParams.get("page") ?? "1";
+        const pageSizeValue = request.nextUrl.searchParams.get("pageSize") ?? "25";
+        const page = Number(pageValue);
+        const pageSize = Number(pageSizeValue);
+        if (!positiveIntegerPattern.test(pageValue) ||
+            !positiveIntegerPattern.test(pageSizeValue) ||
+            !allowedPageSizes.includes(pageSize) ||
+            !Number.isSafeInteger(page) ||
+            (page - 1) * pageSize > maxOffset)
+          return NextResponse.json({ error: "Página ou tamanho de página inválido." }, { status: 400 });
+        const rows = await listCompanySummaries(search || null, active, {
+          limit: pageSize + 1,
+          offset: (page - 1) * pageSize,
+        });
+        return NextResponse.json({
+          items: rows.slice(0, pageSize),
+          page,
+          pageSize,
+          hasMore: rows.length > pageSize,
+        });
+      }
       return NextResponse.json(await listCompanySummaries(search || null, active));
+    }
     return NextResponse.json(await listCompanies(search || null, active));
   } catch (error) {
     console.error("Failed to list companies", error);

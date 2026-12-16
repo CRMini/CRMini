@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CompaniesRepository, CompanyContactOption } from "../contracts";
+import type { CompaniesRepository, CompanyContactOption, CompanySummary, CompanySummaryRange } from "../contracts";
 import { getPostgresPool, withPostgresTransaction } from "./connection";
 
 /**
@@ -55,8 +55,9 @@ export async function listCompanies(
 export async function listCompanySummaries(
   search: string | null,
   active: boolean | null = null,
-): Promise<Record<string, any>[]> {
-  const result = await getPostgresPool().query<Record<string, any> & { is_active: number }>(
+  range?: CompanySummaryRange,
+): Promise<CompanySummary[]> {
+  const result = await getPostgresPool().query<Omit<CompanySummary, "is_active"> & { is_active: number }>(
     `SELECT c.id, c.company_name, c.trade_name, c.industry, c.phone, c.email,
        c.logo_path, c.is_active,
        (SELECT MAX(e.occurred_at) FROM events e
@@ -73,8 +74,9 @@ export async function listCompanySummaries(
        AND ($1::text IS NULL OR crm_normalize(c.company_name) LIKE '%' || crm_normalize($1) || '%'
          OR EXISTS (SELECT 1 FROM contacts s WHERE s.company_id = c.id AND s.is_active = 1
            AND crm_normalize(s.full_name) LIKE '%' || crm_normalize($1) || '%'))
-     ORDER BY c.created_at DESC, c.id DESC`,
-    [search, active === null ? null : Number(active)],
+     ORDER BY c.created_at DESC, c.id DESC
+     ${range ? "LIMIT $3 OFFSET $4" : ""}`,
+    [search, active === null ? null : Number(active), ...(range ? [range.limit, range.offset] : [])],
   );
   return result.rows.map((row) => ({ ...row, is_active: Boolean(row.is_active) }));
 }
