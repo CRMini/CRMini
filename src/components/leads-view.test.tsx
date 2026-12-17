@@ -29,6 +29,16 @@ import { LEAD_STATUSES } from "@/lib/lead-status";
 import LeadsView from "./leads-view";
 
 function ok(body: unknown) {
+  return {
+    ok: true,
+    json: async () =>
+      Array.isArray(body)
+        ? { items: body, page: 1, pageSize: 25, hasMore: false }
+        : body,
+  } as Response;
+}
+
+function legacy(body: unknown[]) {
   return { ok: true, json: async () => body } as Response;
 }
 
@@ -76,6 +86,87 @@ beforeEach(() => {
 });
 
 describe("Tela de leads", () => {
+  it("pagina a Grid, desativa Próxima no fim e mantém o Kanban completo sem paginação", async () => {
+    const first = lead({ id: "first", company_name: "Primeira" });
+    const last = lead({ id: "last", company_name: "Última" });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const request = String(url);
+      if (!request.includes("paginated=1")) return legacy([first, last]);
+      if (request.includes("page=2")) return ok({
+        items: [last], page: 2, pageSize: 25, hasMore: false,
+      });
+      return ok({ items: [first], page: 1, pageSize: 25, hasMore: true });
+    });
+    render(<LeadsView />);
+    const navigation = await screen.findByRole("navigation", { name: "Páginas de leads" });
+    expect(screen.getByText("Primeira")).toBeInTheDocument();
+    expect(screen.queryByText("Última")).not.toBeInTheDocument();
+    expect(within(navigation).getByRole("button", { name: "Anterior" })).toBeDisabled();
+    fireEvent.click(within(navigation).getByRole("button", { name: "Próxima" }));
+    await screen.findByText("Última");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?paginated=1&page=2&pageSize=25");
+    const lastNavigation = screen.getByRole("navigation", { name: "Páginas de leads" });
+    expect(within(lastNavigation).getByText("Página 2")).toBeInTheDocument();
+    expect(within(lastNavigation).getByRole("button", { name: "Próxima" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith("/api/leads"));
+    expect(screen.queryByRole("navigation", { name: "Páginas de leads" })).not.toBeInTheDocument();
+    expect(await screen.findByText("2 lead(s)")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Kanban de leads" })).toHaveTextContent("Primeira");
+    expect(screen.getByRole("region", { name: "Kanban de leads" })).toHaveTextContent("Última");
+  });
+
+  it("reinicia a página ao mudar tamanho ou filtros", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const request = String(url);
+      if (request.includes("page=2"))
+        return ok({ items: [lead({ id: "second" })], page: 2, pageSize: 25, hasMore: false });
+      return ok({
+        items: [lead()], page: 1,
+        pageSize: request.includes("pageSize=50") ? 50 : 25,
+        hasMore: !request.includes("status=Novo") && !request.includes("pageSize=50"),
+      });
+    });
+    render(<LeadsView />);
+    const navigation = await screen.findByRole("navigation", { name: "Páginas de leads" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Próxima" }));
+    await vi.waitFor(() =>
+      expect(within(screen.getByRole("navigation", { name: "Páginas de leads" })).getByText("Página 2")).toBeInTheDocument(),
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Leads por página" }), { target: { value: "50" } });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?paginated=1&page=1&pageSize=50"));
+    expect(within(await screen.findByRole("navigation", { name: "Páginas de leads" })).getByText("Página 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText("Novo"));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?status=Novo&paginated=1&page=1&pageSize=50"));
+    await vi.waitFor(() =>
+      expect(within(screen.getByRole("navigation", { name: "Páginas de leads" })).getByRole("button", { name: "Próxima" })).toBeDisabled(),
+    );
+  });
+
+  it("retorna à página anterior quando a página solicitada fica vazia", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const request = String(url);
+      return ok({
+        items: request.includes("page=2") ? [] : [lead()],
+        page: request.includes("page=2") ? 2 : 1,
+        pageSize: 25,
+        hasMore: !request.includes("page=2"),
+      });
+    });
+    render(<LeadsView />);
+    const navigation = await screen.findByRole("navigation", { name: "Páginas de leads" });
+    fireEvent.click(within(navigation).getByRole("button", { name: "Próxima" }));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/leads?paginated=1&page=1&pageSize=25",
+      "/api/leads?paginated=1&page=2&pageSize=25",
+      "/api/leads?paginated=1&page=1&pageSize=25",
+    ]);
+    await vi.waitFor(() =>
+      expect(within(screen.getByRole("navigation", { name: "Páginas de leads" })).getByText("Página 1")).toBeInTheDocument(),
+    );
+  });
+
   it("mostra todos os status como texto na Grid e exige abrir o registro para edição", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
@@ -178,26 +269,28 @@ describe("Tela de leads", () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(ok([lead({ status: "Novo" })]))
-      .mockResolvedValueOnce(ok([lead({ status: "Novo" })]));
+      .mockResolvedValueOnce(ok([lead({ status: "Novo" })]))
+      .mockResolvedValueOnce(legacy([lead({ status: "Novo" })]));
     render(<LeadsView />);
     await screen.findByRole("table", { name: "Leads" });
     fireEvent.click(screen.getByLabelText("Novo"));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
     expect(screen.getByRole("checkbox", { name: "Novo" })).toBeChecked();
-    expect(screen.getByText("Status: Novo")).toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?status=Novo"),
+    );
+    await screen.findByText("Status: Novo");
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?status=Novo");
     expect(screen.getByRole("button", { name: "Kanban" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("inicia na Grid e alterna para seis colunas com agenda real, datas em São Paulo e sem último contato fictício", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      ok([
+    const rows = [
         lead({ id: "none", trade_name: "Sem data", status: "Novo" }),
         lead({
           id: "later",
@@ -212,8 +305,11 @@ describe("Tela de leads", () => {
           status: "Novo",
           next_activity_at: "2020-01-01T12:00:00Z",
         }),
-      ]),
-    );
+    ];
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(ok(rows))
+      .mockResolvedValueOnce(legacy(rows))
+      .mockResolvedValueOnce(ok(rows));
     render(<LeadsView />);
     await screen.findByText("Sem data");
     expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute(
@@ -222,7 +318,7 @@ describe("Tela de leads", () => {
     );
     expect(screen.getAllByText("Não disponível")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
-    const column = screen.getByRole("region", { name: "Novo" });
+    const column = await screen.findByRole("region", { name: "Novo" });
     const board = screen.getByRole("region", { name: "Kanban de leads" });
     expect(within(board).getAllByRole("region")).toHaveLength(6);
     expect(
@@ -281,20 +377,21 @@ describe("Tela de leads", () => {
   });
 
   it("mostra status terminais sem controle de edição no Kanban", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      ok([
+    const rows = [
         lead({ status: "Desqualificado", disqualification_reason: "Prazo" }),
         lead({
           id: "qualified",
           company_name: "Convertida",
           status: "Qualificado",
         }),
-      ]),
-    );
+    ];
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(ok(rows))
+      .mockResolvedValueOnce(legacy(rows));
     render(<LeadsView />);
     await screen.findByRole("table", { name: "Leads" });
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
-    expect(screen.getByText("Status: Desqualificado")).toBeInTheDocument();
+    expect(await screen.findByText("Status: Desqualificado")).toBeInTheDocument();
     expect(screen.getByText("Status: Qualificado")).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -361,7 +458,7 @@ describe("Tela de leads", () => {
       within(row).getByRole("cell", { name: "Qualificando" }),
     ).toBeInTheDocument();
     expect(within(row).getByText(/Site/)).toBeInTheDocument();
-    expect(screen.getByText("1 lead(s)")).toBeInTheDocument();
+    expect(screen.getByText("1 lead(s) nesta página")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -512,7 +609,7 @@ describe("Tela de leads", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(ok([]));
     render(<LeadsView />);
     await flush();
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/leads");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?paginated=1&page=1&pageSize=25");
 
     fireEvent.change(screen.getByLabelText("Buscar leads"), {
       target: { value: "alfa" },
@@ -520,14 +617,14 @@ describe("Tela de leads", () => {
     await act(async () => {
       vi.advanceTimersByTime(200);
     });
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?search=alfa");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/leads?search=alfa&paginated=1&page=1&pageSize=25");
 
     fireEvent.click(screen.getByLabelText("Novo"));
     await act(async () => {
       vi.advanceTimersByTime(200);
     });
     expect(fetchMock).toHaveBeenLastCalledWith(
-      "/api/leads?search=alfa&status=Novo",
+      "/api/leads?search=alfa&status=Novo&paginated=1&page=1&pageSize=25",
     );
   });
 
@@ -545,7 +642,7 @@ describe("Tela de leads", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock).toHaveBeenLastCalledWith(
-      "/api/leads?status=Desqualificado",
+      "/api/leads?status=Desqualificado&paginated=1&page=1&pageSize=25",
     );
   });
 
@@ -562,7 +659,7 @@ describe("Tela de leads", () => {
     });
 
     expect(fetchMock).toHaveBeenLastCalledWith(
-      "/api/leads?status=Novo&status=Qualificando",
+      "/api/leads?status=Novo&status=Qualificando&paginated=1&page=1&pageSize=25",
     );
     expect(screen.getByLabelText("Novo")).toBeChecked();
 
@@ -572,7 +669,7 @@ describe("Tela de leads", () => {
     });
 
     expect(fetchMock).toHaveBeenLastCalledWith(
-      "/api/leads?status=Qualificando",
+      "/api/leads?status=Qualificando&paginated=1&page=1&pageSize=25",
     );
     expect(screen.getByLabelText("Novo")).not.toBeChecked();
   });

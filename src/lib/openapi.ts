@@ -516,19 +516,55 @@ export const openApiDocument = {
             schema: { type: "string" },
           },
           leadStatusParameter,
+          {
+            name: "paginated",
+            in: "query",
+            required: false,
+            description:
+              "Use 1 ou true para receber página; sem parâmetro retorna o array legado.",
+            schema: { type: "string", enum: ["1", "true"] },
+          },
+          {
+            name: "page",
+            in: "query",
+            required: false,
+            description: "Página positiva (somente com paginated). Padrão: 1.",
+            schema: { type: "integer", minimum: 1, default: 1 },
+          },
+          {
+            name: "pageSize",
+            in: "query",
+            required: false,
+            description: "Itens por página (somente com paginated). Padrão: 25.",
+            schema: { type: "integer", enum: [25, 50, 100], default: 25 },
+          },
         ],
         responses: {
           "200": {
             description:
-              "Leads encontrados por última atualização decrescente, com agenda real das tarefas vinculadas. A ordenação cronológica do Kanban é aplicada pela interface.",
+              "Sem paginated, array de leads com agenda real das tarefas vinculadas. Com paginated, objeto { items, page, pageSize, hasMore } com projeção compacta para Grid. Ordenados por última atualização decrescente e id decrescente. A ordenação cronológica do Kanban é aplicada pela interface.",
             content: {
               "application/json": {
-                schema: { type: "array", items: ref("LeadListItem") },
+                schema: {
+                  oneOf: [
+                    { type: "array", items: ref("LeadListItem") },
+                    {
+                      type: "object",
+                      required: ["items", "page", "pageSize", "hasMore"],
+                      properties: {
+                        items: { type: "array", items: ref("LeadGridItem") },
+                        page: { type: "integer" },
+                        pageSize: { type: "integer" },
+                        hasMore: { type: "boolean" },
+                      },
+                    },
+                  ],
+                },
               },
             },
           },
           "400": errorResponse(
-            "Status inválido ou falha ao consultar os leads.",
+            "Status, página ou tamanho inválido, ou falha ao consultar os leads.",
           ),
         },
       },
@@ -1526,6 +1562,23 @@ export const openApiDocument = {
           meeting_at: nullableString(
             "Menor instante scheduled_at entre tarefas Agendada Reunião ou compromisso do contexto lead; null se ausente.",
           ),
+        },
+      },
+      LeadGridItem: {
+        type: "object",
+        description:
+          "Resumo compacto do lead na Grid paginada, sem dados de agenda ou campos de cadastro.",
+        required: ["id", "company_name", "trade_name", "status", "updated_at"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          company_name: { type: "string" },
+          trade_name: { type: "string" },
+          contact_first_name: nullableString(),
+          contact_last_name: nullableString(),
+          contact_email: nullableString(),
+          status: { type: "string", enum: LEAD_STATUSES },
+          lead_source: nullableString(),
+          updated_at: { type: "string", format: "date-time" },
         },
       },
       Lead: {

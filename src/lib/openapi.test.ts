@@ -128,6 +128,31 @@ function propertyEnum(schemaName: string, propertyName: string): unknown[] {
 }
 
 describe("Documento OpenAPI", () => {
+  it("documenta parâmetros e projeção compacta da página de leads sem substituir o array legado", () => {
+    const operation = document.paths["/api/leads"].get!;
+    expect(operation.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "search" }),
+      expect.objectContaining({ name: "status" }),
+      expect.objectContaining({ name: "paginated", schema: expect.objectContaining({ enum: ["1", "true"] }) }),
+      expect.objectContaining({ name: "page", schema: expect.objectContaining({ default: 1 }) }),
+      expect.objectContaining({ name: "pageSize", schema: expect.objectContaining({ enum: [25, 50, 100], default: 25 }) }),
+    ]));
+    const variants = operation.responses?.["200"].content?.["application/json"].schema?.oneOf;
+    expect(variants).toEqual([
+      { type: "array", items: { $ref: "#/components/schemas/LeadListItem" } },
+      expect.objectContaining({
+        type: "object",
+        required: ["items", "page", "pageSize", "hasMore"],
+        properties: expect.objectContaining({
+          items: { type: "array", items: { $ref: "#/components/schemas/LeadGridItem" } },
+          hasMore: { type: "boolean" },
+        }),
+      }),
+    ]);
+    expect(document.components.schemas.LeadGridItem.properties?.contact_email).toBeDefined();
+    expect(document.components.schemas.LeadGridItem.properties?.tax_id).toBeUndefined();
+    expect(document.components.schemas.LeadGridItem.properties?.next_activity_at).toBeUndefined();
+  });
   it("documenta página de oportunidades opt-in e preserva array legado", () => {
     const operation = document.paths["/api/opportunities"].get!;
     expect(operation.parameters).toEqual(expect.arrayContaining([

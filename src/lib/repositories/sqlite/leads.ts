@@ -26,6 +26,7 @@ import { convertLead } from "./lead-conversion";
 export async function listLeads(
   search: string | null,
   statuses: string[] | null,
+  range?: { limit: number; offset: number },
 ): Promise<Record<string, any>[]> {
   const filters = statuses?.length ? statuses : null;
   const statusParams = Object.fromEntries(
@@ -38,11 +39,15 @@ export async function listLeads(
     : "";
   return getDb()
     .prepare(
-      `SELECT l.id, l.company_name, l.trade_name, l.tax_id,
+      `SELECT ${range
+        ? `l.id, l.company_name, l.trade_name,
+           l.contact_first_name, l.contact_last_name, l.contact_email,
+           l.status, ls.name AS lead_source, l.updated_at`
+        : `l.id, l.company_name, l.trade_name, l.tax_id,
          l.contact_first_name, l.contact_last_name, l.contact_phone, l.contact_email,
          l.status, ls.name AS lead_source,
          ind.name AS industry, seg.name AS segment,
-         c.name AS city, co.name AS country,
+          c.name AS city, co.name AS country,
           l.updated_at,
           (SELECT t.scheduled_at FROM tasks t
            JOIN task_entity_links link ON link.task_id = t.id
@@ -54,13 +59,15 @@ export async function listLeads(
            WHERE link.entity_type = 'lead' AND link.entity_id = l.id
              AND t.status = 'Agendada'
              AND t.contact_type IN ('Reunião', 'compromisso')
-           ORDER BY julianday(t.scheduled_at), t.id LIMIT 1) AS meeting_at
-       FROM leads l
-       LEFT JOIN lead_sources ls ON ls.id = l.lead_source_id
-       LEFT JOIN industries ind ON ind.id = l.industry_id
-       LEFT JOIN segments seg ON seg.id = l.segment_id
-       LEFT JOIN cities c ON c.id = l.city_id
-       LEFT JOIN countries co ON co.id = l.country_id
+           ORDER BY julianday(t.scheduled_at), t.id LIMIT 1) AS meeting_at`}
+        FROM leads l
+        LEFT JOIN lead_sources ls ON ls.id = l.lead_source_id
+        ${range
+          ? ""
+          : `LEFT JOIN industries ind ON ind.id = l.industry_id
+        LEFT JOIN segments seg ON seg.id = l.segment_id
+        LEFT JOIN cities c ON c.id = l.city_id
+        LEFT JOIN countries co ON co.id = l.country_id`}
        WHERE l.is_active = 1
          AND (@search IS NULL
            OR normalize(l.company_name) LIKE '%' || normalize(@search) || '%'
@@ -69,9 +76,10 @@ export async function listLeads(
            OR normalize(l.contact_last_name) LIKE '%' || normalize(@search) || '%'
            OR normalize(l.tax_id) LIKE '%' || normalize(@search) || '%')
          ${statusClause}
-       ORDER BY l.updated_at DESC`,
+        ORDER BY l.updated_at DESC, l.id DESC
+        ${range ? "LIMIT @limit OFFSET @offset" : ""}`,
     )
-    .all({ search, ...statusParams }) as Record<string, any>[];
+    .all({ search, ...statusParams, ...(range ?? {}) }) as Record<string, any>[];
 }
 
 export async function listLeadReferences(): Promise<

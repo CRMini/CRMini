@@ -139,6 +139,23 @@ describe.runIf(Boolean(testUrl))("leads no PostgreSQL real", () => {
   }
 
   describe("listLeads", () => {
+    it("pagina com filtros e desempate estável sem expor dados de cadastro", async () => {
+      const first = await insertLead({ company_name: "Alfa 1", status: "Novo" });
+      const second = await insertLead({ company_name: "Alfa 2", status: "Novo" });
+      const third = await insertLead({ company_name: "Alfa 3", status: "Novo" });
+      await insertLead({ company_name: "Beta", status: "Novo" });
+      await insertLead({ company_name: "Alfa inativo", is_active: 0 });
+      await client.query("UPDATE leads SET updated_at = $1", ["2026-01-01T00:00:00.000Z"]);
+      const expected = [first.id, second.id, third.id].sort().reverse();
+      const page1 = await repo.listLeads("alfa", ["Novo"], { limit: 2, offset: 0 });
+      const page2 = await repo.listLeads("alfa", ["Novo"], { limit: 2, offset: 2 });
+      expect([...page1, ...page2].map((row) => row.id)).toEqual(expected);
+      expect(page2).toHaveLength(1);
+      expect(page1[0]).toHaveProperty("lead_source");
+      for (const field of ["street", "tax_id", "contact_phone", "next_activity_at", "meeting_at"])
+        expect(page1[0]).not.toHaveProperty(field);
+      expect(await repo.listLeads("alfa", ["Qualificando"], { limit: 2, offset: 0 })).toEqual([]);
+    });
     it("resume atividades reais por Lead, ignora tarefas encerradas e não usa Comunicação como fallback", async () => {
       const first = await insertLead();
       const other = await insertLead();

@@ -16,6 +16,61 @@ describe("GET /api/leads", () => {
     listLeads.mockResolvedValue([]);
   });
 
+  it("pagina com filtros, sem mudar a resposta legada", async () => {
+    const rows = Array.from({ length: 26 }, (_, index) => ({ id: `lead-${index}` }));
+    listLeads.mockResolvedValue(rows);
+    const response = await GET(new NextRequest(
+      "http://localhost/api/leads?paginated=1&page=2&pageSize=25&search=%20Alfa%20&status=Novo&status=Qualificado",
+    ));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      items: rows.slice(0, 25), page: 2, pageSize: 25, hasMore: true,
+    });
+    expect(listLeads).toHaveBeenCalledWith("Alfa", ["Novo", "Qualificado"], { limit: 26, offset: 25 });
+    listLeads.mockResolvedValueOnce(rows.slice(0, 2));
+    const last = await GET(new NextRequest("http://localhost/api/leads?paginated=true"));
+    await expect(last.json()).resolves.toEqual({
+      items: rows.slice(0, 2), page: 1, pageSize: 25, hasMore: false,
+    });
+    expect(listLeads).toHaveBeenLastCalledWith(null, null, { limit: 26, offset: 0 });
+  });
+
+  it.each([25, 50, 100])("consulta com tamanho permitido %i e retorna página vazia", async (pageSize) => {
+    const response = await GET(new NextRequest(
+      `http://localhost/api/leads?paginated=1&page=2&pageSize=${pageSize}`,
+    ));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      items: [], page: 2, pageSize, hasMore: false,
+    });
+    expect(listLeads).toHaveBeenCalledWith(null, null, { limit: pageSize + 1, offset: pageSize });
+  });
+
+  it("aceita o maior deslocamento válido e recusa o seguinte", async () => {
+    const maxPage = Math.floor(2_147_483_647 / 100) + 1;
+    const response = await GET(new NextRequest(
+      `http://localhost/api/leads?paginated=1&page=${maxPage}&pageSize=100`,
+    ));
+    expect(response.status).toBe(200);
+    expect(listLeads).toHaveBeenCalledWith(null, null, { limit: 101, offset: (maxPage - 1) * 100 });
+    listLeads.mockClear();
+    const invalid = await GET(new NextRequest(
+      `http://localhost/api/leads?paginated=1&page=${maxPage + 1}&pageSize=100`,
+    ));
+    expect(invalid.status).toBe(400);
+    expect(listLeads).not.toHaveBeenCalled();
+  });
+
+  it.each(["paginated=", "paginated=0", "paginated=1&page=0", "paginated=1&page=-1", "paginated=1&page=1.5", "paginated=1&page=01", "paginated=1&page=9007199254740992", "paginated=1&page=85899347", "paginated=1&pageSize=26", "paginated=1&pageSize=01", "paginated=1&pageSize=0", "paginated=1&status=Inexistente"])(
+    "recusa paginação inválida: %s",
+    async (query) => {
+      const response = await GET(new NextRequest(`http://localhost/api/leads?${query}`));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toMatch(/inválid/);
+      expect(listLeads).not.toHaveBeenCalled();
+    },
+  );
+
   it("retorna a lista com status 200", async () => {
     const rows = [
       {

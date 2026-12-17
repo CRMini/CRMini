@@ -8,8 +8,11 @@ import type {
 export function listLeads(
   search: string | null,
   statuses: string[] | null,
+  range?: { limit: number; offset: number },
 ): Promise<Record<string, any>[]> {
-  return getRepositories().leads.listLeads(search, statuses);
+  return range
+    ? getRepositories().leads.listLeads(search, statuses, range)
+    : getRepositories().leads.listLeads(search, statuses);
 }
 
 export function listLeadReferences(): Promise<

@@ -21,19 +21,13 @@ type Lead = {
   id: string;
   company_name: string;
   trade_name: string;
-  tax_id: string;
   contact_first_name: string | null;
   contact_last_name: string | null;
-  contact_phone: string | null;
   contact_email: string | null;
   status: LeadStatus;
   next_activity_at?: string | null;
   meeting_at?: string | null;
   lead_source: string | null;
-  industry: string | null;
-  segment: string | null;
-  city: string | null;
-  country: string | null;
   updated_at: string;
 };
 
@@ -62,6 +56,9 @@ export default function LeadsView() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [view, setView] = useState<"grid" | "kanban">("grid");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [hasMore, setHasMore] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -70,14 +67,24 @@ export default function LeadsView() {
       const params = new URLSearchParams();
       if (query.trim()) params.set("search", query.trim());
       for (const item of statuses) params.append("status", item);
+      if (view === "grid") {
+        params.set("paginated", "1");
+        params.set("page", String(page));
+        params.set("pageSize", String(pageSize));
+      }
       fetch(`/api/leads${params.size ? `?${params}` : ""}`)
         .then(async (response) => {
           const data = await response.json();
           if (!response.ok)
             throw new Error(data.error || "Falha ao carregar leads.");
           if (active) {
-            setLeads(data);
-            setError("");
+            if (view === "grid" && data.items.length === 0 && page > 1) {
+              setPage(page - 1);
+            } else {
+              setLeads(view === "grid" ? data.items : data);
+              if (view === "grid") setHasMore(data.hasMore);
+              setError("");
+            }
           }
         })
         .catch((reason: Error) => {
@@ -98,11 +105,12 @@ export default function LeadsView() {
     return () => {
       active = false;
     };
-  }, [query, statuses]);
+  }, [query, statuses, view, page, pageSize]);
 
   const hasFilter = query.trim() !== "" || statuses.length > 0;
 
   function toggleStatus(status: string) {
+    setPage(1);
     setStatuses((current) =>
       current.includes(status)
         ? current.filter((item) => item !== status)
@@ -157,7 +165,10 @@ export default function LeadsView() {
             aria-label="Buscar leads"
             placeholder="Buscar por empresa, nome fantasia, contato ou CNPJ..."
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              setPage(1);
+              setQuery(event.target.value);
+            }}
           />
         </label>
         <details className="lead-status-filter">
@@ -191,7 +202,10 @@ export default function LeadsView() {
             type="button"
             className="filter-button"
             aria-pressed={view === "grid"}
-            onClick={() => setView("grid")}
+            onClick={() => {
+              setPage(1);
+              setView("grid");
+            }}
           >
             Grid
           </button>
@@ -204,7 +218,28 @@ export default function LeadsView() {
             Kanban
           </button>
         </div>
-        <span className="contact-count">{leads.length} lead(s)</span>
+        <span className="contact-count">
+          {view === "grid"
+            ? `${leads.length} lead(s) nesta página`
+            : `${leads.length} lead(s)`}
+        </span>
+        {view === "grid" && (
+          <label>
+            <span>Leads por página</span>
+            <select
+              aria-label="Leads por página"
+              value={pageSize}
+              onChange={(event) => {
+                setPage(1);
+                setPageSize(Number(event.target.value));
+              }}
+            >
+              {[25, 50, 100].map((size) => (
+                <option key={size} value={size}>{size}</option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {error && (
         <p className="form-error" role="alert">
@@ -372,6 +407,17 @@ export default function LeadsView() {
             );
           })}
         </div>
+      )}
+      {view === "grid" && !loading && !error && leads.length > 0 && (
+        <nav className="opportunity-pagination" aria-label="Páginas de leads">
+          <button type="button" className="filter-button" disabled={page === 1} onClick={() => setPage(page - 1)}>
+            Anterior
+          </button>
+          <span>Página {page}</span>
+          <button type="button" className="filter-button" disabled={!hasMore} onClick={() => setPage(page + 1)}>
+            Próxima
+          </button>
+        </nav>
       )}
     </main>
   );

@@ -251,6 +251,7 @@ export interface LeadsRepository {
   listLeads(
     search: string | null,
     statuses: string[] | null,
+    range?: { limit: number; offset: number },
   ): Promise<Record<string, any>[]>;
   listLeadReferences(): Promise<Record<LeadReferenceType, LeadReference[]>>;
   createLeadReference(

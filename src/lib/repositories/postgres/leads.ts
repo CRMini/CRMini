@@ -26,9 +26,14 @@ import { convertLead } from "./lead-conversion";
 export async function listLeads(
   search: string | null,
   statuses: string[] | null,
+  range?: { limit: number; offset: number },
 ): Promise<Record<string, any>[]> {
   const result = await getPostgresPool().query<Record<string, any>>(
-    `SELECT l.id, l.company_name, l.trade_name, l.tax_id,
+    `SELECT ${range
+      ? `l.id, l.company_name, l.trade_name,
+         l.contact_first_name, l.contact_last_name, l.contact_email,
+         l.status, ls.name AS lead_source, l.updated_at`
+      : `l.id, l.company_name, l.trade_name, l.tax_id,
        l.contact_first_name, l.contact_last_name, l.contact_phone, l.contact_email,
        l.status, ls.name AS lead_source,
        ind.name AS industry, seg.name AS segment,
@@ -44,13 +49,15 @@ export async function listLeads(
          WHERE link.entity_type = 'lead' AND link.entity_id = l.id
            AND t.status = 'Agendada'
            AND t.contact_type IN ('Reunião', 'compromisso')
-         ORDER BY t.scheduled_at::timestamptz, t.id LIMIT 1) AS meeting_at
+          ORDER BY t.scheduled_at::timestamptz, t.id LIMIT 1) AS meeting_at`}
      FROM leads l
      LEFT JOIN lead_sources ls ON ls.id = l.lead_source_id
-     LEFT JOIN industries ind ON ind.id = l.industry_id
+     ${range
+       ? ""
+       : `LEFT JOIN industries ind ON ind.id = l.industry_id
      LEFT JOIN segments seg ON seg.id = l.segment_id
      LEFT JOIN cities c ON c.id = l.city_id
-     LEFT JOIN countries co ON co.id = l.country_id
+     LEFT JOIN countries co ON co.id = l.country_id`}
      WHERE l.is_active = 1
        AND ($1::text IS NULL
          OR crm_normalize(l.company_name) LIKE '%' || crm_normalize($1::text) || '%'
@@ -59,8 +66,11 @@ export async function listLeads(
          OR crm_normalize(l.contact_last_name) LIKE '%' || crm_normalize($1::text) || '%'
          OR crm_normalize(l.tax_id) LIKE '%' || crm_normalize($1::text) || '%')
        AND ($2::text[] IS NULL OR l.status = ANY($2::text[]))
-     ORDER BY l.updated_at DESC`,
-    [search, statuses?.length ? statuses : null],
+      ORDER BY l.updated_at DESC, l.id DESC
+      ${range ? "LIMIT $3 OFFSET $4" : ""}`,
+    range
+      ? [search, statuses?.length ? statuses : null, range.limit, range.offset]
+      : [search, statuses?.length ? statuses : null],
   );
   return result.rows;
 }

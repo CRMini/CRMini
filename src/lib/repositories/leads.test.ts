@@ -194,6 +194,25 @@ describe("listLeads", () => {
     ]);
   });
 
+  it("pagina em ordem estável, preserva filtros e não retorna campos do formulário", async () => {
+    const first = insertLead({ company_name: "Alfa 1", status: "Novo" });
+    const second = insertLead({ company_name: "Alfa 2", status: "Novo" });
+    const third = insertLead({ company_name: "Alfa 3", status: "Novo" });
+    insertLead({ company_name: "Beta", status: "Novo" });
+    insertLead({ company_name: "Alfa inativo", is_active: 0 });
+    const date = "2026-01-01T00:00:00.000Z";
+    getDb().prepare("UPDATE leads SET updated_at = ?").run(date);
+    const expected = [first.id, second.id, third.id].sort().reverse();
+    const firstPage = await listLeads("alfa", ["Novo"], { limit: 2, offset: 0 });
+    const lastPage = await listLeads("alfa", ["Novo"], { limit: 2, offset: 2 });
+    expect([...firstPage, ...lastPage].map((row) => row.id)).toEqual(expected);
+    expect(lastPage).toHaveLength(1);
+    expect(firstPage[0]).toHaveProperty("lead_source");
+    for (const field of ["street", "tax_id", "contact_phone", "next_activity_at", "meeting_at"])
+      expect(firstPage[0]).not.toHaveProperty(field);
+    expect(await listLeads("alfa", ["Qualificado"], { limit: 2, offset: 0 })).toEqual([]);
+  });
+
   it("busca por razão social", async () => {
     insertLead({ company_name: "Alfa Beta Ltda." });
 

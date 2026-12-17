@@ -44,6 +44,19 @@ beforeEach(() => {
 });
 
 describe("leads (PostgreSQL) sem banco real", () => {
+  it("pagina com parâmetros vinculados e mantém a consulta legada sem limite", async () => {
+    poolQuery.mockResolvedValue({ rows: [{ id: "lead-1" }] });
+    await expect(listLeads("Alfa", ["Novo"], { limit: 26, offset: 25 })).resolves.toEqual([{ id: "lead-1" }]);
+    expect(poolQuery).toHaveBeenCalledWith(
+      expect.stringMatching(/ORDER BY l\.updated_at DESC, l\.id DESC\s+LIMIT \$3 OFFSET \$4/),
+      ["Alfa", ["Novo"], 26, 25],
+    );
+    expect(poolQuery.mock.calls[0][0]).not.toContain("task_entity_links");
+    expect(poolQuery.mock.calls[0][0]).not.toContain("l.tax_id,");
+    await listLeads(null, null);
+    expect(poolQuery.mock.calls[1][0]).not.toContain("LIMIT $3");
+    expect(poolQuery.mock.calls[1][1]).toEqual([null, null]);
+  });
   it("cria o lead e seu evento baseline na mesma transação", async () => {
     txQuery
       .mockResolvedValueOnce({

@@ -3546,7 +3546,7 @@ main.records-page .lead-row .contact-list-details > span {
   white-space: normal;
 }
 main.records-page .lead-filters {
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
   align-items: center;
 }
 main.records-page .lead-view-toggle .filter-button {

@@ -6,6 +6,10 @@ import { createLead, listLeads } from "@/lib/repositories/leads";
 
 export const runtime = "nodejs";
 
+const positiveIntegerPattern = /^[1-9]\d*$/;
+const allowedPageSizes = [25, 50, 100];
+const maxOffset = 2_147_483_647;
+
 function isConstraintViolation(error: unknown): boolean {
   const code = (error as { code?: string }).code ?? "";
   return (
@@ -26,6 +30,35 @@ export async function GET(request: NextRequest) {
       .filter(Boolean);
     if (statuses.some((status) => !isLeadStatus(status)))
       return NextResponse.json({ error: "Status inválido." }, { status: 400 });
+    if (params.has("paginated")) {
+      if (!["1", "true"].includes(params.get("paginated") ?? ""))
+        return NextResponse.json({ error: "Paginação inválida." }, { status: 400 });
+      const pageValue = params.get("page") ?? "1";
+      const pageSizeValue = params.get("pageSize") ?? "25";
+      const page = Number(pageValue);
+      const pageSize = Number(pageSizeValue);
+      if (
+        !positiveIntegerPattern.test(pageValue) ||
+        !positiveIntegerPattern.test(pageSizeValue) ||
+        !allowedPageSizes.includes(pageSize) ||
+        !Number.isSafeInteger(page) ||
+        (page - 1) * pageSize > maxOffset
+      )
+        return NextResponse.json(
+          { error: "Página ou tamanho inválido." },
+          { status: 400 },
+        );
+      const rows = await listLeads(search, statuses.length ? statuses : null, {
+        limit: pageSize + 1,
+        offset: (page - 1) * pageSize,
+      });
+      return NextResponse.json({
+        items: rows.slice(0, pageSize),
+        page,
+        pageSize,
+        hasMore: rows.length > pageSize,
+      });
+    }
     return NextResponse.json(
       await listLeads(search, statuses.length ? statuses : null),
     );
