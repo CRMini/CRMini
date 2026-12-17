@@ -8,8 +8,11 @@ export function listTasks(
   leadId: string | null = null,
   companyId: string | null = null,
   opportunityId: string | null = null,
+  range?: { limit: number; offset: number },
 ): Promise<Record<string, any>[]> {
-  return getRepositories().tasks.listTasks(start, end, status, leadId, companyId, opportunityId);
+  return range
+    ? getRepositories().tasks.listTasks(start, end, status, leadId, companyId, opportunityId, range)
+    : getRepositories().tasks.listTasks(start, end, status, leadId, companyId, opportunityId);
 }
 
 export function getTask(id: string): Promise<Record<string, any> | null> {

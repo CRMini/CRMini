@@ -103,6 +103,7 @@ export async function listTasks(
   leadId: string | null = null,
   companyId: string | null = null,
   opportunityId: string | null = null,
+  range?: { limit: number; offset: number },
 ): Promise<Record<string, any>[]> {
   // `Atrasada` é o único estado derivado: corresponde a `Agendada` com
   // agendamento já vencido, e `Agendada` no filtro exclui essas tarefas. O
@@ -126,8 +127,11 @@ export async function listTasks(
        OR (link.entity_type = 'opportunity' AND o.company_id = $6)
        OR (link.entity_type = 'lead' AND converted_opportunity.company_id = $6))
      ORDER BY ${leadId !== null ? "t.created_at DESC, t.id DESC"
-       : companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at"}`,
-    [start, end, status, now, leadId, companyId, opportunityId],
+        : companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at, t.id"}
+      ${range ? "LIMIT $8 OFFSET $9" : ""}`,
+    range
+      ? [start, end, status, now, leadId, companyId, opportunityId, range.limit, range.offset]
+      : [start, end, status, now, leadId, companyId, opportunityId],
   );
   return result.rows.map(withTaskContext);
 }

@@ -128,6 +128,23 @@ function propertyEnum(schemaName: string, propertyName: string): unknown[] {
 }
 
 describe("Documento OpenAPI", () => {
+  it("descreve paginação opcional de tarefas sem retirar o array legado", () => {
+    const operation = document.paths["/api/tasks"].get!;
+    expect(operation.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "paginated", schema: expect.objectContaining({ enum: ["1", "true"] }) }),
+      expect.objectContaining({ name: "page", schema: expect.objectContaining({ default: 1 }) }),
+      expect.objectContaining({ name: "pageSize", schema: expect.objectContaining({ enum: [25, 50, 100], default: 25 }) }),
+    ]));
+    expect(operation.responses?.["200"].content?.["application/json"].schema?.oneOf).toEqual([
+      { type: "array", items: { $ref: "#/components/schemas/Task" } },
+      expect.objectContaining({
+        type: "object", required: ["items", "page", "pageSize", "hasMore"],
+        properties: expect.objectContaining({
+          items: { type: "array", items: { $ref: "#/components/schemas/Task" } },
+        }),
+      }),
+    ]);
+  });
   it("documenta página global de contatos e array legado com projeção compacta", () => {
     const operation = document.paths["/api/contacts"].get!;
     expect(operation.parameters).toEqual(expect.arrayContaining([

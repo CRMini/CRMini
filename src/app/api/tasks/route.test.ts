@@ -46,6 +46,70 @@ describe("GET /api/tasks", () => {
     listTasks.mockResolvedValue([]);
   });
 
+  it("pagina com filtros e retorna itens sem alterar o array legado", async () => {
+    const rows = Array.from({ length: 26 }, (_, index) => ({ id: `task-${index}`, company_id: "company-1" }));
+    listTasks.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.slice(0, 1));
+    const response = await GET(new NextRequest(
+      "http://localhost/api/tasks?paginated=1&page=2&pageSize=25&date=2026-10-14&status=Atrasada&company_id=company-1",
+    ));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      items: rows.slice(0, 25), page: 2, pageSize: 25, hasMore: true,
+    });
+    expect(listTasks).toHaveBeenCalledWith(
+      "2026-10-14T03:00:00.000Z", "2026-10-15T03:00:00.000Z",
+      "Atrasada", null, "company-1", null, { limit: 26, offset: 25 },
+    );
+    const last = await GET(new NextRequest("http://localhost/api/tasks?paginated=true&lead_id=lead-1"));
+    await expect(last.json()).resolves.toEqual({
+      items: rows.slice(0, 1), page: 1, pageSize: 25, hasMore: false,
+    });
+    expect(listTasks).toHaveBeenLastCalledWith(null, null, null, "lead-1", null, null, { limit: 26, offset: 0 });
+  });
+
+  it.each([25, 50, 100])("aceita tamanho %i e lista vazia", async (size) => {
+    const response = await GET(new NextRequest(
+      `http://localhost/api/tasks?paginated=1&page=2&pageSize=${size}&opportunity_id=o1`,
+    ));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ items: [], page: 2, pageSize: size, hasMore: false });
+    expect(listTasks).toHaveBeenCalledWith(null, null, null, null, null, "o1", { limit: size + 1, offset: size });
+  });
+
+  it("aceita o maior deslocamento válido e recusa o próximo sem consultar repositório", async () => {
+    const maxPage = Math.floor(2_147_483_647 / 100) + 1;
+    const valid = await GET(new NextRequest(
+      `http://localhost/api/tasks?paginated=1&page=${maxPage}&pageSize=100`,
+    ));
+    expect(valid.status).toBe(200);
+    expect(listTasks).toHaveBeenCalledWith(null, null, null, null, null, null, {
+      limit: 101, offset: (maxPage - 1) * 100,
+    });
+    listTasks.mockClear();
+    const invalid = await GET(new NextRequest(
+      `http://localhost/api/tasks?paginated=1&page=${maxPage + 1}&pageSize=100`,
+    ));
+    expect(invalid.status).toBe(400);
+    expect(listTasks).not.toHaveBeenCalled();
+  });
+
+  it("mantém array legado mesmo que page seja fornecida sem opt-in", async () => {
+    listTasks.mockResolvedValueOnce([{ id: "task-1" }]);
+    const response = await GET(new NextRequest("http://localhost/api/tasks?page=2"));
+    await expect(response.json()).resolves.toEqual([{ id: "task-1" }]);
+    expect(listTasks).toHaveBeenCalledWith(null, null, null, null);
+  });
+
+  it.each(["paginated=0", "paginated=", "paginated=1&page=0", "paginated=1&page=01", "paginated=1&page=-1", "paginated=1&page=1.5", "paginated=1&page=9007199254740992", "paginated=1&pageSize=26", "paginated=1&pageSize=01", "paginated=1&pageSize=0"])(
+    "recusa paginação inválida: %s",
+    async (params) => {
+      const response = await GET(new NextRequest(`http://localhost/api/tasks?${params}`));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toMatch(/inválid/);
+      expect(listTasks).not.toHaveBeenCalled();
+    },
+  );
+
   it("requests tasks without a date range when date is omitted", async () => {
     listTasks.mockResolvedValue([
       { id: "task-1", company_id: "client-1", subject: "Retornar proposta" },

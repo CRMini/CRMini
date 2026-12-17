@@ -869,14 +869,46 @@ export const openApiDocument = {
             schema: { type: "string", format: "date" },
           },
           taskStatusQueryParameter,
+          {
+            name: "paginated",
+            in: "query",
+            required: false,
+            description: "Use 1 ou true para receber página; sem parâmetro retorna o array legado.",
+            schema: { type: "string", enum: ["1", "true"] },
+          },
+          {
+            name: "page",
+            in: "query",
+            required: false,
+            description: "Página positiva (somente com paginated). Padrão: 1.",
+            schema: { type: "integer", minimum: 1, default: 1 },
+          },
+          {
+            name: "pageSize",
+            in: "query",
+            required: false,
+            description: "Itens por página (somente com paginated). Padrão: 25.",
+            schema: { type: "integer", enum: [25, 50, 100], default: 25 },
+          },
         ],
         responses: {
-          "200": success("Lista de tarefas.", {
-            type: "array",
-            items: ref("Task"),
+          "200": success("Lista legada ou página de tarefas com ordenação estável.", {
+            oneOf: [
+              { type: "array", items: ref("Task") },
+              {
+                type: "object",
+                required: ["items", "page", "pageSize", "hasMore"],
+                properties: {
+                  items: { type: "array", items: ref("Task") },
+                  page: { type: "integer" },
+                  pageSize: { type: "integer" },
+                  hasMore: { type: "boolean" },
+                },
+              },
+            ],
           }),
           "400": errorResponse(
-            "Contexto, status ou data inválidos ou falha ao carregar as tarefas.",
+            "Contexto, status, data ou paginação inválidos ou falha ao carregar as tarefas.",
           ),
         },
       },

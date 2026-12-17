@@ -172,6 +172,18 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
       });
     });
 
+    it("pagina e desempata no banco sem alterar filtros de dia e status", async () => {
+      const { start, end } = saoPauloDayRange("2026-10-12");
+      const all = await repo.listTasks(start, end, null);
+      const first = await repo.listTasks(start, end, null, null, null, null, { limit: 1, offset: 0 });
+      const last = await repo.listTasks(start, end, null, null, null, null, { limit: 1, offset: 1 });
+      expect([...first, ...last].map((row) => row.id)).toEqual(all.map((row) => row.id));
+      expect(await repo.listTasks(start, end, "Concluída", null, null, null, { limit: 2, offset: 0 }))
+        .toEqual([]);
+      expect(await repo.listTasks(start, end, null, null, null, null, { limit: 1, offset: 2 }))
+        .toEqual([]);
+    });
+
     it("filtra pelo dia civil de São Paulo sem deslocar instantes", async () => {
       const { start, end } = saoPauloDayRange("2026-10-12");
       const tasks = await repo.listTasks(start, end, null);

@@ -227,6 +227,7 @@ export interface TasksRepository {
     leadId?: string | null,
     companyId?: string | null,
     opportunityId?: string | null,
+    range?: { limit: number; offset: number },
   ): Promise<Record<string, any>[]>;
   getTask(id: string): Promise<Record<string, any> | null>;
   createTask(

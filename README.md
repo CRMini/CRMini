@@ -106,6 +106,18 @@ evitar colisões. No CI, o job `integration-tests` usa um serviço
 `CRM_TEST_POSTGRES_DISPOSABLE=1` para executar também as migrations; o job
 `unit-tests` mantém SQLite e os pisos de cobertura.
 
+### Paginação da API de tarefas (transição)
+
+`GET /api/tasks` continua retornando o array completo quando `paginated` não é
+informado. Para consultas externas, `?paginated=1&page=1&pageSize=25` retorna
+`{ items, page, pageSize, hasMore }`, com `page` a partir de 1 e `pageSize` em
+25, 50 ou 100 (padrão: 25). Os filtros existentes de data, status, Lead, empresa
+e oportunidade permanecem disponíveis; a ordenação segue o contexto e usa o
+ID como desempate. A tela de tarefas **ainda usa a resposta legada**: suas
+opções de filtro por registro são derivadas da lista completa. Antes de migrar
+a tela para a resposta paginada, será preciso oferecer opções de filtro
+independentes das tarefas visíveis e aplicar os filtros antes do `LIMIT`.
+
 ## Executar no Electron
 
 Para desenvolver na janela desktop, use:

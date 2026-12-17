@@ -432,6 +432,10 @@ describe("listTasks", () => {
     const rows = await listTasks(null, null, null, leadId);
     expect(rows.map(row => row.id)).toEqual([last!.id, first!.id]);
     expect(await listTasks(null, null, null, "outro")).toEqual([]);
+    expect((await listTasks(null, null, null, leadId, null, null, { limit: 1, offset: 0 }))
+      .map((row) => row.id)).toEqual([last!.id]);
+    expect((await listTasks(null, null, null, leadId, null, null, { limit: 1, offset: 1 }))
+      .map((row) => row.id)).toEqual([first!.id]);
   });
 
   beforeEach(async () => {
@@ -469,6 +473,25 @@ describe("listTasks", () => {
       "No início do dia",
       "No fim do dia",
     ]);
+  });
+
+  it("pagina a consulta SQL por data e contexto sem duplicar tarefas e desempata por id", async () => {
+    const { start, end } = saoPauloDayRange("2026-10-12");
+    const first = await createTask({ ...baseTask(), scheduled_at: start, subject: "Empatada" });
+    const second = await createTask({ ...baseTask(), scheduled_at: start, subject: "Empatada" });
+    getDb().prepare("UPDATE tasks SET updated_at = ? WHERE id IN (?, ?)").run(
+      "2030-01-01T00:00:00.000Z", first!.id, second!.id,
+    );
+    const all = await listTasks(start, end, null, null, companyId);
+    const pages = await Promise.all([0, 2].map((offset) =>
+      listTasks(start, end, null, null, companyId, null, { limit: 2, offset }),
+    ));
+    expect(pages.flat().map((task) => task.id)).toEqual(all.map((task) => task.id));
+    expect(all.filter((task) => task.id === first?.id || task.id === second?.id).map((task) => task.id))
+      .toEqual([first!.id, second!.id].sort().reverse());
+    expect(pages[0][0]).toMatchObject({ context: { type: "company", id: companyId }, display_status: expect.any(String) });
+    expect(await listTasks(start, end, "Concluída", null, companyId, null, { limit: 2, offset: 0 })).toEqual([]);
+    expect(await listTasks(start, end, null, null, companyId, null, { limit: 2, offset: 4 })).toEqual([]);
   });
 
   it("lista tudo sem filtro de data e aplica filtro de status", async () => {

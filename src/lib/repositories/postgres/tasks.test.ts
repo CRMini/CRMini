@@ -379,6 +379,17 @@ describe("tasks (PostgreSQL) sem banco real", () => {
   });
 
   describe("listTasks", () => {
+    it("aplica limite e deslocamento no banco e preserva parâmetros dos filtros", async () => {
+      poolQuery.mockResolvedValue({ rows: [] });
+      await expect(listTasks("start", "end", "Agendada", null, "company-1", null, { limit: 26, offset: 25 }))
+        .resolves.toEqual([]);
+      const [sql, values] = poolQuery.mock.calls[0];
+      expect(sql).toMatch(/ORDER BY t\.updated_at DESC, t\.id DESC\s+LIMIT \$8 OFFSET \$9/);
+      expect(values).toEqual(["start", "end", "Agendada", expect.any(String), null, "company-1", null, 26, 25]);
+      await listTasks(null, null, null);
+      expect(poolQuery.mock.calls[1][0]).toContain("ORDER BY t.scheduled_at, t.id");
+      expect(poolQuery.mock.calls[1][0]).not.toContain("LIMIT $8");
+    });
     it("parametriza o vínculo direto à oportunidade sem misturar outros contextos", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
       await listTasks(null, null, null, null, null, "opportunity-1");
