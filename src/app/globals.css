@@ -3952,11 +3952,18 @@ main.records-page .opportunity-sort:focus-visible {
   outline: 2px solid var(--accent);
 }
 /* Paginação da lista de empresas */
-main.records-page .company-pagination {
+main.records-page .company-pagination,
+main.records-page .opportunity-pagination {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 12px;
   margin: 16px 0;
+}
+
+@media (min-width: 1101px) {
+  main.records-page .opportunity-filters--paged {
+    grid-template-columns: minmax(0, 1fr) minmax(150px, 200px) auto minmax(100px, 110px) auto;
+  }
 }

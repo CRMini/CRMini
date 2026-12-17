@@ -128,6 +128,24 @@ function propertyEnum(schemaName: string, propertyName: string): unknown[] {
 }
 
 describe("Documento OpenAPI", () => {
+  it("documenta página de oportunidades opt-in e preserva array legado", () => {
+    const operation = document.paths["/api/opportunities"].get!;
+    expect(operation.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "paginated" }),
+      expect.objectContaining({ name: "page", schema: expect.objectContaining({ default: 1 }) }),
+      expect.objectContaining({ name: "pageSize", schema: expect.objectContaining({ enum: [25, 50, 100] }) }),
+      expect.objectContaining({ name: "sort", schema: expect.objectContaining({ enum: ["asc", "desc"] }) }),
+    ]));
+    expect(operation.responses?.["200"].content?.["application/json"].schema?.oneOf)
+      .toEqual([
+        { type: "array", items: { $ref: "#/components/schemas/Opportunity" } },
+        { $ref: "#/components/schemas/OpportunitySummaryPage" },
+      ]);
+    const summary = document.components.schemas.OpportunitySummary;
+    expect(summary.properties?.company_id).toBeDefined();
+    expect(summary.properties?.notes).toBeUndefined();
+    expect(document.components.schemas.OpportunitySummaryPage.properties?.items?.type).toBe("array");
+  });
   it("descreve a paginação opt-in sem substituir o array de empresas", () => {
     const operation = document.paths["/api/companies"].get!;
     expect(operation.parameters).toEqual(expect.arrayContaining([

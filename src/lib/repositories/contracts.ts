@@ -157,6 +157,12 @@ export interface OpportunitiesRepository {
     companyId: string | null,
     status: string | null,
   ): Promise<Record<string, any>[]>;
+  listOpportunitySummaries(
+    query: string | null,
+    companyId: string | null,
+    status: string | null,
+    range: { limit: number; offset: number; sort: "asc" | "desc" },
+  ): Promise<OpportunitySummary[]>;
   createOpportunity(
     body: Record<string, unknown>,
   ): Promise<Record<string, any> | null>;
@@ -171,6 +177,22 @@ export interface OpportunitiesRepository {
   ): Promise<Record<string, any> | null>;
   getOpportunity(id: string): Promise<Record<string, any> | null>;
 }
+
+export type OpportunitySummary = {
+  id: string;
+  name: string;
+  company_id: string;
+  contact_id: string;
+  company_name: string;
+  contact_name: string;
+  status: string;
+  value: string | null;
+  currency: string;
+  opened_at: string;
+  expected_close_at: string | null;
+  service_type: string | null;
+  technology: string | null;
+};
 
 export interface TasksRepository {
   listTasks(

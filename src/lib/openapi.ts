@@ -165,6 +165,37 @@ const companyPaginationParameters: JsonSchema[] = [
   },
 ];
 
+const opportunityPaginationParameters: JsonSchema[] = [
+  {
+    name: "paginated",
+    in: "query",
+    required: false,
+    description: "Com `1` ou `true`, retorna projeção paginada em vez do array legado.",
+    schema: { type: "string", enum: ["1", "true"] },
+  },
+  {
+    name: "page",
+    in: "query",
+    required: false,
+    description: "Página a partir de 1, padrão 1, somente quando `paginated` está ativo.",
+    schema: { type: "integer", minimum: 1, default: 1 },
+  },
+  {
+    name: "pageSize",
+    in: "query",
+    required: false,
+    description: "Tamanho da página, padrão 25, somente quando `paginated` está ativo.",
+    schema: { type: "integer", enum: [25, 50, 100], default: 25 },
+  },
+  {
+    name: "sort",
+    in: "query",
+    required: false,
+    description: "Ordena pela previsão de fechamento (`asc` padrão, `desc`), com datas ausentes por último; desempate por criação e ID. Somente em modo paginado.",
+    schema: { type: "string", enum: ["asc", "desc"], default: "asc" },
+  },
+];
+
 const includeInactiveParameter: JsonSchema = {
   name: "include_inactive",
   in: "query",
@@ -644,16 +675,21 @@ export const openApiDocument = {
         operationId: "listOpportunities",
         tags: ["Oportunidades"],
         summary: "Lista oportunidades",
+        description: "Sem paginação, retorna o array completo legado. Com paginação, busca (`q`), empresa e status são aplicados no servidor; a projeção contém apenas os campos usados pela listagem em grade. O Kanban permanece com a resposta legada para conservar contagens por status.",
         parameters: [
           qParameter,
           companyIdQueryParameter,
           opportunityStatusQueryParameter,
+          ...opportunityPaginationParameters,
         ],
         responses: {
-          "200": success("Lista de oportunidades.", {
-            type: "array",
-            items: ref("Opportunity"),
+          "200": success("Lista legada ou página de oportunidades.", {
+            oneOf: [
+              { type: "array", items: ref("Opportunity") },
+              ref("OpportunitySummaryPage"),
+            ],
           }),
+          "400": errorResponse("Filtro de empresa, página, tamanho ou ordenação inválidos."),
           "503": errorResponse("Não foi possível carregar as oportunidades."),
         },
       },
@@ -1138,6 +1174,37 @@ export const openApiDocument = {
         required: ["items", "page", "pageSize", "hasMore"],
         properties: {
           items: { type: "array", items: ref("CompanySummary") },
+          page: { type: "integer", minimum: 1 },
+          pageSize: { type: "integer", enum: [25, 50, 100] },
+          hasMore: { type: "boolean" },
+        },
+      },
+      OpportunitySummary: {
+        type: "object",
+        description: "Projeção de listagem; não inclui notas ou outros campos exclusivos da edição.",
+        required: ["id", "name", "company_id", "contact_id", "company_name", "contact_name", "status", "value", "currency", "opened_at", "expected_close_at"],
+        properties: {
+          id: { type: "string", format: "uuid" },
+          name: { type: "string" },
+          company_id: { type: "string", format: "uuid" },
+          contact_id: { type: "string", format: "uuid" },
+          company_name: { type: "string" },
+          contact_name: { type: "string" },
+          status: { type: "string", enum: statuses },
+          value: nullableString("Valor decimal canônico."),
+          currency: { type: "string", enum: currencies },
+          opened_at: { type: "string", format: "date" },
+          expected_close_at: nullableString("Data civil prevista para fechamento."),
+          service_type: nullableString("Tipo de serviço."),
+          technology: nullableString("Tecnologia."),
+        },
+      },
+      OpportunitySummaryPage: {
+        type: "object",
+        description: "Página sem total exato; `hasMore` é obtido com uma linha adicional.",
+        required: ["items", "page", "pageSize", "hasMore"],
+        properties: {
+          items: { type: "array", items: ref("OpportunitySummary") },
           page: { type: "integer", minimum: 1 },
           pageSize: { type: "integer", enum: [25, 50, 100] },
           hasMore: { type: "boolean" },

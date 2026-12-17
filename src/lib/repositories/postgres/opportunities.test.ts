@@ -5,9 +5,28 @@ vi.mock("./connection", () => ({
   getPostgresPool: () => ({ query }),
 }));
 
-import { createOpportunityOption, listOpportunityOptions } from "./opportunities";
+import { createOpportunityOption, listOpportunityOptions, listOpportunitySummaries } from "./opportunities";
 
 beforeEach(() => query.mockReset());
+
+describe("listOpportunitySummaries (PostgreSQL, sem banco real)", () => {
+  it.each([
+    ["asc", "ASC"],
+    ["desc", "DESC"],
+  ] as const)("consulta projeção ordenada %s com filtros e intervalo parametrizados", async (sort, direction) => {
+    query.mockResolvedValue({ rows: [{ id: "opp-1", name: "Projeto" }] });
+    expect(await listOpportunitySummaries("São Paulo", "company-1", "Proposta", {
+      limit: 51, offset: 50, sort,
+    })).toEqual([{ id: "opp-1", name: "Projeto" }]);
+    const [sql, values] = query.mock.calls[0];
+    expect(sql).not.toContain("o.*");
+    expect(sql).toContain("p.company_id = o.company_id");
+    expect(sql).toContain(`o.expected_close_at ${direction}`);
+    expect(sql).toContain("o.created_at DESC, o.id DESC");
+    expect(sql).toContain("LIMIT $4 OFFSET $5");
+    expect(values).toEqual(["São Paulo", "company-1", "Proposta", 51, 50]);
+  });
+});
 
 describe("catálogo de oportunidades (PostgreSQL, sem banco real)", () => {
   it("retorna opções do catálogo e dos registros legados por tipo", async () => {

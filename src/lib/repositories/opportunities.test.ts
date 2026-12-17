@@ -13,6 +13,7 @@ import {
   getOpportunity,
   listOpportunityOptions,
   listOpportunities,
+  listOpportunitySummaries,
   updateOpportunity,
 } from "./opportunities";
 
@@ -298,6 +299,58 @@ describe("listOpportunities", () => {
       "Proposta",
     )) as unknown[];
     expect(byStatus).toHaveLength(1);
+  });
+});
+
+describe("listOpportunitySummaries", () => {
+  it("pagina oportunidades no SQL, desempata por ID e não envia campos de edição", async () => {
+    const db = getDb();
+    const ids: string[] = [];
+    for (let i = 0; i < 27; i++) {
+      const row = await createOpportunity({
+        ...baseOpportunity(), name: `Projeto ${i}`, notes: "Nota privada",
+        expected_close_at: "2026-11-01", status: "Proposta",
+      });
+      ids.push(row!.id);
+      db.prepare("UPDATE opportunities SET created_at = ? WHERE id = ?")
+        .run("2026-10-01T00:00:00.000Z", row!.id);
+    }
+    const sortedIds = [...ids].sort().reverse();
+    const first = await listOpportunitySummaries(null, null, "Proposta", {
+      limit: 26, offset: 0, sort: "asc",
+    });
+    const last = await listOpportunitySummaries(null, null, "Proposta", {
+      limit: 26, offset: 25, sort: "asc",
+    });
+    expect(first.map((row) => row.id)).toEqual(sortedIds.slice(0, 26));
+    expect(last.map((row) => row.id)).toEqual(sortedIds.slice(25));
+    expect(first[0]).toMatchObject({ company_id: companyId, contact_id: contactId, contact_name: "Contato Base" });
+    expect(first[0]).not.toHaveProperty("notes");
+    expect(first[0]).not.toHaveProperty("customer_need");
+    expect(await listOpportunitySummaries(null, otherClientId, "Proposta", {
+      limit: 26, offset: 0, sort: "asc",
+    })).toEqual([]);
+  });
+
+  it("ordena datas previstas e coloca ausentes por último nas duas direções", async () => {
+    const early = (await createOpportunity({ ...baseOpportunity(), name: "Primeiro", expected_close_at: "2026-11-01" }))!;
+    const late = (await createOpportunity({ ...baseOpportunity(), name: "Último", expected_close_at: "2026-12-01" }))!;
+    const missing = (await createOpportunity({ ...baseOpportunity(), name: "Sem previsão" }))!;
+    const range = { limit: 25, offset: 0, sort: "asc" as const };
+    expect((await listOpportunitySummaries(null, null, null, range)).map((row) => row.id))
+      .toEqual([early.id, late.id, missing.id]);
+    expect((await listOpportunitySummaries(null, null, null, { ...range, sort: "desc" })).map((row) => row.id))
+      .toEqual([late.id, early.id, missing.id]);
+  });
+
+  it("filtra por nome de oportunidade, empresa e contato sem diferenciar acentos", async () => {
+    const row = (await createOpportunity({ ...baseOpportunity(), name: "Projeto São Paulo", status: "Proposta" }))!;
+    const range = { limit: 26, offset: 0, sort: "asc" as const };
+    expect((await listOpportunitySummaries("sao paulo", null, "Proposta", range)).map((item) => item.id)).toEqual([row.id]);
+    expect((await listOpportunitySummaries("contato base", companyId, "Proposta", range)).map((item) => item.id)).toEqual([row.id]);
+    expect((await listOpportunitySummaries("empresa base", companyId, "Proposta", range)).map((item) => item.id)).toEqual([row.id]);
+    expect(await listOpportunitySummaries("inexistente", companyId, "Proposta", range)).toEqual([]);
+    expect(await listOpportunitySummaries(null, companyId, "Ganha", range)).toEqual([]);
   });
 });
 

@@ -282,4 +282,28 @@ describe.runIf(Boolean(testUrl))("opportunities no PostgreSQL real", () => {
       );
     });
   });
+
+  describe("listOpportunitySummaries", () => {
+    it("pagina e filtra por nome, empresa e status sem carregar notas", async () => {
+      const company = await createCompany("Empresa Modelo", "Contato Modelo");
+      const a = (await repo.createOpportunity({
+        ...baseOpportunity(company.companyId, company.contactId),
+        name: "Projeto São Paulo",
+        expected_close_at: "2026-11-01",
+        notes: "Observação privada",
+      }))!;
+      const b = (await repo.createOpportunity({
+        ...baseOpportunity(company.companyId, company.contactId),
+        name: "Projeto Posterior",
+        expected_close_at: "2026-12-01",
+      }))!;
+      const range = { limit: 1, offset: 0, sort: "asc" as const };
+      const first = await repo.listOpportunitySummaries(null, company.companyId, "Em andamento", range);
+      expect(first).toEqual([expect.objectContaining({ id: a.id, company_name: "Empresa Modelo" })]);
+      expect(first[0]).not.toHaveProperty("notes");
+      expect((await repo.listOpportunitySummaries(null, company.companyId, null, { ...range, offset: 1 }))[0].id).toBe(b.id);
+      expect((await repo.listOpportunitySummaries("sao paulo", company.companyId, null, range))[0].id).toBe(a.id);
+      expect(await repo.listOpportunitySummaries(null, company.companyId, "Perdida", range)).toEqual([]);
+    });
+  });
 });

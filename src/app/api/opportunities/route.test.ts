@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { listOpportunities, createOpportunity } = vi.hoisted(() => ({
+const { listOpportunities, listOpportunitySummaries, createOpportunity } = vi.hoisted(() => ({
   listOpportunities: vi.fn(),
+  listOpportunitySummaries: vi.fn(),
   createOpportunity: vi.fn(),
 }));
 
 vi.mock("@/lib/repositories/opportunities", () => ({
   listOpportunities,
+  listOpportunitySummaries,
   createOpportunity,
 }));
 
@@ -42,6 +44,7 @@ const validOpportunity = () => ({
 describe("GET /api/opportunities", () => {
   beforeEach(() => {
     listOpportunities.mockReset();
+    listOpportunitySummaries.mockReset();
   });
 
   it("repassa busca (com trim), cliente e status", async () => {
@@ -82,6 +85,75 @@ describe("GET /api/opportunities", () => {
     await expect(response.json()).resolves.toEqual({
       error: "Não foi possível carregar as oportunidades.",
     });
+  });
+
+  it("retorna projeção paginada com filtros, ordenação e linha extra para hasMore", async () => {
+    const rows = Array.from({ length: 26 }, (_, i) => ({ id: `opp-${i}`, name: `Projeto ${i}` }));
+    listOpportunitySummaries.mockResolvedValue(rows);
+    const response = await GET(getRequest("?paginated=true&q=%20jose%20&client_id=client-1&status=Proposta&sort=desc"));
+    expect(response.status).toBe(200);
+    expect(listOpportunitySummaries).toHaveBeenCalledWith("jose", "client-1", "Proposta", {
+      limit: 26, offset: 0, sort: "desc",
+    });
+    await expect(response.json()).resolves.toEqual({
+      items: rows.slice(0, 25), page: 1, pageSize: 25, hasMore: true,
+    });
+    expect(listOpportunities).not.toHaveBeenCalled();
+  });
+
+  it("aceita 100 itens na última página e não informa próxima página", async () => {
+    const rows = Array.from({ length: 100 }, (_, i) => ({ id: `opp-${i}` }));
+    listOpportunitySummaries.mockResolvedValue(rows);
+    const response = await GET(getRequest("?paginated=1&page=2&pageSize=100"));
+    expect(response.status).toBe(200);
+    expect(listOpportunitySummaries).toHaveBeenCalledWith(null, null, null, {
+      limit: 101, offset: 100, sort: "asc",
+    });
+    await expect(response.json()).resolves.toEqual({
+      items: rows, page: 2, pageSize: 100, hasMore: false,
+    });
+  });
+
+  it.each([
+    "?paginated=0",
+    "?paginated=1&page=0",
+    "?paginated=1&page=2.1",
+    "?paginated=1&page=-1",
+    "?paginated=1&page=999999999999999",
+    "?paginated=1&pageSize=101",
+    "?paginated=1&pageSize=10",
+    "?paginated=1&pageSize=0",
+    "?paginated=1&sort=up",
+  ])("rejeita parâmetros inválidos antes de acessar dados: %s", async (query) => {
+    const response = await GET(getRequest(query));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      error: query === "?paginated=0" ? "Paginação inválida." : "Página, tamanho ou ordenação inválidos.",
+    });
+    expect(listOpportunitySummaries).not.toHaveBeenCalled();
+    expect(listOpportunities).not.toHaveBeenCalled();
+  });
+
+  it("preserva array legado com parâmetros de página quando opt-in ausente", async () => {
+    listOpportunities.mockResolvedValue([{ id: "opp-1", company_id: "company-1", notes: "Campo legado" }]);
+    const response = await GET(getRequest("?page=3&sort=desc"));
+    await expect(response.json()).resolves.toEqual([{ id: "opp-1", company_id: "company-1", notes: "Campo legado" }]);
+    expect(listOpportunities).toHaveBeenCalledWith(null, null, null);
+    expect(listOpportunitySummaries).not.toHaveBeenCalled();
+  });
+
+  it("mantém validação de filtro de empresa conflitante no modo paginado", async () => {
+    const response = await GET(getRequest("?paginated=1&company_id=a&client_id=b"));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "Filtro de empresa inválido." });
+    expect(listOpportunitySummaries).not.toHaveBeenCalled();
+  });
+
+  it("retorna 503 sem expor detalhes quando a consulta paginada falha", async () => {
+    listOpportunitySummaries.mockRejectedValue(new Error("banco indisponível"));
+    const response = await GET(getRequest("?paginated=1"));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "Não foi possível carregar as oportunidades." });
   });
 });
 

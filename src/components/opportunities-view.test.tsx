@@ -30,6 +30,12 @@ function ok(body: unknown) {
   return { ok: true, json: async () => body } as Response;
 }
 
+function opportunitiesResponse(input: RequestInfo | URL, rows: unknown[], hasMore = false) {
+  return String(input).startsWith("/api/opportunities?paginated=1")
+    ? ok({ items: rows, page: 1, pageSize: 25, hasMore })
+    : ok(rows);
+}
+
 function failed(body: unknown) {
   return { ok: false, json: async () => body } as Response;
 }
@@ -40,6 +46,70 @@ afterEach(() => {
 });
 
 describe("Lista de oportunidades", () => {
+  it("pagina somente a grade e reinicia página com busca, status e tamanho", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/opportunities/options") return ok({ technology: [], service_type: [] });
+      if (url === "/api/companies?view=references") return ok([]);
+      const params = new URL(url, "http://localhost").searchParams;
+      const current = Number(params.get("page"));
+      return ok({
+        items: [{
+          id: `opp-${current}`, name: `Projeto ${current}`,
+          status: "Proposta", company_name: "Empresa", contact_name: "Contato",
+          opened_at: "2026-10-01",
+        }],
+        page: current,
+        pageSize: Number(params.get("pageSize")),
+        hasMore: current === 1,
+      });
+    });
+    render(<OpportunitiesView />);
+    expect(await screen.findByText("Projeto 1")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/opportunities?paginated=1&page=1&pageSize=25&sort=asc");
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    expect(await screen.findByText("Projeto 2")).toBeInTheDocument();
+    expect(screen.getByText("Página 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Próxima" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Oportunidades por página"), { target: { value: "50" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/opportunities?paginated=1&page=1&pageSize=50&sort=asc",
+    ));
+    fireEvent.change(screen.getByLabelText("Filtrar por status"), { target: { value: "Proposta" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/opportunities?paginated=1&page=1&pageSize=50&sort=asc&status=Proposta",
+    ));
+    fireEvent.change(screen.getByLabelText("Buscar oportunidades"), { target: { value: "Pessoa" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/opportunities?paginated=1&page=1&pageSize=50&sort=asc&q=Pessoa&status=Proposta",
+    ));
+    expect(screen.getByText("1 oportunidade(s) nesta página")).toBeInTheDocument();
+  });
+
+  it("mantém o Kanban com lista completa e filtros locais sem refazer a consulta", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input) === "/api/companies?view=references") return ok([]);
+      if (String(input) === "/api/opportunities/options") return ok({ technology: [], service_type: [] });
+      const rows = [
+        { id: "a", name: "Projeto A", company_name: "Empresa A", contact_name: "Contato A", status: "Proposta" },
+        { id: "b", name: "Projeto B", company_name: "Empresa B", contact_name: "Contato B", status: "Ganha" },
+      ];
+      return opportunitiesResponse(input, rows);
+    });
+    render(<OpportunitiesView />);
+    await screen.findByText("Projeto A");
+    fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
+    const board = await screen.findByRole("region", { name: "Kanban de oportunidades" });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/opportunities"));
+    expect(board).toHaveTextContent("Projeto A");
+    expect(board).toHaveTextContent("Projeto B");
+    const calls = fetchMock.mock.calls.length;
+    fireEvent.change(screen.getByLabelText("Buscar oportunidades"), { target: { value: "Projeto A" } });
+    expect(board).not.toHaveTextContent("Projeto B");
+    fireEvent.change(screen.getByLabelText("Filtrar por status"), { target: { value: "Ganha" } });
+    expect(screen.getByText("0 oportunidade(s)")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
+  });
   it("formata valor em centavos, aceita novas opções e salva receita recorrente", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
        if (String(input) === "/api/companies?view=references") return ok([{ id: "company-1", company_name: "Empresa Exemplo", is_active: true, contacts: [{ id: "contact-1", full_name: "Pessoa Exemplo" }] }]);
@@ -75,12 +145,14 @@ describe("Lista de oportunidades", () => {
     });
   });
   it("ordena por previsão de fechamento e alterna para Kanban sem mudar o status", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
-       String(input) === "/api/companies?view=references" ? ok([]) : ok([
-        { id: "late", name: "Projeto Posterior", company_name: "Empresa B", contact_name: "Pessoa B", status: "Proposta", expected_close_at: "2026-12-10", opened_at: "2026-10-01" },
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input) === "/api/companies?view=references") return ok([]);
+      const rows = [
         { id: "early", name: "Projeto Anterior", company_name: "Empresa A", contact_name: "Pessoa A", status: "Em andamento", expected_close_at: "2026-11-01", opened_at: "2026-10-02" },
-      ]),
-    );
+        { id: "late", name: "Projeto Posterior", company_name: "Empresa B", contact_name: "Pessoa B", status: "Proposta", expected_close_at: "2026-12-10", opened_at: "2026-10-01" },
+      ];
+      return opportunitiesResponse(input, String(input).includes("sort=desc") ? [...rows].reverse() : rows);
+    });
     render(<OpportunitiesView />);
     await screen.findByText("Projeto Posterior");
     expect(screen.queryByLabelText("Filtrar por empresa")).not.toBeInTheDocument();
@@ -90,15 +162,17 @@ describe("Lista de oportunidades", () => {
     const table = screen.getByRole("table", { name: "Lista de oportunidades" });
     expect(table.querySelectorAll(".opportunity-table-row")[0]).toHaveTextContent("Projeto Anterior");
     fireEvent.click(screen.getByRole("button", { name: /Previsão de fechamento/ }));
-    expect(table.querySelectorAll(".opportunity-table-row")[0]).toHaveTextContent("Projeto Posterior");
+    await waitFor(() => expect(
+      screen.getByRole("table", { name: "Lista de oportunidades" }).querySelectorAll(".opportunity-table-row")[0],
+    ).toHaveTextContent("Projeto Posterior"));
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
     expect(screen.getByRole("button", { name: "Kanban" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("region", { name: "Kanban de oportunidades" })).toHaveTextContent("Projeto Anterior");
+    await waitFor(() => expect(screen.getByRole("region", { name: "Kanban de oportunidades" })).toHaveTextContent("Projeto Anterior"));
     expect(screen.getByRole("link", { name: /Projeto Posterior/ })).toHaveAttribute("href", "/oportunidades/late");
   });
   it("mostra a moeda real dos valores no Kanban", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
-      String(input) === "/api/opportunities" ? ok([
+      String(input).startsWith("/api/opportunities") ? opportunitiesResponse(input, [
         { id: "usd", name: "Projeto dólar", company_name: "Empresa A", contact_name: "Pessoa A", status: "Proposta", value: "1234.56", currency: "USD" },
         { id: "brl", name: "Projeto real", company_name: "Empresa B", contact_name: "Pessoa B", status: "Ganha", value: "20.00", currency: "BRL" },
       ]) : ok([]),
@@ -106,12 +180,12 @@ describe("Lista de oportunidades", () => {
     render(<OpportunitiesView />);
     await screen.findByText("Projeto dólar");
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
-    expect(screen.getByRole("link", { name: /Projeto dólar/ })).toHaveTextContent("USD 1.234,56");
+    await waitFor(() => expect(screen.getByRole("link", { name: /Projeto dólar/ })).toHaveTextContent("USD 1.234,56"));
     expect(screen.getByRole("link", { name: /Projeto real/ })).toHaveTextContent("BRL 20,00");
   });
   it("usa o quadro rolável de Leads, mantém filtros e permite abrir cartões pelo teclado", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
-      String(input) === "/api/opportunities" ? ok([
+      String(input).startsWith("/api/opportunities") ? opportunitiesResponse(input, [
         { id: "first", name: "Projeto A", company_name: "Empresa A", contact_name: "Pessoa A", status: "Em andamento" },
         { id: "second", name: "Projeto B", company_name: "Empresa B", contact_name: "Pessoa B", status: "Proposta" },
       ]) : ok([]),
@@ -119,7 +193,7 @@ describe("Lista de oportunidades", () => {
     render(<OpportunitiesView />);
     await screen.findByText("Projeto A");
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
-    const board = screen.getByRole("region", { name: "Kanban de oportunidades" });
+    const board = await screen.findByRole("region", { name: "Kanban de oportunidades" });
     expect(board).toHaveClass("lead-kanban");
     expect(board).toHaveAttribute("tabindex", "0");
     board.focus();
@@ -146,11 +220,11 @@ describe("Lista de oportunidades", () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(0);
   });
   it("mostra carregamento sem exibir o vazio enquanto a primeira resposta está pendente", async () => {
-    const pending: ((response: Response) => void)[] = [];
+    const pending: Array<{ url: string; resolve: (response: Response) => void }> = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(
-      () =>
+      (input) =>
         new Promise((done) => {
-          pending.push(done);
+          pending.push({ url: String(input), resolve: done });
         }),
     );
 
@@ -165,7 +239,7 @@ describe("Lista de oportunidades", () => {
       }),
     ).not.toBeInTheDocument();
 
-    pending.forEach((resolve) => resolve(ok([])));
+    pending.forEach(({ url, resolve }) => resolve(opportunitiesResponse(url, [])));
 
     expect(
       await screen.findByRole("heading", {
@@ -178,7 +252,7 @@ describe("Lista de oportunidades", () => {
   it("exibe as oportunidades retornadas pela API", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
        if (String(input) === "/api/companies?view=references") return ok([]);
-      return ok([
+      return opportunitiesResponse(input, [
         {
           id: "opportunity-1",
           company_id: "client-1",
@@ -221,7 +295,7 @@ describe("Lista de oportunidades", () => {
       "data-label",
       "Ações",
     );
-    expect(screen.getByText("1 oportunidade(s)")).toBeInTheDocument();
+    expect(screen.getByText("1 oportunidade(s) nesta página")).toBeInTheDocument();
     expect(
       screen.getByRole("table", { name: "Lista de oportunidades" }),
     ).toBeInTheDocument();
@@ -318,7 +392,7 @@ describe("Lista de oportunidades", () => {
   it("busca oportunidades sem exigir acentos", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
        if (String(input) === "/api/companies?view=references") return ok([]);
-      return ok([
+      const rows = [
         {
           id: "opportunity-1",
           company_id: "client-1",
@@ -343,7 +417,8 @@ describe("Lista de oportunidades", () => {
           opened_at: "2026-10-02",
           expected_close_at: "2026-11-02",
         },
-      ]);
+      ];
+      return opportunitiesResponse(input, String(input).includes("q=jose") ? rows.slice(0, 1) : rows);
     });
 
     render(<OpportunitiesView />);
@@ -354,11 +429,11 @@ describe("Lista de oportunidades", () => {
     });
 
     expect(screen.getByText("Projeto Alfa")).toBeInTheDocument();
-    expect(screen.queryByText("Projeto Beta")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText("Projeto Beta")).not.toBeInTheDocument());
   });
 
   it("exibe o estado vazio quando a API responde sem oportunidades", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(ok([]));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => opportunitiesResponse(input, []));
 
     render(<OpportunitiesView />);
 
@@ -367,13 +442,14 @@ describe("Lista de oportunidades", () => {
         name: "Nenhuma oportunidade encontrada",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByText("0 oportunidade(s)")).toBeInTheDocument();
+    expect(screen.getByText("0 oportunidade(s) nesta página")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("exibe a mensagem de erro e não o vazio quando a API falha", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
        if (String(input) === "/api/companies?view=references") return ok([]);
+      if (String(input) === "/api/opportunities/options") return ok({ technology: [], service_type: [] });
       return failed({ error: "Falha ao carregar oportunidades." });
     });
 

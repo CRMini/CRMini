@@ -40,6 +40,12 @@ type Opportunity = {
   project_hours?: string | null;
   recurring_revenue?: number;
 };
+type OpportunityPage = {
+  items: Opportunity[];
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+};
 const statuses = [
   "Em andamento",
   "Desenvolvimento",
@@ -88,18 +94,37 @@ export default function OpportunitiesView({
     [openedAt, setOpenedAt] = useState(""),
     [view, setView] = useState<"grid" | "kanban">("grid"),
     [closeSort, setCloseSort] = useState<"asc" | "desc">("asc"),
+    [page, setPage] = useState(1),
+    [pageSize, setPageSize] = useState(25),
+    [hasMore, setHasMore] = useState(false),
     [valueInput, setValueInput] = useState(""),
     [budgetInput, setBudgetInput] = useState(""),
     [currency, setCurrency] = useState("BRL"),
     [budgetCurrency, setBudgetCurrency] = useState("BRL");
-  async function refresh() {
+  async function refresh(isCurrent: () => boolean = () => true) {
+    const grid = mode === "list" && view === "grid";
     setLoading(true);
     try {
-    const response = await fetch("/api/opportunities");
+    const params = new URLSearchParams({
+      paginated: "1",
+      page: String(page),
+      pageSize: String(pageSize),
+      sort: closeSort,
+    });
+    if (search.trim()) params.set("q", search.trim());
+    if (filterStatus) params.set("status", filterStatus);
+    const response = await fetch(grid ? `/api/opportunities?${params}` : "/api/opportunities");
     const data = await response.json();
     if (!response.ok) throw new Error(data.error);
-    setItems(data);
-    } finally { setLoading(false); }
+    if (isCurrent()) {
+      if (grid && data.items.length === 0 && page > 1) setPage(page - 1);
+      else {
+        setItems(grid ? (data as OpportunityPage).items : data);
+        if (grid) setHasMore((data as OpportunityPage).hasMore);
+        setError("");
+      }
+    }
+    } finally { if (isCurrent()) setLoading(false); }
   }
   useEffect(() => {
     setOpenedAt(getBrazilDateString());
@@ -112,7 +137,6 @@ export default function OpportunitiesView({
          })
         .then(setCompanies),
     ];
-    requests.push(refresh());
     requests.push(fetch("/api/opportunities/options").then(async (response) => {
       if (!response.ok) throw new Error("Não foi possível carregar as opções.");
       const options = await response.json();
@@ -123,6 +147,26 @@ export default function OpportunitiesView({
     }));
     Promise.all(requests).catch((e: Error) => setError(e.message));
   }, [mode]);
+
+  const gridSearch = view === "grid" ? search : "";
+  const gridStatus = view === "grid" ? filterStatus : "";
+  const gridSort = view === "grid" ? closeSort : "asc";
+  const gridPage = view === "grid" ? page : 1;
+  const gridPageSize = view === "grid" ? pageSize : 25;
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      refresh(() => active).catch((reason: Error) => {
+        if (active) setError(reason.message || "Não foi possível carregar as oportunidades.");
+      });
+    };
+    if (mode === "list" && view === "grid" && search.trim()) {
+      const timer = setTimeout(load, 200);
+      return () => { active = false; clearTimeout(timer); };
+    }
+    load();
+    return () => { active = false; };
+  }, [mode, view, gridPage, gridPageSize, gridSearch, gridStatus, gridSort]);
 
   useEffect(() => {
     if (mode !== "edit" || !id) return;
@@ -169,7 +213,7 @@ export default function OpportunitiesView({
     record?.contact_id &&
       !contactOptions.some((c) => c.id === record.contact_id),
   );
-  const filtered = items.filter(
+  const filtered = mode === "list" && view === "grid" ? items : items.filter(
     (item) =>
       matchesSearch(
         `${item.name} ${item.company_name} ${item.contact_name}`,
@@ -177,7 +221,7 @@ export default function OpportunitiesView({
       ) &&
       (!filterStatus || item.status === filterStatus),
   );
-  const sorted = [...filtered].sort((left, right) => {
+  const sorted = mode === "list" && view === "grid" ? filtered : [...filtered].sort((left, right) => {
     if (!left.expected_close_at) return right.expected_close_at ? 1 : 0;
     if (!right.expected_close_at) return -1;
     return closeSort === "asc"
@@ -532,19 +576,19 @@ export default function OpportunitiesView({
       )}
       {mode === "list" && (
         <>
-          <div className="contact-filters opportunity-filters">
+           <div className={`contact-filters opportunity-filters${view === "grid" ? " opportunity-filters--paged" : ""}`}>
             <input
               aria-label="Buscar oportunidades"
               placeholder="Buscar por oportunidade, empresa ou contato..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+               onChange={(e) => { setPage(1); setSearch(e.target.value); }}
             />
             <label>
               <span>Status</span>
               <select
                 aria-label="Filtrar por status"
                 value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
+                 onChange={(e) => { setPage(1); setFilterStatus(e.target.value); }}
               >
                 <option value="">Todos</option>
                 {statuses.map((s) => (
@@ -553,11 +597,19 @@ export default function OpportunitiesView({
               </select>
             </label>
             <span className="contact-count">
-              {filtered.length} oportunidade(s)
+               {filtered.length} oportunidade(s) {view === "grid" ? "nesta página" : ""}
             </span>
+            {view === "grid" && (
+              <label>
+                <span>Por página</span>
+                <select aria-label="Oportunidades por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+                  {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
+            )}
             <div className="opportunity-view-switch lead-view-toggle" role="group" aria-label="Visualização das oportunidades">
-              <button type="button" className="filter-button" aria-pressed={view === "grid"} onClick={() => setView("grid")}>Grid</button>
-              <button type="button" className="filter-button" aria-pressed={view === "kanban"} onClick={() => setView("kanban")}>Kanban</button>
+               <button type="button" className="filter-button" aria-pressed={view === "grid"} onClick={() => { setPage(1); setView("grid"); }}>Grid</button>
+               <button type="button" className="filter-button" aria-pressed={view === "kanban"} onClick={() => { setPage(1); setView("kanban"); }}>Kanban</button>
             </div>
           </div>
           {error && (
@@ -678,6 +730,13 @@ export default function OpportunitiesView({
                 </article>
               ))}
             </div>
+          )}
+          {view === "grid" && !loading && !error && (
+            <nav className="opportunity-pagination" aria-label="Páginas de oportunidades">
+              <button type="button" className="filter-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
+              <span>Página {page}</span>
+              <button type="button" className="filter-button" disabled={!hasMore} onClick={() => setPage(page + 1)}>Próxima</button>
+            </nav>
           )}
         </>
       )}

@@ -4,6 +4,7 @@ import { validateOpportunityFields } from "@/lib/opportunity-validation";
 import {
   createOpportunity,
   listOpportunities,
+  listOpportunitySummaries,
 } from "@/lib/repositories/opportunities";
 import {
   hasAmbiguousClientFields,
@@ -11,6 +12,10 @@ import {
 } from "@/lib/repositories/client-compat";
 
 export const runtime = "nodejs";
+
+const positiveIntegerPattern = /^[1-9]\d*$/;
+const allowedPageSizes = [25, 50, 100];
+const maxOffset = 2_147_483_647;
 
 function validate(body: Record<string, unknown>) {
   if (
@@ -37,6 +42,34 @@ export async function GET(request: NextRequest) {
         { error: "Filtro de empresa inválido." },
         { status: 400 },
       );
+    if (searchParams.get("paginated") !== null) {
+      if (!["1", "true"].includes(searchParams.get("paginated") || ""))
+        return NextResponse.json({ error: "Paginação inválida." }, { status: 400 });
+      const pageValue = searchParams.get("page") ?? "1";
+      const pageSizeValue = searchParams.get("pageSize") ?? "25";
+      const sort = searchParams.get("sort") ?? "asc";
+      const page = Number(pageValue);
+      const pageSize = Number(pageSizeValue);
+      if (!positiveIntegerPattern.test(pageValue) ||
+          !positiveIntegerPattern.test(pageSizeValue) ||
+          !allowedPageSizes.includes(pageSize) ||
+          !Number.isSafeInteger(page) ||
+          (page - 1) * pageSize > maxOffset ||
+          !["asc", "desc"].includes(sort))
+        return NextResponse.json({ error: "Página, tamanho ou ordenação inválidos." }, { status: 400 });
+      const rows = await listOpportunitySummaries(
+        searchParams.get("q")?.trim() || null,
+        suppliedIds[0] ?? null,
+        searchParams.get("status") || null,
+        { limit: pageSize + 1, offset: (page - 1) * pageSize, sort: sort as "asc" | "desc" },
+      );
+      return NextResponse.json({
+        items: rows.slice(0, pageSize),
+        page,
+        pageSize,
+        hasMore: rows.length > pageSize,
+      });
+    }
     return NextResponse.json(
       toCompanyFields(
         await listOpportunities(

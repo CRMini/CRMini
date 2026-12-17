@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getDb } from "@/lib/db";
-import type { OpportunitiesRepository } from "../contracts";
+import type { OpportunitiesRepository, OpportunitySummary } from "../contracts";
 
 const fields = [
   "name",
@@ -73,6 +73,33 @@ export async function listOpportunities(
       ORDER BY o.created_at DESC`,
     )
     .all({ query, companyId, status }) as Record<string, any>[];
+}
+
+export async function listOpportunitySummaries(
+  query: string | null,
+  companyId: string | null,
+  status: string | null,
+  range: { limit: number; offset: number; sort: "asc" | "desc" },
+): Promise<OpportunitySummary[]> {
+  return getDb()
+    .prepare(
+      `SELECT o.id, o.name, o.company_id, o.contact_id, o.status, o.value,
+         o.currency, o.opened_at, o.expected_close_at, o.service_type,
+         o.technology, c.company_name, p.full_name AS contact_name
+       FROM opportunities o
+       JOIN companies c ON c.id = o.company_id
+       JOIN contacts p ON p.id = o.contact_id AND p.company_id = o.company_id
+       WHERE (@query IS NULL OR normalize(o.name) LIKE '%' || normalize(@query) || '%'
+         OR normalize(c.company_name) LIKE '%' || normalize(@query) || '%'
+         OR normalize(p.full_name) LIKE '%' || normalize(@query) || '%')
+         AND (@companyId IS NULL OR o.company_id = @companyId)
+         AND (@status IS NULL OR o.status = @status)
+       ORDER BY (o.expected_close_at IS NULL) ASC,
+         o.expected_close_at ${range.sort === "asc" ? "ASC" : "DESC"},
+         o.created_at DESC, o.id DESC
+       LIMIT @limit OFFSET @offset`,
+    )
+    .all({ query, companyId, status, limit: range.limit, offset: range.offset }) as OpportunitySummary[];
 }
 
 export async function createOpportunity(
@@ -150,6 +177,7 @@ export const sqliteOpportunitiesRepository: OpportunitiesRepository = {
   listOpportunityOptions,
   createOpportunityOption,
   listOpportunities,
+  listOpportunitySummaries,
   createOpportunity,
   changeOpportunityStatus,
   updateOpportunity,

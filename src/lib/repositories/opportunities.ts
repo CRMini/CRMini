@@ -1,4 +1,5 @@
 import { getRepositories } from "./registry";
+import type { OpportunitySummary } from "./contracts";
 
 export function listOpportunityOptions() {
   return getRepositories().opportunities.listOpportunityOptions();
@@ -14,6 +15,15 @@ export function listOpportunities(
   status: string | null,
 ): Promise<Record<string, any>[]> {
   return getRepositories().opportunities.listOpportunities(query, companyId, status);
+}
+
+export function listOpportunitySummaries(
+  query: string | null,
+  companyId: string | null,
+  status: string | null,
+  range: { limit: number; offset: number; sort: "asc" | "desc" },
+): Promise<OpportunitySummary[]> {
+  return getRepositories().opportunities.listOpportunitySummaries(query, companyId, status, range);
 }
 
 export function createOpportunity(
