@@ -17,6 +17,7 @@ import {
   createContactsBatch,
   deactivateContact,
   getContact,
+  listContactPage,
   listContacts,
   planContactImport,
   reactivateContact,
@@ -29,6 +30,27 @@ beforeEach(() => {
 });
 
 describe("contacts (PostgreSQL) sem banco real", () => {
+  it("consulta ambas as origens em um único UNION ALL ordenado e limitado globalmente", async () => {
+    poolQuery.mockResolvedValueOnce({ rows: [
+      { id: "lead-1", lead_id: "lead-a", company_id: null, is_primary: 1, is_active: 1 },
+      { id: "company-1", lead_id: null, company_id: "company-a", is_primary: 0, is_active: 0 },
+    ] });
+    const rows = await listContactPage("Ana", "Tecnologia", true, { limit: 26, offset: 25 });
+    expect(rows).toMatchObject([
+      { id: "lead-1", is_primary: true, is_active: true, company_id: null },
+      { id: "company-1", is_primary: false, is_active: false, lead_id: null },
+    ]);
+    expect(poolQuery).toHaveBeenCalledOnce();
+    const [sql, params] = poolQuery.mock.calls[0] as [string, unknown[]];
+    expect(sql).toContain("UNION ALL");
+    expect(sql).toMatch(/FROM combined\s+ORDER BY company_name, is_primary DESC, full_name, id, source_rank\s+LIMIT \$4 OFFSET \$5/);
+    expect(sql).not.toMatch(/LIMIT \$4 OFFSET \$5[\s\S]*UNION ALL/);
+    expect(sql).not.toContain("p.notes");
+    expect(params).toEqual([1, "Ana", "Tecnologia", 26, 25]);
+    poolQuery.mockResolvedValueOnce({ rows: [] });
+    await expect(listContactPage(null, null, false, { limit: 26, offset: 0 })).resolves.toEqual([]);
+    expect(poolQuery.mock.calls[1][1]).toEqual([0, null, null, 26, 0]);
+  });
   describe("createContact", () => {
     it("insere contato com campos preenchidos e is_primary=1", async () => {
       poolQuery.mockResolvedValue({

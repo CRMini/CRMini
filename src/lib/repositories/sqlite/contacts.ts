@@ -8,6 +8,7 @@ import {
 import type {
   ContactImportInput,
   ContactImportOutcome,
+  ContactListItem,
   ContactsRepository,
 } from "../contracts";
 
@@ -135,6 +136,61 @@ export async function listContacts(
      ORDER BY l.company_name, p.full_name`,
   ).all({ query, industry, include_inactive: includeInactive ? 1 : 0 }) as Record<string, any>[];
   return [...rows, ...leadRows].map((row) => ({ ...row, is_primary: Boolean(row.is_primary), is_active: Boolean(row.is_active) }));
+}
+
+/** Filtros aplicados em cada origem antes da ordenação e paginação globais. */
+export async function listContactPage(
+  query: string | null,
+  industry: string | null,
+  includeInactive: boolean,
+  range: { limit: number; offset: number },
+): Promise<ContactListItem[]> {
+  const rows = getDb().prepare(
+    `WITH combined AS (
+      SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
+        p.linkedin_url, p.is_primary, p.is_active, p.updated_at, p.company_id,
+        NULL AS lead_id, c.company_name, c.trade_name, c.industry, c.logo_path,
+        0 AS source_rank
+      FROM contacts p JOIN companies c ON c.id = p.company_id
+      WHERE (@include_inactive = 1 OR p.is_active = 1)
+        AND (@query IS NULL OR normalize(p.full_name) LIKE '%' || normalize(@query) || '%'
+          OR normalize(p.email) LIKE '%' || normalize(@query) || '%'
+          OR normalize(p.job_title) LIKE '%' || normalize(@query) || '%'
+          OR normalize(p.phone) LIKE '%' || normalize(@query) || '%'
+          OR normalize(p.mobile) LIKE '%' || normalize(@query) || '%'
+          OR (phone_digits(@query) <> '' AND
+            (phone_digits(p.phone) LIKE '%' || phone_digits(@query) || '%'
+              OR phone_digits(p.mobile) LIKE '%' || phone_digits(@query) || '%'))
+          OR normalize(c.company_name) LIKE '%' || normalize(@query) || '%'
+          OR normalize(c.trade_name) LIKE '%' || normalize(@query) || '%')
+        AND (@industry IS NULL OR c.industry = @industry)
+      UNION ALL
+      SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
+        p.linkedin_url, p.is_primary, p.is_active, p.updated_at, NULL AS company_id,
+        p.lead_id, l.company_name, l.trade_name, i.name AS industry,
+        NULL AS logo_path, 1 AS source_rank
+      FROM lead_contacts p JOIN leads l ON l.id = p.lead_id
+      LEFT JOIN industries i ON i.id = l.industry_id
+      WHERE (@include_inactive = 1 OR p.is_active = 1)
+        AND (@query IS NULL OR normalize(p.full_name) LIKE '%' || normalize(@query) || '%'
+          OR normalize(p.email) LIKE '%' || normalize(@query) || '%'
+          OR normalize(p.phone) LIKE '%' || normalize(@query) || '%'
+          OR normalize(l.company_name) LIKE '%' || normalize(@query) || '%')
+        AND (@industry IS NULL OR i.name = @industry)
+    )
+    SELECT id, full_name, job_title, email, phone, mobile, linkedin_url,
+      is_primary, is_active, updated_at, company_id, lead_id, company_name,
+      trade_name, industry, logo_path
+    FROM combined
+    ORDER BY company_name, is_primary DESC, full_name, id, source_rank
+    LIMIT @limit OFFSET @offset`,
+  ).all({
+    query, industry, include_inactive: includeInactive ? 1 : 0,
+    limit: range.limit, offset: range.offset,
+  }) as Array<Omit<ContactListItem, "is_primary" | "is_active"> & { is_primary: number; is_active: number }>;
+  return rows.map((row) => ({
+    ...row, is_primary: Boolean(row.is_primary), is_active: Boolean(row.is_active),
+  }));
 }
 
 const COMPANY_QUERY_BLOCK = 400;
@@ -295,6 +351,7 @@ export const sqliteContactsRepository: ContactsRepository = {
   reactivateContact,
   updateContact,
   listContacts,
+  listContactPage,
   planContactImport,
   createContactsBatch,
 };

@@ -7,6 +7,7 @@ import {
 import type {
   ContactImportInput,
   ContactImportOutcome,
+  ContactListItem,
   ContactsRepository,
 } from "../contracts";
 import { getPostgresPool, withPostgresTransaction } from "./connection";
@@ -178,6 +179,58 @@ export async function listContacts(
   }));
 }
 
+export async function listContactPage(
+  query: string | null,
+  industry: string | null,
+  includeInactive: boolean,
+  range: { limit: number; offset: number },
+): Promise<ContactListItem[]> {
+  const result = await getPostgresPool().query<Omit<ContactListItem, "is_primary" | "is_active"> & { is_primary: number; is_active: number }>(
+    `WITH combined AS (
+      SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
+        p.linkedin_url, p.is_primary, p.is_active, p.updated_at, p.company_id,
+        NULL::text AS lead_id, c.company_name, c.trade_name, c.industry, c.logo_path,
+        0 AS source_rank
+      FROM contacts p JOIN companies c ON c.id = p.company_id
+      WHERE ($1::int = 1 OR p.is_active = 1)
+        AND ($2::text IS NULL OR crm_normalize(p.full_name) LIKE '%' || crm_normalize($2::text) || '%'
+          OR crm_normalize(p.email) LIKE '%' || crm_normalize($2::text) || '%'
+          OR crm_normalize(p.job_title) LIKE '%' || crm_normalize($2::text) || '%'
+          OR crm_normalize(p.phone) LIKE '%' || crm_normalize($2::text) || '%'
+          OR crm_normalize(p.mobile) LIKE '%' || crm_normalize($2::text) || '%'
+          OR (crm_phone_digits($2::text) <> '' AND
+            (crm_phone_digits(p.phone) LIKE '%' || crm_phone_digits($2::text) || '%'
+              OR crm_phone_digits(p.mobile) LIKE '%' || crm_phone_digits($2::text) || '%'))
+          OR crm_normalize(c.company_name) LIKE '%' || crm_normalize($2::text) || '%'
+          OR crm_normalize(c.trade_name) LIKE '%' || crm_normalize($2::text) || '%')
+        AND ($3::text IS NULL OR c.industry = $3::text)
+      UNION ALL
+      SELECT p.id, p.full_name, p.job_title, p.email, p.phone, p.mobile,
+        p.linkedin_url, p.is_primary, p.is_active, p.updated_at, NULL::text AS company_id,
+        p.lead_id, l.company_name, l.trade_name, i.name AS industry,
+        NULL::text AS logo_path, 1 AS source_rank
+      FROM lead_contacts p JOIN leads l ON l.id = p.lead_id
+      LEFT JOIN industries i ON i.id = l.industry_id
+      WHERE ($1::int = 1 OR p.is_active = 1)
+        AND ($2::text IS NULL OR crm_normalize(p.full_name) LIKE '%' || crm_normalize($2::text) || '%'
+          OR crm_normalize(p.email) LIKE '%' || crm_normalize($2::text) || '%'
+          OR crm_normalize(p.phone) LIKE '%' || crm_normalize($2::text) || '%'
+          OR crm_normalize(l.company_name) LIKE '%' || crm_normalize($2::text) || '%')
+        AND ($3::text IS NULL OR i.name = $3::text)
+    )
+    SELECT id, full_name, job_title, email, phone, mobile, linkedin_url,
+      is_primary, is_active, updated_at, company_id, lead_id, company_name,
+      trade_name, industry, logo_path
+    FROM combined
+    ORDER BY company_name, is_primary DESC, full_name, id, source_rank
+    LIMIT $4 OFFSET $5`,
+    [includeInactive ? 1 : 0, query, industry, range.limit, range.offset],
+  );
+  return result.rows.map((row) => ({
+    ...row, is_primary: Boolean(row.is_primary), is_active: Boolean(row.is_active),
+  }));
+}
+
 const COMPANY_QUERY_BLOCK = 400;
 
 /**
@@ -346,6 +399,7 @@ export const postgresContactsRepository: ContactsRepository = {
   reactivateContact,
   updateContact,
   listContacts,
+  listContactPage,
   planContactImport,
   createContactsBatch,
 };

@@ -10,6 +10,7 @@ import {
   createContact,
   deactivateContact,
   getContact,
+  listContactPage,
   listContacts,
   reactivateContact,
   updateContact,
@@ -17,7 +18,7 @@ import {
 
 function cleanTables() {
   getDb().exec(
-    "DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+    "DELETE FROM tasks; DELETE FROM lead_contacts; DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
   );
 }
 
@@ -45,6 +46,51 @@ beforeEach(async () => {
 });
 
 describe("listContacts", () => {
+  it("ordena e pagina globalmente empresas e leads, com desempate estável e projeção compacta", async () => {
+    getDb().exec(`
+      INSERT OR IGNORE INTO industries (id, name) VALUES ('industry-global', 'Tecnologia da Informação');
+      INSERT OR IGNORE INTO segments (id, name) VALUES ('segment-global', 'Empresarial');
+    `);
+    getDb().prepare(
+      `INSERT INTO leads (id, company_name, trade_name, tax_id, industry_id, segment_id,
+        revenue_band, employee_band, street, street_number, neighborhood, city_id,
+        state, postal_code, country_id, lead_source_id)
+      VALUES ('lead-global', 'Aurora Tecnologia Ltda.', 'Aurora Lead', '00000000000000',
+        'industry-global', 'segment-global', 'Até R$ 10 milhões', '1-50',
+        'Rua Fictícia', '1', 'Centro', 'city-sao-paulo', 'SP', '00000-000',
+        'country-brasil', 'lead-source-site')`,
+    ).run();
+    await createContact({ lead_id: "lead-global", full_name: "Ana", is_primary: true, phone: "11 91234-0000" });
+    await createContact({ lead_id: "lead-global", full_name: "Rafael Mendes", email: "rafael@exemplo.test" });
+    const companyId = (getDb().prepare("SELECT id FROM companies WHERE company_name = 'Aurora Tecnologia Ltda.'").get() as { id: string }).id;
+    await createContact({ company_id: companyId, full_name: "Rafael Mendes" });
+    const all = await listContactPage(null, null, false, { limit: 20, offset: 0 });
+    expect(all.map((row) => row.full_name)).toEqual([
+      "Ana", "Mariana Costa", "Rafael Mendes", "Rafael Mendes", "Rafael Mendes", "Camila Oliveira",
+    ]);
+    expect(all.slice(2, 5).map((row) => row.id)).toEqual(
+      all.slice(2, 5).map((row) => row.id).sort(),
+    );
+    expect(all[0]).toMatchObject({ lead_id: "lead-global", company_id: null, is_primary: true, is_active: true });
+    expect(all.find((row) => row.full_name === "Mariana Costa")).toMatchObject({ lead_id: null, company_id: companyId, is_primary: true });
+    expect(all[0]).not.toHaveProperty("notes");
+    expect(all[0]).not.toHaveProperty("birthday");
+    const pages = await Promise.all([0, 2, 4].map((offset) => listContactPage(null, null, false, { limit: 2, offset })));
+    expect(pages.flat().map((row) => row.id)).toEqual(all.map((row) => row.id));
+    expect(await listContactPage(null, null, false, { limit: 2, offset: 6 })).toEqual([]);
+    expect((await listContacts(null, null)).map((row) => row.id)).toHaveLength(all.length);
+
+    const leadContact = all.find((row) => row.lead_id === "lead-global" && row.full_name === "Rafael Mendes")!;
+    getDb().prepare("UPDATE lead_contacts SET is_active = 0 WHERE id = ?").run(leadContact.id);
+    expect(await listContactPage("rafael", "Tecnologia da Informação", false, { limit: 10, offset: 0 }))
+      .toHaveLength(2);
+    expect(await listContactPage("rafael", "Tecnologia da Informação", true, { limit: 10, offset: 0 }))
+      .toHaveLength(3);
+    expect((await listContactPage("91234", "Tecnologia da Informação", false, { limit: 10, offset: 0 }))
+      .map((row) => row.full_name)).toEqual(["Ana"]);
+    expect(await listContactPage("rafael", "Segmento ausente", true, { limit: 10, offset: 0 }))
+      .toEqual([]);
+  });
   it("cria contato com cliente vinculado e campos opcionais nulos", async () => {
     const company = getDb().prepare("SELECT id FROM companies LIMIT 1").get() as { id: string };
     const contact = await createContact({ company_id: company.id, full_name: "  Novo Nome  " });

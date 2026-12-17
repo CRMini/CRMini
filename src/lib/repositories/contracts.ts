@@ -141,6 +141,12 @@ export interface ContactsRepository {
     industry: string | null,
     includeInactive?: boolean,
   ): Promise<Record<string, any>[]>;
+  listContactPage(
+    query: string | null,
+    industry: string | null,
+    includeInactive: boolean,
+    range: { limit: number; offset: number },
+  ): Promise<ContactListItem[]>;
   planContactImport(
     items: ContactImportInput[],
   ): Promise<ContactImportOutcome[]>;
@@ -148,6 +154,25 @@ export interface ContactsRepository {
     items: ContactImportInput[],
   ): Promise<ContactImportOutcome[]>;
 }
+
+export type ContactListItem = {
+  id: string;
+  full_name: string;
+  job_title: string | null;
+  email: string | null;
+  phone: string | null;
+  mobile: string | null;
+  linkedin_url: string | null;
+  is_primary: boolean;
+  is_active: boolean;
+  updated_at: string;
+  company_id: string | null;
+  lead_id: string | null;
+  company_name: string;
+  trade_name: string | null;
+  industry: string | null;
+  logo_path: string | null;
+};
 
 export interface OpportunitiesRepository {
   listOpportunityOptions(): Promise<{ technology: string[]; service_type: string[] }>;

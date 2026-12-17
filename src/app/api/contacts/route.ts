@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
-import { createContact, listContacts } from "@/lib/repositories/contacts";
+import { createContact, listContactPage, listContacts } from "@/lib/repositories/contacts";
 import { getUserName } from "@/lib/repositories/settings";
 import { validateContactInput } from "@/lib/contact-validation";
 import {
@@ -10,11 +10,38 @@ import {
 
 export const runtime = "nodejs";
 
+const positiveIntegerPattern = /^[1-9]\d*$/;
+const allowedPageSizes = [25, 50, 100];
+const maxOffset = 2_147_483_647;
+
 export async function GET(request: NextRequest) {
-  const query = request.nextUrl.searchParams.get("q")?.trim() || null;
-  const industry = request.nextUrl.searchParams.get("segment")?.trim() || null;
+  const params = request.nextUrl.searchParams;
+  const query = params.get("q")?.trim() || null;
+  const industry = params.get("segment")?.trim() || null;
   try {
-    const includeInactive = ["1", "true"].includes(request.nextUrl.searchParams.get("include_inactive") || "");
+    const includeInactive = ["1", "true"].includes(params.get("include_inactive") || "");
+    if (params.has("paginated")) {
+      if (!["1", "true"].includes(params.get("paginated") ?? ""))
+        return NextResponse.json({ error: "Paginação inválida." }, { status: 400 });
+      const pageValue = params.get("page") ?? "1";
+      const pageSizeValue = params.get("pageSize") ?? "25";
+      const page = Number(pageValue);
+      const pageSize = Number(pageSizeValue);
+      if (
+        !positiveIntegerPattern.test(pageValue) ||
+        !positiveIntegerPattern.test(pageSizeValue) ||
+        !allowedPageSizes.includes(pageSize) ||
+        !Number.isSafeInteger(page) ||
+        (page - 1) * pageSize > maxOffset
+      )
+        return NextResponse.json({ error: "Página ou tamanho inválido." }, { status: 400 });
+      const rows = await listContactPage(query, industry, includeInactive, {
+        limit: pageSize + 1, offset: (page - 1) * pageSize,
+      });
+      return NextResponse.json({
+        items: rows.slice(0, pageSize), page, pageSize, hasMore: rows.length > pageSize,
+      });
+    }
     return NextResponse.json(
       toCompanyFields(await listContacts(query, industry, includeInactive)),
     );

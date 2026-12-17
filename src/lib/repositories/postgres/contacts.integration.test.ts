@@ -33,7 +33,7 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
 
   beforeEach(async () => {
     await client.query(
-      "DELETE FROM events; DELETE FROM tasks; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
+      "DELETE FROM events; DELETE FROM tasks; DELETE FROM lead_contacts; DELETE FROM leads; DELETE FROM opportunities; DELETE FROM contacts; DELETE FROM companies;",
     );
   });
 
@@ -77,6 +77,51 @@ describe.runIf(Boolean(testUrl))("contacts no PostgreSQL real", () => {
     );
     return rows[0].n;
   }
+
+  it("intercala leads e empresas globalmente e mantém filtros combinados e desempate", async () => {
+    const company = await createCompany("Aurora Teste", {
+      industry: "Tecnologia da Informação",
+      contacts: [
+        { full_name: "Mariana", is_primary: true },
+        { full_name: "Rafael" },
+      ],
+    });
+    await createCompany("Zeta Teste", { contacts: [{ full_name: "Zoe" }] });
+    await client.query(
+      "INSERT INTO industries (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+      ["industry-contacts-test", "Tecnologia da Informação"],
+    );
+    await client.query(
+      "INSERT INTO segments (id, name) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+      ["segment-contacts-test", "Empresarial"],
+    );
+    await client.query(
+      `INSERT INTO leads (id, company_name, trade_name, tax_id, industry_id, segment_id,
+        revenue_band, employee_band, street, street_number, neighborhood, city_id,
+        state, postal_code, country_id, lead_source_id)
+       VALUES ('lead-contacts-test', 'Aurora Teste', 'Aurora Lead', '00000000000000',
+         'industry-contacts-test', 'segment-contacts-test', 'Até R$ 10 milhões', '1-50',
+         'Rua Fictícia', '1', 'Centro', 'city-sao-paulo', 'SP', '00000-000',
+         'country-brasil', 'lead-source-site')`,
+    );
+    const leadContact = await repo.createContact({ lead_id: "lead-contacts-test", full_name: "Ana", is_primary: true }) as { id: string };
+    const same = await repo.createContact({ company_id: company.id, full_name: "Rafael" }) as { id: string };
+    const leadSame = await repo.createContact({ lead_id: "lead-contacts-test", full_name: "Rafael" }) as { id: string };
+    const all = await repo.listContactPage(null, null, false, { limit: 20, offset: 0 });
+    expect(all.map((row) => row.full_name)).toEqual(["Ana", "Mariana", "Rafael", "Rafael", "Rafael", "Zoe"]);
+    expect(all[0]).toMatchObject({ id: leadContact.id, lead_id: "lead-contacts-test", company_id: null, is_primary: true });
+    expect(all.slice(2, 5).map((row) => row.id)).toEqual(all.slice(2, 5).map((row) => row.id).sort());
+    expect([same.id, leadSame.id].every((id) => all.some((row) => row.id === id))).toBe(true);
+    const pages = await Promise.all([0, 2, 4].map((offset) =>
+      repo.listContactPage(null, null, false, { limit: 2, offset }),
+    ));
+    expect(pages.flat().map((row) => row.id)).toEqual(all.map((row) => row.id));
+    expect(await repo.listContactPage(null, null, false, { limit: 2, offset: 6 })).toEqual([]);
+    await client.query("UPDATE lead_contacts SET is_active = 0 WHERE id = $1", [leadSame.id]);
+    expect(await repo.listContactPage("rafael", "Tecnologia da Informação", false, { limit: 10, offset: 0 })).toHaveLength(2);
+    expect(await repo.listContactPage("rafael", "Tecnologia da Informação", true, { limit: 10, offset: 0 })).toHaveLength(3);
+    expect(await repo.listContactPage("rafael", "Outro segmento", true, { limit: 10, offset: 0 })).toEqual([]);
+  });
 
   describe("createContact", () => {
     it("cria contato para cliente ativo com defaults nulos e is_primary inteiro", async () => {

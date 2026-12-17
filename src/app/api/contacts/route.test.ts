@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { createContact, listContacts } = vi.hoisted(() => ({
+const { createContact, listContacts, listContactPage } = vi.hoisted(() => ({
   createContact: vi.fn(),
   listContacts: vi.fn(),
+  listContactPage: vi.fn(),
 }));
-vi.mock("@/lib/repositories/contacts", () => ({ listContacts, createContact }));
+vi.mock("@/lib/repositories/contacts", () => ({ listContacts, listContactPage, createContact }));
 const { getUserName } = vi.hoisted(() => ({ getUserName: vi.fn() }));
 vi.mock("@/lib/repositories/settings", () => ({ getUserName }));
 import { GET, POST } from "./route";
@@ -25,7 +26,66 @@ function getRequest(query = "") {
 describe("GET /api/contacts", () => {
   beforeEach(() => {
     listContacts.mockReset();
+    listContactPage.mockReset();
+    listContactPage.mockResolvedValue([]);
     vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("pagina globalmente com filtros, defaults e último item sem alterar o array legado", async () => {
+    const rows = Array.from({ length: 26 }, (_, index) => ({ id: `contact-${index}` }));
+    listContactPage.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.slice(0, 1));
+    const response = await GET(getRequest(
+      "?paginated=1&page=2&pageSize=25&q=%20alfa%20&segment=%20Tecnologia%20&include_inactive=true",
+    ));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      items: rows.slice(0, 25), page: 2, pageSize: 25, hasMore: true,
+    });
+    expect(listContactPage).toHaveBeenCalledWith("alfa", "Tecnologia", true, { limit: 26, offset: 25 });
+    expect(listContacts).not.toHaveBeenCalled();
+    const last = await GET(getRequest("?paginated=true"));
+    await expect(last.json()).resolves.toEqual({
+      items: rows.slice(0, 1), page: 1, pageSize: 25, hasMore: false,
+    });
+    expect(listContactPage).toHaveBeenLastCalledWith(null, null, false, { limit: 26, offset: 0 });
+  });
+
+  it.each([25, 50, 100])("aceita tamanho %i e lista vazia", async (size) => {
+    const response = await GET(getRequest(`?paginated=1&page=2&pageSize=${size}`));
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({ items: [], page: 2, pageSize: size, hasMore: false });
+    expect(listContactPage).toHaveBeenCalledWith(null, null, false, { limit: size + 1, offset: size });
+  });
+
+  it("aceita o deslocamento máximo e recusa o próximo", async () => {
+    const maxPage = Math.floor(2_147_483_647 / 100) + 1;
+    const response = await GET(getRequest(`?paginated=1&page=${maxPage}&pageSize=100`));
+    expect(response.status).toBe(200);
+    expect(listContactPage).toHaveBeenCalledWith(null, null, false, {
+      limit: 101, offset: (maxPage - 1) * 100,
+    });
+    listContactPage.mockClear();
+    const invalid = await GET(getRequest(`?paginated=1&page=${maxPage + 1}&pageSize=100`));
+    expect(invalid.status).toBe(400);
+    expect(listContactPage).not.toHaveBeenCalled();
+  });
+
+  it.each(["paginated=", "paginated=0", "paginated=1&page=0", "paginated=1&page=-1", "paginated=1&page=01", "paginated=1&page=1.5", "paginated=1&page=9007199254740992", "paginated=1&pageSize=0", "paginated=1&pageSize=26", "paginated=1&pageSize=01"])(
+    "rejeita %s sem consultar o banco",
+    async (query) => {
+      const response = await GET(getRequest(`?${query}`));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toMatch(/inválid/);
+      expect(listContactPage).not.toHaveBeenCalled();
+      expect(listContacts).not.toHaveBeenCalled();
+    },
+  );
+
+  it("oculta falha do repositório paginado", async () => {
+    listContactPage.mockRejectedValueOnce(new Error("SQL private"));
+    const response = await GET(getRequest("?paginated=1"));
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({ error: "Não foi possível carregar os contatos." });
   });
 
   it("lista apenas contatos ativos por padrão", async () => {

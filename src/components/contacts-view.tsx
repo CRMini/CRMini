@@ -37,6 +37,10 @@ export default function ContactsView() {
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [hasMore, setHasMore] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -46,12 +50,24 @@ export default function ContactsView() {
       if (query.trim()) params.set("q", query.trim());
       if (segment) params.set("segment", segment);
       if (includeInactive) params.set("include_inactive", "1");
+      params.set("paginated", "1");
+      params.set("page", String(page));
+      params.set("pageSize", String(pageSize));
       fetch(`/api/contacts${params.size ? `?${params}` : ""}`)
         .then(async (response) => {
           const data = await response.json();
           if (!response.ok)
             throw new Error(data.error || "Falha ao carregar contatos.");
-          if (active) { setContacts(data); setError(""); setActionError(""); }
+          if (active) {
+            if (data.items.length === 0 && page > 1) {
+              setPage(page - 1);
+            } else {
+              setContacts(data.items);
+              setHasMore(data.hasMore);
+              setError("");
+              setActionError("");
+            }
+          }
         })
         .catch((reason: Error) => { if (active) setError(reason.message); })
         .finally(() => { if (active) setLoading(false); });
@@ -59,7 +75,7 @@ export default function ContactsView() {
     if (!query && !segment) load();
     else { const timer = setTimeout(load, 200); return () => { active = false; clearTimeout(timer); }; }
     return () => { active = false; };
-  }, [query, segment, includeInactive]);
+  }, [query, segment, includeInactive, page, pageSize, revision]);
 
   async function changeActive(contact: Contact) {
     if (contact.is_active && !window.confirm("Desativar este contato? O histórico será preservado.")) return;
@@ -75,6 +91,7 @@ export default function ContactsView() {
         is_active: updated!.is_active,
         updated_at: updated!.updated_at === undefined ? item.updated_at : updated!.updated_at,
       } : item) : current.filter((item) => item.id !== contact.id));
+      if (!includeInactive) setRevision((current) => current + 1);
     } catch {
       setActionError("Não foi possível atualizar o contato.");
     }
@@ -107,14 +124,14 @@ export default function ContactsView() {
           aria-label="Buscar contatos"
           placeholder="Buscar por nome, empresa, e-mail ou telefone..."
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => { setPage(1); setQuery(event.target.value); }}
         />
         <label>
           <span>Segmento</span>
           <select
             aria-label="Filtrar por segmento"
             value={segment}
-            onChange={(event) => setSegment(event.target.value)}
+            onChange={(event) => { setPage(1); setSegment(event.target.value); }}
           >
             <option value="">Todos</option>
             {CLIENT_SEGMENTS.map((item) => (
@@ -125,8 +142,14 @@ export default function ContactsView() {
           </select>
         </label>
         <div className="contact-filter-meta">
-          <span className="contact-count">{contacts.length} contato(s)</span>
-          <label className="contact-filter-toggle"><input type="checkbox" checked={includeInactive} onChange={(event) => setIncludeInactive(event.target.checked)} /><span>Contatos inativos</span></label>
+          <label>
+            <span>Contatos por página</span>
+            <select aria-label="Contatos por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+              {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
+          <span className="contact-count">{contacts.length} contato(s) nesta página</span>
+          <label className="contact-filter-toggle"><input type="checkbox" checked={includeInactive} onChange={(event) => { setPage(1); setIncludeInactive(event.target.checked); }} /><span>Contatos inativos</span></label>
         </div>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
@@ -218,6 +241,13 @@ export default function ContactsView() {
             </article>
           ))}
         </div>
+      )}
+      {!loading && !error && contacts.length > 0 && (
+        <nav className="opportunity-pagination" aria-label="Páginas de contatos">
+          <button type="button" className="filter-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
+          <span>Página {page}</span>
+          <button type="button" className="filter-button" disabled={!hasMore} onClick={() => setPage(page + 1)}>Próxima</button>
+        </nav>
       )}
     </main>
   );

@@ -24,7 +24,9 @@ vi.mock("next/link", () => ({
 import ContactsView from "./contacts-view";
 
 function ok(body: unknown) {
-  return { ok: true, json: async () => body } as Response;
+  return { ok: true, json: async () => Array.isArray(body)
+    ? { items: body, page: 1, pageSize: 25, hasMore: false }
+    : body } as Response;
 }
 
 async function flush() {
@@ -41,13 +43,69 @@ afterEach(() => {
 });
 
 describe("Lista de contatos", () => {
+  it("navega entre páginas globais e reinicia ao mudar tamanho e filtros", async () => {
+    const contact = (id: string, full_name: string, lead_id?: string) => ({
+      id, full_name, lead_id: lead_id ?? null,
+      company_id: lead_id ? null : "company-1",
+      company_name: "Aurora", is_primary: false, is_active: true,
+    });
+    const first = contact("company-contact", "Ana");
+    const second = contact("lead-contact", "Bia", "lead-1");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const request = String(url);
+      return ok({
+        items: request.includes("page=2") ? [second] : [first],
+        page: request.includes("page=2") ? 2 : 1,
+        pageSize: request.includes("pageSize=50") ? 50 : 25,
+        hasMore: !request.includes("page=2") && !request.includes("pageSize=50"),
+      });
+    });
+    render(<ContactsView />);
+    const nav = await screen.findByRole("navigation", { name: "Páginas de contatos" });
+    expect(screen.getByText("Ana")).toBeInTheDocument();
+    expect(within(nav).getByRole("button", { name: "Anterior" })).toBeDisabled();
+    fireEvent.click(within(nav).getByRole("button", { name: "Próxima" }));
+    await screen.findByText("Bia");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/contacts?paginated=1&page=2&pageSize=25");
+    expect(screen.getByRole("link", { name: "Aurora" })).toHaveAttribute("href", "/leads/lead-1");
+    expect(within(screen.getByRole("navigation", { name: "Páginas de contatos" })).getByRole("button", { name: "Próxima" })).toBeDisabled();
+    fireEvent.change(screen.getByRole("combobox", { name: "Contatos por página" }), { target: { value: "50" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith("/api/contacts?paginated=1&page=1&pageSize=50"));
+    await screen.findByText("Ana");
+    expect(within(screen.getByRole("navigation", { name: "Páginas de contatos" })).getByText("Página 1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Contatos inativos" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith("/api/contacts?include_inactive=1&paginated=1&page=1&pageSize=50"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Filtrar por segmento" }), { target: { value: "Tecnologia da Informação" } });
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/contacts?segment=Tecnologia+da+Informa%C3%A7%C3%A3o&include_inactive=1&paginated=1&page=1&pageSize=50",
+    ));
+  });
+
+  it("recua ao encontrar página vazia e mantém o estado vazio sem navegação", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => ok({
+      items: String(url).includes("page=2") ? [] : [{
+        id: "contact-1", full_name: "Exemplo", company_id: "company-1",
+        company_name: "Empresa", is_primary: false, is_active: true,
+      }],
+      page: String(url).includes("page=2") ? 2 : 1, pageSize: 25, hasMore: true,
+    }));
+    render(<ContactsView />);
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Páginas de contatos" })).getByRole("button", { name: "Próxima" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/contacts?paginated=1&page=1&pageSize=25",
+      "/api/contacts?paginated=1&page=2&pageSize=25",
+      "/api/contacts?paginated=1&page=1&pageSize=25",
+    ]);
+    expect(within(await screen.findByRole("navigation", { name: "Páginas de contatos" })).getByText("Página 1")).toBeInTheDocument();
+  });
   it("exibe carregamento e não vazio enquanto a primeira resposta está pendente", async () => {
     let resolve!: (response: Response) => void;
     vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise((done) => { resolve = done; }));
     render(<ContactsView />);
     expect(screen.getByRole("status")).toHaveTextContent("Carregando contatos");
     expect(screen.queryByRole("heading", { name: "Nenhum contato encontrado" })).not.toBeInTheDocument();
-    resolve({ ok: true, json: async () => [] } as Response);
+    resolve(ok([]));
     expect(await screen.findByRole("heading", { name: "Nenhum contato encontrado" })).toBeInTheDocument();
   });
 
@@ -79,7 +137,7 @@ describe("Lista de contatos", () => {
     render(<ContactsView />);
 
     expect(await screen.findByText("Pessoa Exemplo")).toBeInTheDocument();
-    expect(screen.getByText("1 contato(s)")).toBeInTheDocument();
+    expect(screen.getByText("1 contato(s) nesta página")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("heading", { name: "Nenhum contato encontrado" }),
@@ -140,7 +198,7 @@ describe("Lista de contatos", () => {
     render(<ContactsView />);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/contacts");
+    expect(fetchMock).toHaveBeenCalledWith("/api/contacts?paginated=1&page=1&pageSize=25");
   });
 
   it("aplica debounce nas buscas subsequentes", async () => {
@@ -167,7 +225,7 @@ describe("Lista de contatos", () => {
       vi.advanceTimersByTime(1);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/contacts?q=alfa");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/contacts?q=alfa&paginated=1&page=1&pageSize=25");
   });
 
   it("ignora a resposta de uma busca anterior quando uma nova busca já resolveu", async () => {
@@ -198,7 +256,7 @@ describe("Lista de contatos", () => {
       vi.advanceTimersByTime(200);
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock).toHaveBeenLastCalledWith("/api/contacts?q=beta");
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/contacts?q=beta&paginated=1&page=1&pageSize=25");
 
     resolveSearch(
       ok([
@@ -233,7 +291,7 @@ describe("Lista de contatos", () => {
 
     expect(screen.getByText("Pessoa Beta")).toBeInTheDocument();
     expect(screen.queryByText("Pessoa Alfa")).not.toBeInTheDocument();
-    expect(screen.getByText("1 contato(s)")).toBeInTheDocument();
+    expect(screen.getByText("1 contato(s) nesta página")).toBeInTheDocument();
   });
 
   it("exibe o link de edição em cada linha apontando para o contato", async () => {
@@ -336,7 +394,7 @@ describe("Lista de contatos", () => {
   it("leva ao formulário de novo contato a partir do cabeçalho", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
-      json: async () => [],
+      json: async () => ({ items: [], page: 1, pageSize: 25, hasMore: false }),
     } as Response);
 
     render(<ContactsView />);
@@ -384,7 +442,7 @@ describe("Lista de contatos", () => {
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenLastCalledWith(
-        "/api/contacts?include_inactive=1",
+        "/api/contacts?include_inactive=1&paginated=1&page=1&pageSize=25",
       ),
     );
     expect(await screen.findByText(/Pessoa Inativa/)).toHaveTextContent(
@@ -394,12 +452,15 @@ describe("Lista de contatos", () => {
 
   it("desativa o contato após confirmação e remove a linha da listagem padrão", async () => {
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    let active = true;
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (_input, init) => {
-        if (init?.method === "PATCH")
+        if (init?.method === "PATCH") {
+          active = false;
           return ok({ id: "contact-1", full_name: "Pessoa Exemplo", is_active: false });
-        return ok([
+        }
+        return ok(active ? [
           {
             id: "contact-1",
             full_name: "Pessoa Exemplo",
@@ -408,7 +469,7 @@ describe("Lista de contatos", () => {
             company_id: "client-1",
             company_name: "Empresa Alfa",
           },
-        ]);
+        ] : []);
       });
 
     render(<ContactsView />);
@@ -429,7 +490,45 @@ describe("Lista de contatos", () => {
     expect(confirmSpy).toHaveBeenCalledWith(
       "Desativar este contato? O histórico será preservado.",
     );
-    expect(screen.getByText("0 contato(s)")).toBeInTheDocument();
+    expect(screen.getByText("0 contato(s) nesta página")).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+  });
+
+  it("recarrega após desativar o último contato da página e volta à página anterior", async () => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    let active = true;
+    const contact = (id: string, full_name: string) => ({
+      id, full_name, company_id: "company-1", company_name: "Empresa",
+      is_primary: false, is_active: true,
+    });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (init?.method === "PATCH") {
+        active = false;
+        return ok({ id: "second", is_active: false });
+      }
+      const page = String(url).includes("page=2") ? 2 : 1;
+      return ok({
+        items: page === 2
+          ? (active ? [contact("second", "Segundo")] : [])
+          : [contact("first", "Primeiro")],
+        page, pageSize: 25, hasMore: page === 1 && active,
+      });
+    });
+    render(<ContactsView />);
+    fireEvent.click(within(await screen.findByRole("navigation", { name: "Páginas de contatos" })).getByRole("button", { name: "Próxima" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Desativar contato Segundo" }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/contacts?paginated=1&page=1&pageSize=25",
+      "/api/contacts?paginated=1&page=2&pageSize=25",
+      "/api/contacts/second",
+      "/api/contacts?paginated=1&page=2&pageSize=25",
+      "/api/contacts?paginated=1&page=1&pageSize=25",
+    ]);
+    expect(await screen.findByText("Primeiro")).toBeInTheDocument();
+    expect(screen.queryByText("Segundo")).not.toBeInTheDocument();
+    expect(within(await screen.findByRole("navigation", { name: "Páginas de contatos" })).getByText("Página 1")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Nenhum contato encontrado" })).not.toBeInTheDocument();
   });
 
   it("reativa o contato via PATCH e atualiza o marcador na linha", async () => {
