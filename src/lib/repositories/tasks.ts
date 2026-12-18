@@ -1,5 +1,5 @@
 import { getRepositories } from "./registry";
-import type { CreateTaskInput, UpdateTaskInput } from "./contracts";
+import type { CreateTaskInput, TaskContextOption, TaskPageRange, UpdateTaskInput } from "./contracts";
 
 export function listTasks(
   start: string | null,
@@ -8,11 +8,15 @@ export function listTasks(
   leadId: string | null = null,
   companyId: string | null = null,
   opportunityId: string | null = null,
-  range?: { limit: number; offset: number },
+  range?: TaskPageRange,
 ): Promise<Record<string, any>[]> {
   return range
     ? getRepositories().tasks.listTasks(start, end, status, leadId, companyId, opportunityId, range)
     : getRepositories().tasks.listTasks(start, end, status, leadId, companyId, opportunityId);
+}
+
+export function listTaskContextOptions(start: string | null, end: string | null): Promise<TaskContextOption[]> {
+  return getRepositories().tasks.listTaskContextOptions(start, end);
 }
 
 export function getTask(id: string): Promise<Record<string, any> | null> {

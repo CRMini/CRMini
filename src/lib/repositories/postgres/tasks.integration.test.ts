@@ -172,6 +172,21 @@ describe.runIf(Boolean(testUrl))("tasks no PostgreSQL real", () => {
       });
     });
 
+    it("gera opções compactas e filtra contexto e atividade no SQL", async () => {
+      const { start, end } = saoPauloDayRange("2026-10-12");
+      const options = await repo.listTaskContextOptions(start, end);
+      expect(options).toHaveLength(1);
+      expect(options[0]).toMatchObject({ type: "company", label: "Empresa de Tarefas Ltda." });
+      const rows = await repo.listTasks(start, end, null, null, null, null, {
+        limit: 1, offset: 0, contextType: "company", contextId: options[0].id, contactType: "Tarefa",
+      });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].context).toEqual({ type: "company", id: options[0].id });
+      expect(await repo.listTasks(start, end, null, null, null, null, {
+        limit: 1, offset: 0, contextType: "contact", contextId: options[0].id, contactType: "Tarefa",
+      })).toEqual([]);
+    });
+
     it("pagina e desempata no banco sem alterar filtros de dia e status", async () => {
       const { start, end } = saoPauloDayRange("2026-10-12");
       const all = await repo.listTasks(start, end, null);

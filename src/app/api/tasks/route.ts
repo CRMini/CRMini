@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/lib/api-json";
-import type { CreateTaskInput } from "@/lib/repositories/contracts";
+import type { CreateTaskInput, TaskContext } from "@/lib/repositories/contracts";
 import { createTask, listTasks } from "@/lib/repositories/tasks";
 import { saoPauloDayRange } from "@/lib/task-date";
-import { TASK_DISPLAY_STATUSES, validateTask } from "@/lib/task-validation";
+import { TASK_CONTACT_TYPES, TASK_DISPLAY_STATUSES, validateTask } from "@/lib/task-validation";
 import {
   hasAmbiguousClientFields,
   toCompanyFields,
@@ -52,10 +52,27 @@ export async function GET(request: NextRequest) {
         (page - 1) * pageSize > maxOffset
       )
         return NextResponse.json({ error: "Página ou tamanho inválido." }, { status: 400 });
+      const contextType = params.get("context_type");
+      const contextId = params.get("context_id");
+      const contactType = params.get("contact_type");
+      if (
+        (contextType !== null && !["company", "contact", "opportunity", "lead"].includes(contextType)) ||
+        (contextId !== null && (!contextId.trim() || contextType === null)) ||
+        (contactType !== null && ![...TASK_CONTACT_TYPES, "email", "telefone", "compromisso"].includes(contactType)) ||
+        (contextType !== null && params.getAll("context_type").length !== 1) ||
+        (contextId !== null && params.getAll("context_id").length !== 1) ||
+        (contactType !== null && params.getAll("contact_type").length !== 1) ||
+        (contextType !== null && [leadId, companyId, opportunityId].some((id) => id !== null))
+      )
+        return NextResponse.json({ error: "Filtro de tarefa inválido." }, { status: 400 });
       const rows = await listTasks(
         range?.start ?? null, range?.end ?? null, status,
         leadId, companyId, opportunityId,
-        { limit: pageSize + 1, offset: (page - 1) * pageSize },
+        {
+          limit: pageSize + 1, offset: (page - 1) * pageSize,
+          contextType: contextType as TaskContext["type"] | null,
+          contextId, contactType,
+        },
       );
       return NextResponse.json({
         items: toCompanyFields(rows.slice(0, pageSize)),

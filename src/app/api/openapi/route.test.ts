@@ -45,6 +45,7 @@ describe("GET /api/openapi", () => {
         "/api/opportunities/{id}",
         "/api/settings",
         "/api/tasks",
+        "/api/tasks/references",
         "/api/tasks/{id}",
       ].sort(),
     );

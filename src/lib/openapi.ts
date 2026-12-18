@@ -452,6 +452,36 @@ export const openApiDocument = {
         },
       },
     },
+    "/api/tasks/references": {
+      get: {
+        operationId: "listTaskContextOptions",
+        tags: ["Tarefas"],
+        summary: "Lista vínculos compactos das tarefas para filtros",
+        description: "Retorna apenas tipos, IDs e rótulos distintos dos registros vinculados às tarefas, sem carregar tarefas ou entidades completas. Independente da página e do status.",
+        parameters: [{
+          name: "date",
+          in: "query",
+          required: false,
+          description: "Dia civil em America/Sao_Paulo (YYYY-MM-DD).",
+          schema: { type: "string", format: "date" },
+        }],
+        responses: {
+          "200": success("Opções de vínculos.", {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["type", "id", "label"],
+              properties: {
+                type: { type: "string", enum: ["company", "contact", "opportunity", "lead"] },
+                id: { type: "string" },
+                label: { type: "string" },
+              },
+            },
+          }),
+          "400": errorResponse("Data inválida ou falha ao carregar os vínculos."),
+        },
+      },
+    },
     "/api/contacts/{id}": {
       parameters: [idParameter],
       get: {
@@ -889,6 +919,30 @@ export const openApiDocument = {
             required: false,
             description: "Itens por página (somente com paginated). Padrão: 25.",
             schema: { type: "integer", enum: [25, 50, 100], default: 25 },
+          },
+          {
+            name: "context_type",
+            in: "query",
+            required: false,
+            description: "Somente com paginated; filtra vínculo direto por company, contact, opportunity ou lead.",
+            schema: { type: "string", enum: ["company", "contact", "opportunity", "lead"] },
+          },
+          {
+            name: "context_id",
+            in: "query",
+            required: false,
+            description: "Somente com paginated e context_type; ID do registro vinculado diretamente à tarefa.",
+            schema: { type: "string", minLength: 1 },
+          },
+          {
+            name: "contact_type",
+            in: "query",
+            required: false,
+            description: "Somente com paginated; tipo da atividade, inclusive tipos históricos.",
+            schema: {
+              type: "string",
+              enum: ["Tarefa", "Ligar", "Reunião", "Almoço", "Visita", "WhatsApp", "email", "telefone", "compromisso"],
+            },
           },
         ],
         responses: {

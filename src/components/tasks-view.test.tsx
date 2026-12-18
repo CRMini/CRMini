@@ -54,9 +54,23 @@ function mockReferenceFetch() {
 }
 
 function mockTasksFetch(tasks: unknown[]) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-    jsonResponse(tasks),
-  );
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    if (String(input).startsWith("/api/tasks/references"))
+      return jsonResponse(tasks.map((row) => {
+        const item = row as ReturnType<typeof task>;
+        return { type: item.context.type, id: item.context.id, label: item.context_name };
+      }));
+    if (init?.method === "PATCH") return jsonResponse({ id: "task-1" });
+    const params = new URL(String(input), "http://localhost").searchParams;
+    const matches = tasks.filter((row) => {
+      const item = row as ReturnType<typeof task>;
+      return (!params.get("status") || (item.display_status ?? item.status) === params.get("status")) &&
+        (!params.get("contact_type") || item.contact_type === params.get("contact_type")) &&
+        (!params.get("context_type") || item.context.type === params.get("context_type")) &&
+        (!params.get("context_id") || item.context.id === params.get("context_id"));
+    });
+    return jsonResponse({ items: matches, page: 1, pageSize: 25, hasMore: false });
+  });
 }
 
 function fillRequiredTaskFields() {
@@ -104,10 +118,104 @@ afterEach(() => {
 });
 
 describe("TasksView — lista de tarefas", () => {
+  it("navega por páginas no servidor, preserva opções fora da página e reseta ao filtrar", async () => {
+    const all = Array.from({ length: 27 }, (_, index) => task({
+      id: `t-${index}`,
+      subject: `Tarefa ${index}`,
+      context: { type: index === 26 ? "lead" : "company", id: index === 26 ? "lead-26" : "company-1" },
+      context_name: index === 26 ? "Lead oculto na primeira página" : "Empresa Fictícia",
+      status: index === 26 ? "Concluída" : "Agendada",
+      display_status: index === 26 ? "Concluída" : "Agendada",
+    }));
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (String(input).startsWith("/api/tasks/references"))
+        return jsonResponse([
+          { type: "company", id: "company-1", label: "Empresa Fictícia" },
+          { type: "lead", id: "lead-26", label: "Lead oculto na primeira página" },
+        ]);
+      const params = new URL(String(input), "http://localhost").searchParams;
+      const matching = all.filter((item) =>
+        (!params.get("status") || item.status === params.get("status")) &&
+        (!params.get("context_type") || item.context.type === params.get("context_type")) &&
+        (!params.get("context_id") || item.context.id === params.get("context_id")));
+      const page = Number(params.get("page"));
+      const pageSize = Number(params.get("pageSize"));
+      return jsonResponse({
+        items: matching.slice((page - 1) * pageSize, page * pageSize),
+        page, pageSize, hasMore: matching.length > page * pageSize,
+      });
+    });
+    render(<TasksView />);
+    expect(await screen.findByText("Tarefa 0")).toBeInTheDocument();
+    expect(screen.queryByText("Tarefa 26")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Anterior" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    expect(await screen.findByText("Tarefa 26")).toBeInTheDocument();
+    expect(screen.getByText("Página 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Próxima" })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText("Filtrar por tipo de vínculo"), { target: { value: "lead" } });
+    await waitFor(() => {
+      expect(screen.getByText("Página 1")).toBeInTheDocument();
+      expect(screen.getByLabelText("Filtrar por registro vinculado")).toHaveValue("");
+      expect(screen.getByRole("option", { name: "Lead oculto na primeira página" })).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText("Filtrar por registro vinculado"), { target: { value: "lead-26" } });
+    await waitFor(() => {
+      expect(screen.getByText("Tarefa 26")).toBeInTheDocument();
+      expect(fetchMock.mock.calls.some(([input]) => {
+        const params = new URL(String(input), "http://localhost").searchParams;
+        return params.get("context_id") === "lead-26" && params.get("page") === "1";
+      })).toBe(true);
+    });
+    fireEvent.change(screen.getByLabelText("Tarefas por página"), { target: { value: "50" } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => {
+      const params = new URL(String(input), "http://localhost").searchParams;
+      return params.get("context_id") === "lead-26" && params.get("pageSize") === "50";
+    })).toBe(true));
+    fireEvent.change(screen.getByLabelText("Filtrar por status"), { target: { value: "Concluída" } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => {
+      const params = new URL(String(input), "http://localhost").searchParams;
+      return params.get("status") === "Concluída" && params.get("page") === "1";
+    })).toBe(true));
+  });
+
+  it("oculta linhas antigas durante nova página e mostra erro sem resultado obsoleto", async () => {
+    let rejectNext!: (reason: Error) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) => {
+      if (String(input).startsWith("/api/tasks/references")) return Promise.resolve(jsonResponse([]));
+      const page = new URL(String(input), "http://localhost").searchParams.get("page");
+      if (page === "2") return new Promise((_, reject) => { rejectNext = reject; });
+      return Promise.resolve(jsonResponse({ items: [task()], page: 1, pageSize: 25, hasMore: true }));
+    });
+    render(<TasksView />);
+    expect(await screen.findByText("Revisar proposta")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Carregando tarefas");
+    expect(screen.queryByRole("table", { name: "Lista de tarefas" })).not.toBeInTheDocument();
+    rejectNext(new Error("Falha na página."));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Falha na página.");
+    expect(screen.queryByText("Revisar proposta")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Nenhuma tarefa encontrada" })).not.toBeInTheDocument();
+  });
+
+  it("exibe erro das opções sem remover tarefas carregadas", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      Promise.resolve(String(input).startsWith("/api/tasks/references")
+        ? jsonResponse({ error: "Opções indisponíveis." }, false, 400)
+        : jsonResponse({ items: [task()], page: 1, pageSize: 25, hasMore: false })),
+    );
+    render(<TasksView />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Opções indisponíveis.");
+    expect(screen.getByText("Revisar proposta")).toBeInTheDocument();
+  });
   it("mostra carregamento antes da resposta inicial e depois renderiza a lista", async () => {
     let resolveTasks!: (response: Response) => void;
     vi.spyOn(globalThis, "fetch").mockImplementation(
-      () =>
+      (input) =>
+        String(input).startsWith("/api/tasks/references")
+          ? Promise.resolve(jsonResponse([]))
+          :
         new Promise((resolve) => {
           resolveTasks = resolve;
         }),
@@ -120,11 +228,11 @@ describe("TasksView — lista de tarefas", () => {
       screen.queryByRole("heading", { name: "Nenhuma tarefa encontrada" }),
     ).not.toBeInTheDocument();
 
-    resolveTasks(jsonResponse([task()]));
+    resolveTasks(jsonResponse({ items: [task()], page: 1, pageSize: 25, hasMore: false }));
 
     expect(await screen.findByText("Revisar proposta")).toBeInTheDocument();
     expect(screen.getByText(/30 min/)).toBeInTheDocument();
-    expect(screen.getByText("1 tarefa(s)")).toBeInTheDocument();
+    expect(screen.getByText("1 tarefa(s) nesta página")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
@@ -190,13 +298,15 @@ describe("TasksView — lista de tarefas", () => {
     expect(
       await screen.findByRole("heading", { name: "Nenhuma tarefa encontrada" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("0 tarefa(s)")).toBeInTheDocument();
+    expect(screen.getByText("0 tarefa(s) nesta página")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("exibe erro de carregamento em vez de estado vazio", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(
-      new Error("Falha ao carregar tarefas."),
+    vi.spyOn(globalThis, "fetch").mockImplementation((input) =>
+      String(input).startsWith("/api/tasks/references")
+        ? Promise.resolve(jsonResponse([]))
+        : Promise.reject(new Error("Falha ao carregar tarefas.")),
     );
     render(<TasksView />);
 
@@ -231,15 +341,19 @@ describe("TasksView — lista de tarefas", () => {
     fireEvent.change(screen.getByLabelText("Filtrar por status"), {
       target: { value: "Atrasada" },
     });
-    expect(screen.getByText("Acompanhamento atrasado")).toBeInTheDocument();
-    expect(screen.queryByText("Reunião concluída")).not.toBeInTheDocument();
-    expect(screen.getByText("1 tarefa(s)")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Acompanhamento atrasado")).toBeInTheDocument();
+      expect(screen.queryByText("Reunião concluída")).not.toBeInTheDocument();
+      expect(screen.getByText("1 tarefa(s) nesta página")).toBeInTheDocument();
+    });
 
     fireEvent.change(screen.getByLabelText("Filtrar por tipo"), {
       target: { value: "Ligar" },
     });
-    expect(screen.queryByText("Acompanhamento atrasado")).not.toBeInTheDocument();
-    expect(screen.getByText("0 tarefa(s)")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText("Acompanhamento atrasado")).not.toBeInTheDocument();
+      expect(screen.getByText("0 tarefa(s) nesta página")).toBeInTheDocument();
+    });
     expect(
       await screen.findByRole("heading", { name: "Nenhuma tarefa encontrada" }),
     ).toBeInTheDocument();
@@ -258,25 +372,25 @@ describe("TasksView — lista de tarefas", () => {
     const record = screen.getByLabelText("Filtrar por registro vinculado");
     expect(record).toBeDisabled();
     fireEvent.change(type, { target: { value: "opportunity" } });
-    expect(screen.queryByText("Tarefa em lead")).not.toBeInTheDocument();
-    expect(screen.getByText("2 tarefa(s)")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText("Tarefa em lead")).not.toBeInTheDocument();
+      expect(screen.getByText("2 tarefa(s) nesta página")).toBeInTheDocument();
+    });
     fireEvent.change(record, { target: { value: "op-2" } });
-    expect(screen.getByText("Tarefa em oportunidade B")).toBeInTheDocument();
-    expect(screen.queryByText("Descrição fictícia do contato")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Tarefa em oportunidade B")).toBeInTheDocument();
+      expect(screen.queryByText("Descrição fictícia do contato")).not.toBeInTheDocument();
+    });
     fireEvent.change(type, { target: { value: "lead" } });
     expect(record).toHaveValue("");
-    expect(screen.getByText("Tarefa em lead")).toBeInTheDocument();
-    expect(screen.getByText("1 tarefa(s)")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText("Tarefa em lead")).toBeInTheDocument();
+      expect(screen.getByText("1 tarefa(s) nesta página")).toBeInTheDocument();
+    });
   });
 
   it("conclui diretamente e cancela apenas depois da confirmação", async () => {
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(
-      async (input, init) => {
-        if (String(input) === "/api/tasks" && init?.method === "PATCH")
-          return jsonResponse({ id: "task-1" });
-        return jsonResponse([task()]);
-      },
-    );
+    const fetchMock = mockTasksFetch([task()]);
     const confirmMock = vi.spyOn(window, "confirm").mockReturnValue(false);
     render(<TasksView />);
 

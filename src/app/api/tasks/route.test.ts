@@ -58,13 +58,13 @@ describe("GET /api/tasks", () => {
     });
     expect(listTasks).toHaveBeenCalledWith(
       "2026-10-14T03:00:00.000Z", "2026-10-15T03:00:00.000Z",
-      "Atrasada", null, "company-1", null, { limit: 26, offset: 25 },
+      "Atrasada", null, "company-1", null, expect.objectContaining({ limit: 26, offset: 25 }),
     );
     const last = await GET(new NextRequest("http://localhost/api/tasks?paginated=true&lead_id=lead-1"));
     await expect(last.json()).resolves.toEqual({
       items: rows.slice(0, 1), page: 1, pageSize: 25, hasMore: false,
     });
-    expect(listTasks).toHaveBeenLastCalledWith(null, null, null, "lead-1", null, null, { limit: 26, offset: 0 });
+    expect(listTasks).toHaveBeenLastCalledWith(null, null, null, "lead-1", null, null, expect.objectContaining({ limit: 26, offset: 0 }));
   });
 
   it.each([25, 50, 100])("aceita tamanho %i e lista vazia", async (size) => {
@@ -73,7 +73,7 @@ describe("GET /api/tasks", () => {
     ));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({ items: [], page: 2, pageSize: size, hasMore: false });
-    expect(listTasks).toHaveBeenCalledWith(null, null, null, null, null, "o1", { limit: size + 1, offset: size });
+    expect(listTasks).toHaveBeenCalledWith(null, null, null, null, null, "o1", expect.objectContaining({ limit: size + 1, offset: size }));
   });
 
   it("aceita o maior deslocamento válido e recusa o próximo sem consultar repositório", async () => {
@@ -82,9 +82,9 @@ describe("GET /api/tasks", () => {
       `http://localhost/api/tasks?paginated=1&page=${maxPage}&pageSize=100`,
     ));
     expect(valid.status).toBe(200);
-    expect(listTasks).toHaveBeenCalledWith(null, null, null, null, null, null, {
+    expect(listTasks).toHaveBeenCalledWith(null, null, null, null, null, null, expect.objectContaining({
       limit: 101, offset: (maxPage - 1) * 100,
-    });
+    }));
     listTasks.mockClear();
     const invalid = await GET(new NextRequest(
       `http://localhost/api/tasks?paginated=1&page=${maxPage + 1}&pageSize=100`,
@@ -98,6 +98,29 @@ describe("GET /api/tasks", () => {
     const response = await GET(new NextRequest("http://localhost/api/tasks?page=2"));
     await expect(response.json()).resolves.toEqual([{ id: "task-1" }]);
     expect(listTasks).toHaveBeenCalledWith(null, null, null, null);
+  });
+
+  it("aplica tipo e registro vinculados e tipo de atividade antes da página", async () => {
+    const response = await GET(new NextRequest(
+      "http://localhost/api/tasks?paginated=1&context_type=contact&context_id=contact-1&contact_type=telefone&status=Agendada",
+    ));
+    expect(response.status).toBe(200);
+    expect(listTasks).toHaveBeenCalledWith(null, null, "Agendada", null, null, null, {
+      limit: 26, offset: 0, contextType: "contact", contextId: "contact-1", contactType: "telefone",
+    });
+  });
+
+  it.each([
+    "context_type=missing", "context_type=contact&context_type=lead",
+    "context_id=contact-1", "context_type=company&context_id=+",
+    "context_type=lead&context_id=a&context_id=b",
+    "contact_type=invalid", "contact_type=Tarefa&contact_type=Ligar",
+    "context_type=company&company_id=company-1",
+  ])("rejeita filtro paginado inválido %s", async (query) => {
+    const response = await GET(new NextRequest(`http://localhost/api/tasks?paginated=1&${query}`));
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error: "Filtro de tarefa inválido." });
+    expect(listTasks).not.toHaveBeenCalled();
   });
 
   it.each(["paginated=0", "paginated=", "paginated=1&page=0", "paginated=1&page=01", "paginated=1&page=-1", "paginated=1&page=1.5", "paginated=1&page=9007199254740992", "paginated=1&pageSize=26", "paginated=1&pageSize=01", "paginated=1&pageSize=0"])(

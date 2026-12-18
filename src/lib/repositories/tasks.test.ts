@@ -11,7 +11,7 @@ import {
   deactivateCompany,
 } from "./sqlite/companies";
 import { createOpportunity } from "./sqlite/opportunities";
-import { createTask, getTask, listTasks, updateTask, updateTaskStatus } from "./sqlite/tasks";
+import { createTask, getTask, listTasks, listTaskContextOptions, updateTask, updateTaskStatus } from "./sqlite/tasks";
 import type { TaskContext } from "./contracts";
 
 function cleanTables() {
@@ -361,7 +361,46 @@ describe("createTask", () => {
   });
 });
 
+describe("compact task context options", () => {
+  it("deduplica vínculos, conserva rótulos de cada tipo e limita pelo dia, sem retornar tarefas", async () => {
+    const scheduled_at = "2026-10-12T03:00:00.000Z";
+    for (const context of [
+      { type: "company", id: companyId },
+      { type: "company", id: companyId },
+      { type: "contact", id: contactId },
+      { type: "opportunity", id: opportunityId },
+      { type: "lead", id: leadId },
+    ] as TaskContext[]) {
+      await createTask({ ...taskWithContext(context), scheduled_at });
+    }
+    await createTask({ ...taskWithContext({ type: "company", id: otherCompanyId }), scheduled_at: "2026-10-13T03:00:00.000Z" });
+    const { start, end } = saoPauloDayRange("2026-10-12");
+    expect(await listTaskContextOptions(start, end)).toEqual([
+      { type: "company", id: companyId, label: "Empresa de Tarefas Ltda." },
+      { type: "contact", id: contactId, label: "Contato de Tarefas" },
+      { type: "lead", id: leadId, label: expect.any(String) },
+      { type: "opportunity", id: opportunityId, label: "Oportunidade de Tarefas" },
+    ]);
+    expect(await listTaskContextOptions(null, null)).toHaveLength(5);
+  });
+});
+
 describe("listTasks", () => {
+  it("combina contexto, tipo, status e data antes do limite, sem alterar o array legado", async () => {
+    const { start, end } = saoPauloDayRange("2026-10-12");
+    await createTask({ ...baseTask(), subject: "Primeira", scheduled_at: start, contact_type: "Ligar" });
+    const selected = await createTask({
+      ...taskWithContext({ type: "contact", id: contactId }),
+      subject: "Selecionada", scheduled_at: start, contact_type: "Ligar",
+    });
+    await createTask({ ...taskWithContext({ type: "contact", id: contactId }), subject: "Outra atividade", scheduled_at: start });
+    await createTask({ ...taskWithContext({ type: "contact", id: contactId }), subject: "Outro dia", scheduled_at: end, contact_type: "Ligar" });
+    const range = { limit: 1, offset: 0, contextType: "contact" as const, contextId: contactId, contactType: "Ligar" };
+    expect((await listTasks(start, end, null, null, null, null, range)).map((row) => row.id)).toEqual([selected!.id]);
+    expect(await listTasks(start, end, null, null, null, null, { ...range, offset: 1 })).toEqual([]);
+    expect(await listTasks(start, end, "Concluída", null, null, null, range)).toEqual([]);
+    expect((await listTasks(start, end, null)).map((row) => row.id)).toContain(selected!.id);
+  });
   it("lista somente tarefas com vínculo direto à oportunidade solicitada", async () => {
     const linked = await createTask(taskWithContext({ type: "opportunity", id: opportunityId }));
     await createTask(taskWithContext({ type: "company", id: companyId }));

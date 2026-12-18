@@ -5,6 +5,8 @@ import { parseTaskContext } from "@/lib/task-validation";
 import type {
   CreateTaskInput,
   TaskContext,
+  TaskContextOption,
+  TaskPageRange,
   TasksRepository,
   UpdateTaskInput,
 } from "../contracts";
@@ -151,7 +153,7 @@ export async function listTasks(
   leadId: string | null = null,
   companyId: string | null = null,
   opportunityId: string | null = null,
-  range?: { limit: number; offset: number },
+  range?: TaskPageRange,
 ): Promise<Record<string, any>[]> {
   // `Atrasada` é o único estado derivado: corresponde a `Agendada` com
   // agendamento já vencido, e `Agendada` no filtro exclui essas tarefas. O
@@ -170,17 +172,47 @@ export async function listTasks(
          )
        AND (@leadId IS NULL OR (link.entity_type = 'lead' AND link.entity_id = @leadId))
        AND (@opportunityId IS NULL OR (link.entity_type = 'opportunity' AND link.entity_id = @opportunityId))
-       AND (@companyId IS NULL OR
+        AND (@companyId IS NULL OR
          (link.entity_type = 'company' AND link.entity_id = @companyId)
          OR (link.entity_type = 'contact' AND context_contact.company_id = @companyId)
          OR (link.entity_type = 'opportunity' AND opportunity.company_id = @companyId)
-         OR (link.entity_type = 'lead' AND converted_opportunity.company_id = @companyId))
+          OR (link.entity_type = 'lead' AND converted_opportunity.company_id = @companyId))
+        ${range ? `AND (@contextType IS NULL OR link.entity_type = @contextType)
+          AND (@contextId IS NULL OR link.entity_id = @contextId)
+          AND (@contactType IS NULL OR t.contact_type = @contactType)` : ""}
         ORDER BY ${leadId !== null ? "t.created_at DESC, t.id DESC"
           : companyId !== null || opportunityId !== null ? "t.updated_at DESC, t.id DESC" : "t.scheduled_at, t.id"}
         ${range ? "LIMIT @limit OFFSET @offset" : ""}`,
     )
-    .all({ start, end, status, now, leadId, companyId, opportunityId, ...(range ?? {}) }) as TaskRow[];
+    .all({
+      start, end, status, now, leadId, companyId, opportunityId,
+      ...(range ? {
+        limit: range.limit, offset: range.offset,
+        contextType: range.contextType ?? null,
+        contextId: range.contextId ?? null,
+        contactType: range.contactType ?? null,
+      } : {}),
+    }) as TaskRow[];
   return rows.map(withTaskContext);
+}
+
+export async function listTaskContextOptions(start: string | null, end: string | null): Promise<TaskContextOption[]> {
+  return getDb().prepare(
+    `SELECT DISTINCT link.entity_type AS type, link.entity_id AS id,
+      CASE link.entity_type
+        WHEN 'company' THEN COALESCE(company.company_name, 'Empresa')
+        WHEN 'contact' THEN COALESCE(contact.full_name, 'Contato')
+        WHEN 'opportunity' THEN COALESCE(opportunity.name, 'Oportunidade')
+        WHEN 'lead' THEN COALESCE(lead.company_name, 'Lead')
+      END AS label
+     FROM tasks t JOIN task_entity_links link ON link.task_id = t.id
+     LEFT JOIN companies company ON link.entity_type = 'company' AND company.id = link.entity_id
+     LEFT JOIN contacts contact ON link.entity_type = 'contact' AND contact.id = link.entity_id
+     LEFT JOIN opportunities opportunity ON link.entity_type = 'opportunity' AND opportunity.id = link.entity_id
+     LEFT JOIN leads lead ON link.entity_type = 'lead' AND lead.id = link.entity_id
+     WHERE (@start IS NULL OR (t.scheduled_at >= @start AND t.scheduled_at < @end))
+     ORDER BY type, label, id`,
+  ).all({ start, end }) as TaskContextOption[];
 }
 
 export async function getTask(
@@ -318,6 +350,7 @@ export async function updateTaskStatus(
 }
 
 export const sqliteTasksRepository: TasksRepository = {
+  listTaskContextOptions,
   listTasks,
   getTask,
   createTask,

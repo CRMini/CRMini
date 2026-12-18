@@ -11,7 +11,7 @@ vi.mock("./connection", () => ({
   getPostgresPool: () => ({ query: poolQuery, connect: poolConnect }),
 }));
 
-import { createTask, getTask, listTasks, updateTask, updateTaskStatus } from "./tasks";
+import { createTask, getTask, listTasks, listTaskContextOptions, updateTask, updateTaskStatus } from "./tasks";
 
 const validTask = {
   contact_type: "Tarefa",
@@ -63,6 +63,17 @@ beforeEach(() => {
 });
 
 describe("tasks (PostgreSQL) sem banco real", () => {
+  it("consulta somente opções compactas, distintas e filtradas por data", async () => {
+    const options = [{ type: "lead", id: "l1", label: "Lead Fictício" }];
+    poolQuery.mockResolvedValue({ rows: options });
+    await expect(listTaskContextOptions("start", "end")).resolves.toEqual(options);
+    const [sql, values] = poolQuery.mock.calls[0];
+    expect(sql).toContain("SELECT DISTINCT link.entity_type AS type, link.entity_id AS id");
+    expect(sql).toContain("t.scheduled_at >= $1::text AND t.scheduled_at < $2::text");
+    expect(sql).toContain("ORDER BY type, label, id");
+    expect(sql).not.toContain("t.description");
+    expect(values).toEqual(["start", "end"]);
+  });
   describe("createTask", () => {
     it.each([
       [
@@ -379,13 +390,25 @@ describe("tasks (PostgreSQL) sem banco real", () => {
   });
 
   describe("listTasks", () => {
+    it("filtra tipo e vínculo no SQL antes do limite, usando parâmetros", async () => {
+      poolQuery.mockResolvedValue({ rows: [] });
+      await listTasks(null, null, "Atrasada", null, null, null, {
+        limit: 26, offset: 25, contextType: "contact", contextId: "contact-1", contactType: "Ligar",
+      });
+      const [sql, values] = poolQuery.mock.calls[0];
+      expect(sql).toContain("link.entity_type = $10::text");
+      expect(sql).toContain("link.entity_id = $11::text");
+      expect(sql).toContain("t.contact_type = $12::text");
+      expect(sql.indexOf("t.contact_type = $12::text")).toBeLessThan(sql.indexOf("LIMIT $8 OFFSET $9"));
+      expect(values.slice(7)).toEqual([26, 25, "contact", "contact-1", "Ligar"]);
+    });
     it("aplica limite e deslocamento no banco e preserva parâmetros dos filtros", async () => {
       poolQuery.mockResolvedValue({ rows: [] });
       await expect(listTasks("start", "end", "Agendada", null, "company-1", null, { limit: 26, offset: 25 }))
         .resolves.toEqual([]);
       const [sql, values] = poolQuery.mock.calls[0];
       expect(sql).toMatch(/ORDER BY t\.updated_at DESC, t\.id DESC\s+LIMIT \$8 OFFSET \$9/);
-      expect(values).toEqual(["start", "end", "Agendada", expect.any(String), null, "company-1", null, 26, 25]);
+      expect(values).toEqual(["start", "end", "Agendada", expect.any(String), null, "company-1", null, 26, 25, null, null, null]);
       await listTasks(null, null, null);
       expect(poolQuery.mock.calls[1][0]).toContain("ORDER BY t.scheduled_at, t.id");
       expect(poolQuery.mock.calls[1][0]).not.toContain("LIMIT $8");

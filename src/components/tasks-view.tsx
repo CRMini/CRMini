@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Breadcrumbs from "@/components/breadcrumbs";
 import EmptyState from "@/components/empty-state";
 import { taskContextLabels as contextLabels, useTaskContextFilters } from "@/components/task-context-filters";
@@ -10,6 +10,7 @@ import { TaskGrid, type TaskGridRow } from "@/components/task-grid";
 import { taskTypeIcons } from "@/components/task-types";
 import { toCivilDateTimeInput } from "@/lib/brazil-date";
 import { TASK_CONTACT_TYPES, TASK_DISPLAY_STATUSES } from "@/lib/task-validation";
+import type { TaskContextOption } from "@/lib/repositories/contracts";
 
 type ContextType = TaskGridRow["context"]["type"];
 type Task = TaskGridRow & {
@@ -113,6 +114,13 @@ export default function TasksView({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [listOptions, setListOptions] = useState<TaskContextOption[]>([]);
+  const [referencesPending, setReferencesPending] = useState(false);
+  const [referencesError, setReferencesError] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [hasMore, setHasMore] = useState(false);
+  const requestId = useRef(0);
   const [references, setReferences] = useState<References>(emptyReferences);
   const [date, setDate] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -145,18 +153,56 @@ export default function TasksView({
     }
   }, [mode]);
 
+  const contextFilter = useTaskContextFilters(tasks, listOptions, () => setPage(1), referencesPending);
   const loadTasks = useCallback(async () => {
+    const currentRequest = ++requestId.current;
     setLoading(true);
     setError("");
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({
+        paginated: "1", page: String(page), pageSize: String(pageSize),
+      });
       if (date) params.set("date", date);
-      const path = `/api/tasks${params.size ? `?${params.toString()}` : ""}`;
-      setTasks(await responseJson(await fetch(path)));
+      if (statusFilter) params.set("status", statusFilter);
+      if (typeFilter) params.set("contact_type", typeFilter);
+      if (contextFilter.type) params.set("context_type", contextFilter.type);
+      if (contextFilter.id) params.set("context_id", contextFilter.id);
+      const data = await responseJson(await fetch(`/api/tasks?${params}`));
+      if (requestId.current !== currentRequest) return;
+      if (data.items.length === 0 && page > 1) setPage(page - 1);
+      else {
+        setTasks(data.items);
+        setHasMore(data.hasMore);
+      }
+    } catch (reason) {
+      if (requestId.current === currentRequest)
+        setError((reason as Error).message);
     } finally {
-      setLoading(false);
+      if (requestId.current === currentRequest) setLoading(false);
     }
-  }, [date]);
+  }, [date, statusFilter, typeFilter, contextFilter.type, contextFilter.id, page, pageSize]);
+
+  useEffect(() => {
+    if (!filtersReady || mode !== "list") return;
+    let active = true;
+    setReferencesPending(true);
+    setReferencesError("");
+    setListOptions([]);
+    const params = new URLSearchParams();
+    if (date) params.set("date", date);
+    fetch(`/api/tasks/references${params.size ? `?${params}` : ""}`)
+      .then(responseJson)
+      .then((options: TaskContextOption[]) => {
+        if (active) setListOptions(options);
+      })
+      .catch((reason: Error) => {
+        if (active) setReferencesError(reason.message);
+      })
+      .finally(() => {
+        if (active) setReferencesPending(false);
+      });
+    return () => { active = false; };
+  }, [date, filtersReady, mode]);
 
   useEffect(() => {
     if (mode !== "list") return;
@@ -180,8 +226,8 @@ export default function TasksView({
   }, [date, filtersReady, mode]);
 
   useEffect(() => {
-    if (mode === "list" && filtersReady)
-      loadTasks().catch((reason: Error) => setError(reason.message));
+    if (mode === "list" && filtersReady) void loadTasks();
+    return () => { requestId.current += 1; };
   }, [filtersReady, loadTasks, mode]);
 
   useEffect(() => {
@@ -307,14 +353,7 @@ export default function TasksView({
     }
   }
 
-  const contextFilter = useTaskContextFilters(tasks);
-  const visibleTasks = contextFilter.rows.filter((task) => {
-    const displayStatus = task.display_status ?? task.status;
-    return (
-      (!statusFilter || displayStatus === statusFilter) &&
-      (!typeFilter || task.contact_type === typeFilter)
-    );
-  });
+  const visibleTasks = tasks;
 
   const pageTitle = isEdit ? "Editar tarefa" : "Nova tarefa";
   return (
@@ -524,7 +563,7 @@ export default function TasksView({
                 aria-label="Filtrar tarefas por dia"
                 type="date"
                 value={date}
-                onChange={(event) => setDate(event.target.value)}
+                onChange={(event) => { setPage(1); setDate(event.target.value); }}
               />
             </label>
             <label>
@@ -532,7 +571,7 @@ export default function TasksView({
               <select
                 aria-label="Filtrar por status"
                 value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
+                onChange={(event) => { setPage(1); setStatusFilter(event.target.value); }}
               >
                 <option value="">Todos</option>
                 {statuses.map((status) => <option key={status}>{status}</option>)}
@@ -543,16 +582,24 @@ export default function TasksView({
               <select
                 aria-label="Filtrar por tipo"
                 value={typeFilter}
-                onChange={(event) => setTypeFilter(event.target.value)}
+                onChange={(event) => { setPage(1); setTypeFilter(event.target.value); }}
               >
                 <option value="">Todos</option>
                 {taskTypes.map((type) => <option key={type}>{type}</option>)}
               </select>
             </label>
             {contextFilter.fields}
-            <span className="contact-count">{visibleTasks.length} tarefa(s)</span>
+            <span className="contact-count" aria-live="polite">{visibleTasks.length} tarefa(s) nesta página</span>
+            <label>
+              <span>Tarefas por página</span>
+              <select aria-label="Tarefas por página" value={pageSize}
+                onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+                {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}
+          {referencesError && <p className="form-error" role="alert">{referencesError}</p>}
           {loading ? (
             <p role="status">Carregando tarefas...</p>
           ) : !visibleTasks.length && !error ? (
@@ -566,8 +613,15 @@ export default function TasksView({
                 </Link>
               }
             />
-          ) : !visibleTasks.length ? null : (
+          ) : error || !visibleTasks.length ? null : (
             <TaskGrid tasks={visibleTasks} label="Lista de tarefas" onChanged={loadTasks} />
+          )}
+          {!loading && !error && visibleTasks.length > 0 && (
+            <nav className="opportunity-pagination" aria-label="Páginas de tarefas">
+              <button type="button" className="filter-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
+              <span>Página {page}</span>
+              <button type="button" className="filter-button" disabled={!hasMore} onClick={() => setPage(page + 1)}>Próxima</button>
+            </nav>
           )}
         </>
       )}

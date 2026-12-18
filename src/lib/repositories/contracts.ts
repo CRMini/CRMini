@@ -227,8 +227,9 @@ export interface TasksRepository {
     leadId?: string | null,
     companyId?: string | null,
     opportunityId?: string | null,
-    range?: { limit: number; offset: number },
+    range?: TaskPageRange,
   ): Promise<Record<string, any>[]>;
+  listTaskContextOptions(start: string | null, end: string | null): Promise<TaskContextOption[]>;
   getTask(id: string): Promise<Record<string, any> | null>;
   createTask(
     body: CreateTaskInput,
@@ -242,6 +243,20 @@ export interface TasksRepository {
     status: unknown,
   ): Promise<Record<string, any> | null>;
 }
+
+export type TaskPageRange = {
+  limit: number;
+  offset: number;
+  contextType?: TaskContext["type"] | null;
+  contextId?: string | null;
+  contactType?: string | null;
+};
+
+export type TaskContextOption = {
+  type: TaskContext["type"];
+  id: string;
+  label: string;
+};
 
 export interface EventsRepository {
   listEvents(filters?: EventListFilters): Promise<Record<string, any>[]>;

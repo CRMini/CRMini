@@ -75,6 +75,7 @@ const expectedPaths = [
   "/api/opportunities",
   "/api/opportunities/{id}",
   "/api/tasks",
+  "/api/tasks/references",
   "/api/tasks/{id}",
   "/api/events",
   "/api/events/{id}",
@@ -144,6 +145,24 @@ describe("Documento OpenAPI", () => {
         }),
       }),
     ]);
+  });
+  it("documenta filtros server-side exclusivos da página e vínculos compactos independentes", () => {
+    const tasks = document.paths["/api/tasks"].get!;
+    expect(tasks.parameters).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "context_type", schema: expect.objectContaining({ enum: ["company", "contact", "opportunity", "lead"] }) }),
+      expect.objectContaining({ name: "context_id", schema: expect.objectContaining({ minLength: 1 }) }),
+      expect.objectContaining({ name: "contact_type", schema: expect.objectContaining({ enum: expect.arrayContaining(["Tarefa", "telefone"]) }) }),
+    ]));
+    const references = document.paths["/api/tasks/references"].get!;
+    expect(references.operationId).toBe("listTaskContextOptions");
+    expect(references.parameters).toEqual([expect.objectContaining({ name: "date" })]);
+    expect(references.responses?.["200"].content?.["application/json"].schema).toMatchObject({
+      type: "array",
+      items: {
+        required: ["type", "id", "label"],
+        properties: { type: { type: "string" }, id: { type: "string" }, label: { type: "string" } },
+      },
+    });
   });
   it("documenta página global de contatos e array legado com projeção compacta", () => {
     const operation = document.paths["/api/contacts"].get!;
@@ -252,11 +271,11 @@ describe("Documento OpenAPI", () => {
     expect(document.servers).toEqual([{ url: "/" }]);
   });
 
-  it("cobre exatamente as 22 rotas documentadas", () => {
+  it("cobre exatamente as 23 rotas documentadas", () => {
     expect(Object.keys(document.paths).sort()).toEqual(
       [...expectedPaths].sort(),
     );
-    expect(Object.keys(document.paths)).toHaveLength(22);
+    expect(Object.keys(document.paths)).toHaveLength(23);
   });
 
   it("usa tags válidas em todas as operações", () => {
