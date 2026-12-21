@@ -62,6 +62,8 @@ describe("Lista de contatos", () => {
     });
     render(<ContactsView />);
     const nav = await screen.findByRole("navigation", { name: "Páginas de contatos" });
+    expect(within(nav).getByRole("combobox", { name: "Contatos por página" })).toHaveValue("25");
+    expect(within(nav).getByRole("button", { name: "Próxima" })).toBeEnabled();
     expect(screen.getByText("Ana")).toBeInTheDocument();
     expect(within(nav).getByRole("button", { name: "Anterior" })).toBeDisabled();
     fireEvent.click(within(nav).getByRole("button", { name: "Próxima" }));
@@ -107,6 +109,9 @@ describe("Lista de contatos", () => {
     expect(screen.queryByRole("heading", { name: "Nenhum contato encontrado" })).not.toBeInTheDocument();
     resolve(ok([]));
     expect(await screen.findByRole("heading", { name: "Nenhum contato encontrado" })).toBeInTheDocument();
+    const pagination = screen.getByRole("navigation", { name: "Páginas de contatos" });
+    expect(within(pagination).getByRole("combobox", { name: "Contatos por página" })).toHaveValue("25");
+    expect(within(pagination).getByRole("button", { name: "Próxima" })).toBeDisabled();
   });
 
   it("apresenta erro após falha ao carregar", async () => {

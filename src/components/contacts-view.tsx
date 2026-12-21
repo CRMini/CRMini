@@ -142,12 +142,6 @@ export default function ContactsView() {
           </select>
         </label>
         <div className="contact-filter-meta">
-          <label>
-            <span>Contatos por página</span>
-            <select aria-label="Contatos por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
-              {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
-            </select>
-          </label>
           <span className="contact-count">{contacts.length} contato(s) nesta página</span>
           <label className="contact-filter-toggle"><input type="checkbox" checked={includeInactive} onChange={(event) => { setPage(1); setIncludeInactive(event.target.checked); }} /><span>Contatos inativos</span></label>
         </div>
@@ -242,11 +236,17 @@ export default function ContactsView() {
           ))}
         </div>
       )}
-      {!loading && !error && contacts.length > 0 && (
+      {!loading && !error && (
         <nav className="opportunity-pagination" aria-label="Páginas de contatos">
+          <label className="pagination-size">
+            <span>Contatos por página</span>
+            <select aria-label="Contatos por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+              {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
           <button type="button" className="filter-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
           <span>Página {page}</span>
-          <button type="button" className="filter-button" disabled={!hasMore} onClick={() => setPage(page + 1)}>Próxima</button>
+          <button type="button" className="filter-button" disabled={!hasMore || contacts.length === 0} onClick={() => setPage(page + 1)}>Próxima</button>
         </nav>
       )}
     </main>

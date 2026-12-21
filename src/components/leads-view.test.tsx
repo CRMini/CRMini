@@ -99,6 +99,8 @@ describe("Tela de leads", () => {
     });
     render(<LeadsView />);
     const navigation = await screen.findByRole("navigation", { name: "Páginas de leads" });
+    expect(within(navigation).getByRole("combobox", { name: "Leads por página" })).toHaveValue("25");
+    expect(within(navigation).getByRole("button", { name: "Próxima" })).toBeEnabled();
     expect(screen.getByText("Primeira")).toBeInTheDocument();
     expect(screen.queryByText("Última")).not.toBeInTheDocument();
     expect(within(navigation).getByRole("button", { name: "Anterior" })).toBeDisabled();
@@ -111,6 +113,7 @@ describe("Tela de leads", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kanban" }));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith("/api/leads"));
     expect(screen.queryByRole("navigation", { name: "Páginas de leads" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Leads por página" })).not.toBeInTheDocument();
     expect(await screen.findByText("2 lead(s)")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Kanban de leads" })).toHaveTextContent("Primeira");
     expect(screen.getByRole("region", { name: "Kanban de leads" })).toHaveTextContent("Última");
@@ -571,6 +574,9 @@ describe("Tela de leads", () => {
     ).closest(".empty-state");
     expect(emptyState).not.toBeNull();
     expect(emptyState?.closest(".contact-list")).toBeNull();
+    const pagination = screen.getByRole("navigation", { name: "Páginas de leads" });
+    expect(within(pagination).getByRole("combobox", { name: "Leads por página" })).toHaveValue("25");
+    expect(within(pagination).getByRole("button", { name: "Próxima" })).toBeDisabled();
     expect(
       screen.getByText(
         "Quando você começar o cadastro, os leads em qualificação aparecerão aqui.",

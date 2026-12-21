@@ -576,7 +576,7 @@ export default function OpportunitiesView({
       )}
       {mode === "list" && (
         <>
-           <div className={`contact-filters opportunity-filters${view === "grid" ? " opportunity-filters--paged" : ""}`}>
+           <div className="contact-filters opportunity-filters">
             <input
               aria-label="Buscar oportunidades"
               placeholder="Buscar por oportunidade, empresa ou contato..."
@@ -599,14 +599,6 @@ export default function OpportunitiesView({
             <span className="contact-count">
                {filtered.length} oportunidade(s) {view === "grid" ? "nesta página" : ""}
             </span>
-            {view === "grid" && (
-              <label>
-                <span>Por página</span>
-                <select aria-label="Oportunidades por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
-                  {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
-                </select>
-              </label>
-            )}
             <div className="opportunity-view-switch lead-view-toggle" role="group" aria-label="Visualização das oportunidades">
                <button type="button" className="filter-button" aria-pressed={view === "grid"} onClick={() => { setPage(1); setView("grid"); }}>Grid</button>
                <button type="button" className="filter-button" aria-pressed={view === "kanban"} onClick={() => { setPage(1); setView("kanban"); }}>Kanban</button>
@@ -733,6 +725,12 @@ export default function OpportunitiesView({
           )}
           {view === "grid" && !loading && !error && (
             <nav className="opportunity-pagination" aria-label="Páginas de oportunidades">
+              <label className="pagination-size">
+                <span>Oportunidades por página</span>
+                <select aria-label="Oportunidades por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+                  {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
               <button type="button" className="filter-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
               <span>Página {page}</span>
               <button type="button" className="filter-button" disabled={!hasMore} onClick={() => setPage(page + 1)}>Próxima</button>

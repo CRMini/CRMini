@@ -3546,7 +3546,7 @@ main.records-page .lead-row .contact-list-details > span {
   white-space: normal;
 }
 main.records-page .lead-filters {
-  grid-template-columns: minmax(0, 1fr) auto auto auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
 }
 main.records-page .lead-view-toggle .filter-button {
@@ -3951,7 +3951,7 @@ main.records-page .opportunity-sort {
 main.records-page .opportunity-sort:focus-visible {
   outline: 2px solid var(--accent);
 }
-/* Paginação da lista de empresas */
+/* Controles de paginação das listagens */
 main.records-page .company-pagination,
 main.records-page .opportunity-pagination {
   display: flex;
@@ -3962,8 +3962,24 @@ main.records-page .opportunity-pagination {
   margin: 16px 0;
 }
 
-@media (min-width: 1101px) {
-  main.records-page .opportunity-filters--paged {
-    grid-template-columns: minmax(0, 1fr) minmax(150px, 200px) auto minmax(100px, 110px) auto;
-  }
+main.records-page .pagination-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #777;
+  font-size: 11px;
+}
+main.records-page .pagination-size select {
+  height: 38px;
+  padding: 0 10px;
+  border: 1px solid #dfe4dd;
+  border-radius: 4px;
+  background: #fff;
+  color: #303630;
+  font: 12px "DM Sans", sans-serif;
+}
+main.records-page .pagination-size select:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #3986531c;
 }

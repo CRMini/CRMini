@@ -223,23 +223,6 @@ export default function LeadsView() {
             ? `${leads.length} lead(s) nesta página`
             : `${leads.length} lead(s)`}
         </span>
-        {view === "grid" && (
-          <label>
-            <span>Leads por página</span>
-            <select
-              aria-label="Leads por página"
-              value={pageSize}
-              onChange={(event) => {
-                setPage(1);
-                setPageSize(Number(event.target.value));
-              }}
-            >
-              {[25, 50, 100].map((size) => (
-                <option key={size} value={size}>{size}</option>
-              ))}
-            </select>
-          </label>
-        )}
       </div>
       {error && (
         <p className="form-error" role="alert">
@@ -408,13 +391,19 @@ export default function LeadsView() {
           })}
         </div>
       )}
-      {view === "grid" && !loading && !error && leads.length > 0 && (
+      {view === "grid" && !loading && !error && (
         <nav className="opportunity-pagination" aria-label="Páginas de leads">
+          <label className="pagination-size">
+            <span>Leads por página</span>
+            <select aria-label="Leads por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+              {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
           <button type="button" className="filter-button" disabled={page === 1} onClick={() => setPage(page - 1)}>
             Anterior
           </button>
           <span>Página {page}</span>
-          <button type="button" className="filter-button" disabled={!hasMore} onClick={() => setPage(page + 1)}>
+          <button type="button" className="filter-button" disabled={!hasMore || leads.length === 0} onClick={() => setPage(page + 1)}>
             Próxima
           </button>
         </nav>

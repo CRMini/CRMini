@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -66,6 +67,9 @@ describe("Lista de oportunidades", () => {
     });
     render(<OpportunitiesView />);
     expect(await screen.findByText("Projeto 1")).toBeInTheDocument();
+    const pagination = screen.getByRole("navigation", { name: "Páginas de oportunidades" });
+    expect(within(pagination).getByRole("combobox", { name: "Oportunidades por página" })).toHaveValue("25");
+    expect(within(pagination).getByRole("button", { name: "Próxima" })).toBeEnabled();
     expect(fetchMock).toHaveBeenCalledWith("/api/opportunities?paginated=1&page=1&pageSize=25&sort=asc");
     fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
     expect(await screen.findByText("Projeto 2")).toBeInTheDocument();
@@ -443,6 +447,9 @@ describe("Lista de oportunidades", () => {
       }),
     ).toBeInTheDocument();
     expect(screen.getByText("0 oportunidade(s) nesta página")).toBeInTheDocument();
+    const pagination = screen.getByRole("navigation", { name: "Páginas de oportunidades" });
+    expect(within(pagination).getByRole("combobox", { name: "Oportunidades por página" })).toHaveValue("25");
+    expect(within(pagination).getByRole("button", { name: "Próxima" })).toBeDisabled();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 

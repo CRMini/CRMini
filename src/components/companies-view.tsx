@@ -127,12 +127,6 @@ export default function CompaniesView() {
             <option value="all">Todas</option>
           </select>
         </label>
-        <label>
-          <span>Por página</span>
-          <select aria-label="Empresas por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
-            {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
-          </select>
-        </label>
         <span className="contact-count">
           {companies.length} {companies.length === 1 ? "empresa" : "empresas"} nesta página
         </span>
@@ -218,6 +212,12 @@ export default function CompaniesView() {
       )}
       {!loading && !error && (
         <nav className="company-pagination" aria-label="Páginas de empresas">
+          <label className="pagination-size">
+            <span>Empresas por página</span>
+            <select aria-label="Empresas por página" value={pageSize} onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+              {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+            </select>
+          </label>
           <button className="filter-button" type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
           <span>Página {page}</span>
           <button className="filter-button" type="button" disabled={!hasMore} onClick={() => setPage(page + 1)}>Próxima</button>

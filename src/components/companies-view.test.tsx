@@ -61,6 +61,9 @@ describe("Lista de empresas", () => {
     });
     render(<CompaniesView />);
     expect(await screen.findByText("Empresa 1")).toBeInTheDocument();
+    const pagination = screen.getByRole("navigation", { name: "Páginas de empresas" });
+    expect(within(pagination).getByRole("combobox", { name: "Empresas por página" })).toHaveValue("25");
+    expect(within(pagination).getByRole("button", { name: "Próxima" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Anterior" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
     expect(await screen.findByText("Empresa 2")).toBeInTheDocument();
@@ -305,6 +308,9 @@ describe("Lista de empresas", () => {
       await screen.findByRole("heading", { name: "Nenhuma empresa cadastrada" }),
     ).toBeInTheDocument();
     expect(screen.getByText("0 empresas nesta página")).toBeInTheDocument();
+    const pagination = screen.getByRole("navigation", { name: "Páginas de empresas" });
+    expect(within(pagination).getByRole("combobox", { name: "Empresas por página" })).toHaveValue("25");
+    expect(within(pagination).getByRole("button", { name: "Próxima" })).toBeDisabled();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
