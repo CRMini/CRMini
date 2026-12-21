@@ -122,6 +122,12 @@ vínculos distintos das tarefas, opcionalmente filtrados por `date` (dia civil
 `YYYY-MM-DD`). As opções de registro permanecem independentes da página e dos
 demais filtros, sem carregar tarefas ou entidades completas.
 
+### Medição isolada de consultas
+
+`node scripts/benchmark-sqlite.cjs 1000` mede consultas representativas usando
+apenas SQLite em memória e dados sintéticos. Veja escopo, limitações e leitura
+dos planos de execução em [docs/benchmark-consultas.md](docs/benchmark-consultas.md).
+
 ## Executar no Electron
 
 Para desenvolver na janela desktop, use:
