@@ -118,6 +118,51 @@ afterEach(() => {
 });
 
 describe("TasksView — lista de tarefas", () => {
+  it("cancela consulta obsoleta ao trocar filtro sem exibir erro de cancelamento", async () => {
+    let pendingSignal!: AbortSignal;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      if (String(input).startsWith("/api/tasks/references")) return Promise.resolve(jsonResponse([]));
+      const params = new URL(String(input), "http://localhost").searchParams;
+      if (!params.get("status")) {
+        pendingSignal = init!.signal!;
+        return new Promise((_, reject) => {
+          pendingSignal.addEventListener("abort", () => reject(new DOMException("Cancelada", "AbortError")));
+        });
+      }
+      return Promise.resolve(jsonResponse({ items: [task({ status: "Concluída" })], page: 1, pageSize: 25, hasMore: false }));
+    });
+    render(<TasksView />);
+    await waitFor(() => expect(pendingSignal).toBeDefined());
+    fireEvent.change(screen.getByLabelText("Filtrar por status"), { target: { value: "Concluída" } });
+    expect(await screen.findByText("Revisar proposta")).toBeInTheDocument();
+    expect(pendingSignal.aborted).toBe(true);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).startsWith("/api/tasks?"))).toHaveLength(2);
+  });
+
+  it("cancela opções obsoletas ao alterar o dia e consulta só opções do dia novo", async () => {
+    let oldSignal!: AbortSignal;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === "/api/tasks/references") {
+        oldSignal = init!.signal!;
+        return new Promise((_, reject) => {
+          oldSignal.addEventListener("abort", () => reject(new DOMException("Cancelada", "AbortError")));
+        });
+      }
+      if (url.startsWith("/api/tasks/references?"))
+        return Promise.resolve(jsonResponse([{ type: "lead", id: "lead-new", label: "Lead do dia" }]));
+      return Promise.resolve(jsonResponse({ items: [], page: 1, pageSize: 25, hasMore: false }));
+    });
+    render(<TasksView />);
+    await waitFor(() => expect(oldSignal).toBeDefined());
+    fireEvent.change(screen.getByLabelText("Filtrar tarefas por dia"), { target: { value: "2026-10-12" } });
+    await waitFor(() => expect(oldSignal.aborted).toBe(true));
+    fireEvent.change(screen.getByLabelText("Filtrar por tipo de vínculo"), { target: { value: "lead" } });
+    expect(await screen.findByRole("option", { name: "Lead do dia" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url) === "/api/tasks/references?date=2026-10-12")).toBe(true);
+  });
   it("navega por páginas no servidor, preserva opções fora da página e reseta ao filtrar", async () => {
     const all = Array.from({ length: 27 }, (_, index) => task({
       id: `t-${index}`,

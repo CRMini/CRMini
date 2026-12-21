@@ -121,6 +121,7 @@ export default function TasksView({
   const [pageSize, setPageSize] = useState(25);
   const [hasMore, setHasMore] = useState(false);
   const requestId = useRef(0);
+  const listController = useRef<AbortController | null>(null);
   const [references, setReferences] = useState<References>(emptyReferences);
   const [date, setDate] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -155,6 +156,9 @@ export default function TasksView({
 
   const contextFilter = useTaskContextFilters(tasks, listOptions, () => setPage(1), referencesPending);
   const loadTasks = useCallback(async () => {
+    listController.current?.abort();
+    const controller = new AbortController();
+    listController.current = controller;
     const currentRequest = ++requestId.current;
     setLoading(true);
     setError("");
@@ -167,7 +171,7 @@ export default function TasksView({
       if (typeFilter) params.set("contact_type", typeFilter);
       if (contextFilter.type) params.set("context_type", contextFilter.type);
       if (contextFilter.id) params.set("context_id", contextFilter.id);
-      const data = await responseJson(await fetch(`/api/tasks?${params}`));
+      const data = await responseJson(await fetch(`/api/tasks?${params}`, { signal: controller.signal }));
       if (requestId.current !== currentRequest) return;
       if (data.items.length === 0 && page > 1) setPage(page - 1);
       else {
@@ -175,7 +179,7 @@ export default function TasksView({
         setHasMore(data.hasMore);
       }
     } catch (reason) {
-      if (requestId.current === currentRequest)
+      if (requestId.current === currentRequest && !controller.signal.aborted)
         setError((reason as Error).message);
     } finally {
       if (requestId.current === currentRequest) setLoading(false);
@@ -190,7 +194,8 @@ export default function TasksView({
     setListOptions([]);
     const params = new URLSearchParams();
     if (date) params.set("date", date);
-    fetch(`/api/tasks/references${params.size ? `?${params}` : ""}`)
+    const controller = new AbortController();
+    fetch(`/api/tasks/references${params.size ? `?${params}` : ""}`, { signal: controller.signal })
       .then(responseJson)
       .then((options: TaskContextOption[]) => {
         if (active) setListOptions(options);
@@ -201,7 +206,7 @@ export default function TasksView({
       .finally(() => {
         if (active) setReferencesPending(false);
       });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [date, filtersReady, mode]);
 
   useEffect(() => {
@@ -227,7 +232,7 @@ export default function TasksView({
 
   useEffect(() => {
     if (mode === "list" && filtersReady) void loadTasks();
-    return () => { requestId.current += 1; };
+    return () => { requestId.current += 1; listController.current?.abort(); };
   }, [filtersReady, loadTasks, mode]);
 
   useEffect(() => {
