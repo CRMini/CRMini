@@ -65,6 +65,39 @@ describe("Visão geral", () => {
     ).toHaveAttribute("href", "/contatos/novo");
   });
 
+  it("disponibiliza a linha inteira da oportunidade recente como link para os detalhes", async () => {
+    getDashboardData.mockResolvedValue({
+      opportunities: [
+        {
+          id: "opp-1",
+          name: "Projeto Exemplo",
+          company_name: "Empresa Fictícia",
+          contact_name: "Contato Fictício",
+          status: "Em andamento",
+          value: "1200.00",
+          currency: "BRL",
+          updated_at: "2026-02-01T12:00:00.000Z",
+        },
+      ],
+      metrics: {
+        contactsCount: 0,
+        opportunitiesCount: 1,
+        openOpportunitiesCount: 1,
+        conversionRate: 0,
+        openValueByCurrency: {},
+      },
+    });
+
+    render(await Home());
+
+    const detailsLink = screen.getByRole("link", {
+      name: "Ver detalhes de Projeto Exemplo",
+    });
+    expect(detailsLink).toHaveAttribute("href", "/oportunidades/opp-1");
+    expect(detailsLink).toHaveClass("dashboard-opportunity-row-link");
+    expect(detailsLink.closest("tr")).toHaveClass("dashboard-opportunity-row");
+  });
+
   it("saudação recebe o nome configurado e o exibe no heading", async () => {
     getUserName.mockResolvedValue("Ana");
 

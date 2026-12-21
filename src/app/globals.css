@@ -462,6 +462,21 @@ td {
   padding: 0 15px;
   font-size: 11px;
 }
+main.records-page .dashboard-opportunity-row {
+  position: relative;
+}
+main.records-page .dashboard-opportunity-row-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+main.records-page .dashboard-opportunity-row-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+main.records-page .dashboard-opportunity-row:hover td {
+  background: #fafbf9;
+}
 .contact-cell {
   display: flex;
   align-items: center;

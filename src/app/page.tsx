@@ -126,7 +126,10 @@ export default async function Home() {
                 </thead>
                 <tbody>
                   {opportunities.map((opportunity, index) => (
-                    <tr key={opportunity.id}>
+                    <tr
+                      className="dashboard-opportunity-row"
+                      key={opportunity.id}
+                    >
                       <td>
                         <div className="contact-cell">
                           <span
@@ -145,6 +148,11 @@ export default async function Home() {
                             </small>
                           </span>
                         </div>
+                        <Link
+                          className="dashboard-opportunity-row-link"
+                          href={`/oportunidades/${opportunity.id}`}
+                          aria-label={`Ver detalhes de ${opportunity.name}`}
+                        />
                       </td>
                       <td>
                         <span
