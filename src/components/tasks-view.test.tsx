@@ -192,6 +192,9 @@ describe("TasksView — lista de tarefas", () => {
     });
     render(<TasksView />);
     expect(await screen.findByText("Tarefa 0")).toBeInTheDocument();
+    const pagination = screen.getByRole("navigation", { name: "Páginas de tarefas" });
+    expect(within(pagination).getByRole("combobox", { name: "Tarefas por página" })).toHaveValue("25");
+    expect(within(pagination).getByRole("button", { name: "Próxima" })).toBeEnabled();
     expect(screen.queryByText("Tarefa 26")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Anterior" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Próxima" }));
@@ -344,6 +347,9 @@ describe("TasksView — lista de tarefas", () => {
       await screen.findByRole("heading", { name: "Nenhuma tarefa encontrada" }),
     ).toBeInTheDocument();
     expect(screen.getByText("0 tarefa(s) nesta página")).toBeInTheDocument();
+    const pagination = screen.getByRole("navigation", { name: "Páginas de tarefas" });
+    expect(within(pagination).getByRole("combobox", { name: "Tarefas por página" })).toHaveValue("25");
+    expect(within(pagination).getByRole("button", { name: "Próxima" })).toBeDisabled();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 

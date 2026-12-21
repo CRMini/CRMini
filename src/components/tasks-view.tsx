@@ -595,13 +595,6 @@ export default function TasksView({
             </label>
             {contextFilter.fields}
             <span className="contact-count" aria-live="polite">{visibleTasks.length} tarefa(s) nesta página</span>
-            <label>
-              <span>Tarefas por página</span>
-              <select aria-label="Tarefas por página" value={pageSize}
-                onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
-                {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
-              </select>
-            </label>
           </div>
           {error && <p className="form-error" role="alert">{error}</p>}
           {referencesError && <p className="form-error" role="alert">{referencesError}</p>}
@@ -621,11 +614,18 @@ export default function TasksView({
           ) : error || !visibleTasks.length ? null : (
             <TaskGrid tasks={visibleTasks} label="Lista de tarefas" onChanged={loadTasks} />
           )}
-          {!loading && !error && visibleTasks.length > 0 && (
+          {!loading && !error && (
             <nav className="opportunity-pagination" aria-label="Páginas de tarefas">
+              <label className="pagination-size">
+                <span>Tarefas por página</span>
+                <select aria-label="Tarefas por página" value={pageSize}
+                  onChange={(event) => { setPage(1); setPageSize(Number(event.target.value)); }}>
+                  {[25, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
+                </select>
+              </label>
               <button type="button" className="filter-button" disabled={page === 1} onClick={() => setPage(page - 1)}>Anterior</button>
               <span>Página {page}</span>
-              <button type="button" className="filter-button" disabled={!hasMore} onClick={() => setPage(page + 1)}>Próxima</button>
+              <button type="button" className="filter-button" disabled={!hasMore || visibleTasks.length === 0} onClick={() => setPage(page + 1)}>Próxima</button>
             </nav>
           )}
         </>
