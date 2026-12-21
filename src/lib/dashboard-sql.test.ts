@@ -32,6 +32,29 @@ function runMetrics() {
 beforeEach(cleanTables);
 
 describe("consultas do painel no SQLite", () => {
+  it("preserva centavos por registro, moedas e exclusão de encerradas na consulta real", async () => {
+    const company = await createCompany({
+      company_name: "Painel Sintético",
+      contacts: [{ full_name: "Contato Sintético" }],
+    });
+    const contactId = (getDb().prepare("SELECT id FROM contacts WHERE company_id = ?")
+      .get(company.id) as { id: string }).id;
+    for (const [id, value, currency, status] of [
+      ["tiny-1", "0.005", "BRL", "Em andamento"],
+      ["tiny-2", "0.005", "BRL", "Em andamento"],
+      ["dollar", "0.20", "USD", "Proposta"],
+      ["euro", "1", "EUR", "Desenvolvimento"],
+      ["peso", "10.009", "PES", "Em andamento"],
+      ["won", "9999.99", "BRL", "Ganha"],
+    ]) {
+      getDb().prepare(
+        "INSERT INTO opportunities (id, name, company_id, contact_id, value, currency, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ).run(id, `Oportunidade ${id}`, company.id, contactId, value, currency, status);
+    }
+    expect((await runMetrics()).openValueByCurrency).toEqual({
+      BRL: "0.02", USD: "0.20", EUR: "1.00", PES: "10.01",
+    });
+  });
   it("conta e agrega valores de oportunidades abertas por moeda", async () => {
     const company = await createCompany({
       company_name: "Painel Ltda.",

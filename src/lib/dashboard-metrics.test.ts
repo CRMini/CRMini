@@ -103,4 +103,17 @@ describe("sumOpenValuesByCurrency", () => {
       ]),
     ).toEqual({ BRL: "10.00" });
   });
+
+  it("arredonda cada valor antes de somar sem misturar moedas nem incluir inválidos", () => {
+    expect(
+      sumOpenValuesByCurrency([
+        { currency: "BRL", value: "0.005" },
+        { currency: "BRL", value: "0.005" },
+        { currency: "USD", value: "0.20" },
+        { currency: "EUR", value: "1" },
+        { currency: "PES", value: "10.009" },
+        { currency: "BRL", value: "invalido" },
+      ]),
+    ).toEqual({ BRL: "0.02", USD: "0.20", EUR: "1.00", PES: "10.01" });
+  });
 });

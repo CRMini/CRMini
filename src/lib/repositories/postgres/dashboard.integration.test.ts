@@ -89,6 +89,19 @@ describe.runIf(Boolean(testUrl))("dashboard no PostgreSQL real", () => {
   }
 
   describe("getMetrics", () => {
+    it("preserva arredondamento por linha e separa moedas (banco descartável)", async () => {
+      const { companyId, contactId } = await createCompany("Empresa Sintética");
+      for (const [value, currency] of [
+        ["0.005", "BRL"], ["0.005", "BRL"],
+        ["0.20", "USD"], ["1", "EUR"], ["10.009", "PES"],
+      ]) {
+        await createOpportunityFor(companyId, contactId, { value, currency });
+      }
+      await createOpportunityFor(companyId, contactId, { value: "9999.99", status: "Ganha" });
+      expect((await repo.getMetrics()).openValueByCurrency).toEqual({
+        BRL: "0.02", USD: "0.20", EUR: "1.00", PES: "10.01",
+      });
+    });
     it("conta e agrega valores de oportunidades abertas por moeda", async () => {
       const { companyId, contactId } = await createCompany("Painel Ltda.");
 
