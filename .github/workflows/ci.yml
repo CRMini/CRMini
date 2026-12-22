@@ -9,6 +9,7 @@ on:
     branches:
       - main
   pull_request:
+  workflow_call:
 
 # O CI só lê o código; nenhum passo publica artefatos ou releases.
 permissions:
@@ -17,7 +18,8 @@ permissions:
 # Um push novo no mesmo ref cancela a execução anterior: validar o commit
 # obsoleto não agrega e consome minutos do runner.
 concurrency:
-  group: ci-${{ github.ref }}
+  # Chamadas pelo workflow Container não devem cancelar o CI independente.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -28,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Configurar Node.js
         uses: actions/setup-node@v4
@@ -97,6 +101,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
 
       - name: Configurar Node.js
         uses: actions/setup-node@v4

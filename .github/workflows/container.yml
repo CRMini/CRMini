@@ -1,0 +1,93 @@
+name: Container
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: quality
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout do commit validado
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verificar versão da tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "::error::A tag de release deve seguir vX.Y.Z (sem pré-release ou metadados)."
+            exit 1
+          }
+          test "${TAG#v}" = "$(node -p 'require("./package.json").version')" || {
+            echo "::error::A tag $TAG não corresponde à version do package.json."
+            exit 1
+          }
+      - name: Construir imagem
+        run: docker build -t crmini:smoke .
+      - name: Testar imagem com PostgreSQL descartável
+        run: bash scripts/docker-smoke.sh crmini:smoke
+      # O artefato preserva exatamente a imagem testada; PRs e dispatch não o
+      # geram e não recebem permissão de escrita no registro.
+      - name: Exportar imagem validada
+        if: github.event_name == 'push'
+        run: docker save crmini:smoke -o /tmp/crmini-image.tar
+      - name: Transferir imagem para publicação
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: crmini-image
+          path: /tmp/crmini-image.tar
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push'
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Baixar imagem validada
+        uses: actions/download-artifact@v4
+        with:
+          name: crmini-image
+      - name: Carregar imagem
+        run: docker load -i crmini-image.tar
+      - name: Autenticar no GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+      - name: Publicar imagem do commit
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          image="$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')"
+          if [[ "$REF" == refs/tags/v* ]]; then
+            tag="${REF#refs/tags/}"
+          else
+            tag="sha-$SHA"
+          fi
+          docker tag crmini:smoke "$image:$tag"
+          docker push "$image:$tag"
+          docker logout ghcr.io

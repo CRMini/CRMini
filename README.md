@@ -82,6 +82,16 @@ O schema também pode ser aplicado isoladamente com `npm run db:migrate:postgres
 
 `npm run db:migrate:postgres` aplica as migrations versionadas de `database/postgresql/migrations` em ordem e, em seguida, reaplica `database/postgresql/init.sql` de forma idempotente. Em banco novo, o `init.sql` cria tudo e as migrations entram apenas no registro (`schema_migrations`); em banco existente, só as migrations pendentes rodam, cada uma em transação com `BEGIN`/`COMMIT`/`ROLLBACK`, antes do schema atual. O comando precisa ser executado antes de subir a aplicação. O banco começa vazio: `npm run db:seed` continua sendo exclusivo do SQLite. No desktop, o Electron força `sqlite` e ignora essas variáveis.
 
+### Imagem Docker para o modo web
+
+O `Dockerfile` gera a imagem web standalone com PostgreSQL. Pull requests e
+execuções manuais validam build e smoke sem publicar; pushes em `main`
+publicam `sha-<SHA>` e a mesma tag `vX.Y.Z` da release desktop publica
+`ghcr.io/crmini/crmini:vX.Y.Z` após os gates de CI (sem `latest`).
+Para configuração de runtime, GHCR, Azure Container Apps, migrations, backups,
+retenção e limitações de segurança, veja o
+[guia da imagem web](docs/container-registry.md).
+
 Os testes PostgreSQL usam o serviço **separado** `postgres-test` (container
 `crm-postgres-test`, porta local `127.0.0.1:55432`, usuário `test`, banco
 `crm_test` e dados temporários em `tmpfs`). Docker e Docker Compose são
@@ -152,7 +162,7 @@ A preferência de barra lateral recolhida/expandida é salva em `userData/prefer
 
 ## Distribuição (GitHub Releases)
 
-O aplicativo desktop é distribuído pelo GitHub Releases: enviar uma tag `vX.Y.Z` dispara o workflow `.github/workflows/release.yml`, que gera os instaladores em um runner `windows-latest` e os anexa à release da tag.
+O aplicativo desktop é distribuído pelo GitHub Releases: enviar uma tag `vX.Y.Z` dispara o workflow `.github/workflows/release.yml`, que gera os instaladores em um runner `windows-latest` e os anexa à release da tag. **A mesma tag, no mesmo commit**, dispara `.github/workflows/container.yml` para testar e publicar a imagem web `ghcr.io/crmini/crmini:vX.Y.Z` no GHCR. As duas execuções são independentes: confira ambas antes de anunciar a versão; sucesso de uma não garante sucesso da outra.
 
 Para publicar uma versão:
 
@@ -160,7 +170,7 @@ Para publicar uma versão:
 2. Crie uma tag anotada no mesmo valor, com o prefixo `v`: `git tag -a vX.Y.Z -m "🔖 CRMini X.Y.Z"`.
 3. Envie o commit e a tag: `git push origin main && git push origin vX.Y.Z`.
 
-O critério de escolha do número (SemVer e a política para versões `0.x`) e o checklist completo estão em [`.agents/skills/release-semver/SKILL.md`](./.agents/skills/release-semver/SKILL.md). O workflow falha se a versão da tag (sem o `v`) não for idêntica à `version` do `package.json`. Ele também pode ser executado manualmente (`workflow_dispatch`): nesse caso o build e o empacotamento rodam, mas nenhuma release é publicada; os `.exe` gerados ficam disponíveis no artefato `crmini-windows` da execução (retenção de 7 dias).
+O critério de escolha do número (SemVer e a política para versões `0.x`) e o checklist completo estão em [`.agents/skills/release-semver/SKILL.md`](./.agents/skills/release-semver/SKILL.md). Ambos os workflows exigem tag `vX.Y.Z` idêntica à `version` do `package.json` (sem `v`). Eles também podem ser executados manualmente (`workflow_dispatch`) sem publicar: no desktop, os `.exe` gerados ficam disponíveis no artefato `crmini-windows` da execução (retenção de 7 dias). Consulte [o guia do GHCR](docs/container-registry.md) para permissões de Packages, conferência da imagem e configuração de runtime.
 
 Cada execução disparada por tag publica os dois instaladores e os metadados de atualização (`latest.yml` e `*.blockmap`):
 
@@ -294,6 +304,5 @@ LAYOUT_BASE_URL=http://localhost:3001 npm run layout:check
 ```
 
 O comando imprime uma linha por problema com rota, largura e medida, termina com `X verificações, Y problemas` e sai com código 1 se algo falhar. Listagens vazias impedem a medição de conteúdo cortado; rode `npm run db:seed` para usar os dados de demonstração.
-
 
 Clientes não são excluídos pela aplicação: a ação disponível os desativa e preserva o histórico. Contatos também são desativados em vez de removidos, podendo ser reativados. A duração de projeto é persistida em horas (8 por dia, 40 por semana e 160 por mês). Datas e horários seguem o padrão brasileiro na interface e o fuso `America/Sao_Paulo`; instantes são armazenados em UTC, enquanto campos de data civil permanecem sem conversão de fuso. Logos aceitam PNG, JPG ou WebP até 2 MB; no desktop eles são gravados em `assets/` junto do banco escolhido e, sem o app desktop, em `CRM_ASSETS_DIR` ou `tmp/assets`. A busca pelo site só ocorre por ação do usuário, substitui o logo atual após confirmação, exige site público acessível (endereços privados ou internos são bloqueados) e conexão com a internet. A busca de dados cadastrais é pontual (uma única requisição à home), exige site público, não persiste nada no servidor e nunca substitui um campo preenchido sem confirmação do usuário.
