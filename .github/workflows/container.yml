@@ -1,93 +1,175 @@
 name: Container
 
+# PRs verificam a imagem sem acesso ao registro. O deploy web chama este
+# workflow somente depois de validar o mesmo SHA no CI reutilizável.
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - "v*"
   pull_request:
-  workflow_dispatch:
+  workflow_call:
+    outputs:
+      commit:
+        description: SHA completo do commit validado
+        value: ${{ jobs.publish.outputs.commit }}
+      version_tag:
+        description: Tag web-vX.Y.0 publicada
+        value: ${{ jobs.publish.outputs.version_tag }}
+      digest:
+        description: Digest SHA-256 publicado
+        value: ${{ jobs.publish.outputs.digest }}
+      image:
+        description: Imagem publicada e testada, fixada pelo digest
+        value: ${{ jobs.publish.outputs.image }}
 
 permissions:
   contents: read
 
 jobs:
   quality:
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/ci.yml
 
-  image:
+  pr-smoke:
+    if: github.event_name == 'pull_request'
     needs: quality
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     steps:
-      - name: Checkout do commit validado
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Verificar versão da tag
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          TAG: ${{ github.ref_name }}
+      - name: Construir e testar imagem sem publicar
         run: |
-          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
-            echo "::error::A tag de release deve seguir vX.Y.Z (sem pré-release ou metadados)."
-            exit 1
-          }
-          test "${TAG#v}" = "$(node -p 'require("./package.json").version')" || {
-            echo "::error::A tag $TAG não corresponde à version do package.json."
-            exit 1
-          }
-      - name: Construir imagem
-        run: docker build -t crmini:smoke .
-      - name: Testar imagem com PostgreSQL descartável
-        run: bash scripts/docker-smoke.sh crmini:smoke
-      # O artefato preserva exatamente a imagem testada; PRs e dispatch não o
-      # geram e não recebem permissão de escrita no registro.
-      - name: Exportar imagem validada
-        if: github.event_name == 'push'
-        run: docker save crmini:smoke -o /tmp/crmini-image.tar
-      - name: Transferir imagem para publicação
-        if: github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: crmini-image
-          path: /tmp/crmini-image.tar
-          retention-days: 1
+          docker build -t crmini:smoke .
+          bash scripts/docker-smoke.sh crmini:smoke
 
   publish:
-    if: github.event_name == 'push'
-    needs: image
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
+    environment: ContainerRegistry
+    # A versão é calculada DEPOIS da aprovação, dentro do lock. GitHub só
+    # mantém um pending por grupo (o mais recente substitui o anterior).
+    concurrency:
+      group: web-image-publication
+      cancel-in-progress: false
     permissions:
       contents: read
       packages: write
+    outputs:
+      commit: ${{ github.sha }}
+      version_tag: ${{ steps.version.outputs.tag }}
+      digest: ${{ steps.publish.outputs.digest }}
+      image: ${{ steps.publish.outputs.image }}
+    env:
+      IMAGE: ${{ vars.REGISTRY }}/${{ vars.IMAGE_NAME }}
     steps:
-      - name: Baixar imagem validada
-        uses: actions/download-artifact@v4
+      - name: Marcar início da publicação
+        id: clock
+        run: echo "started=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
         with:
-          name: crmini-image
-      - name: Carregar imagem
-        run: docker load -i crmini-image.tar
-      - name: Autenticar no GHCR
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Conferir configuração do registro
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-      - name: Publicar imagem do commit
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}
-          REF: ${{ github.ref }}
-          SHA: ${{ github.sha }}
+          REGISTRY: ${{ vars.REGISTRY }}
+          IMAGE_NAME: ${{ vars.IMAGE_NAME }}
         run: |
-          image="$(echo "$IMAGE" | tr '[:upper:]' '[:lower:]')"
-          if [[ "$REF" == refs/tags/v* ]]; then
-            tag="${REF#refs/tags/}"
-          else
-            tag="sha-$SHA"
-          fi
-          docker tag crmini:smoke "$image:$tag"
-          docker push "$image:$tag"
-          docker logout ghcr.io
+          set -euo pipefail
+          : "${REGISTRY:?Configure REGISTRY no ambiente ContainerRegistry}"
+          : "${IMAGE_NAME:?Configure IMAGE_NAME no ambiente ContainerRegistry}"
+          [[ "$REGISTRY" == "ghcr.io" ]] || { echo "::error::Este workflow usa GITHUB_TOKEN e exige ghcr.io"; exit 1; }
+      - name: Autenticar no GHCR
+        id: registry_auth
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ vars.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Preparar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Conferir main e escolher próxima versão web
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_NAME: ${{ vars.IMAGE_NAME }}
+        run: |
+          set -euo pipefail
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          [[ "$main" == "$GITHUB_SHA" ]] || { echo "::error::main mudou antes da publicação"; exit 1; }
+          tag="$(node scripts/next-web-image-tag.cjs)"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+      - name: Construir imagem local do SHA validado (sem publicar)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: crmini:smoke
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=CRMini
+            org.opencontainers.image.created=${{ steps.version.outputs.created }}
+            org.opencontainers.image.version=${{ steps.version.outputs.tag }}
+      - name: Testar exatamente a imagem local construída
+        id: smoke
+        run: |
+          set -euo pipefail
+          bash scripts/docker-smoke.sh crmini:smoke
+      - name: Publicar somente a imagem aprovada pelo smoke
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          [[ "$main" == "$GITHUB_SHA" ]] || { echo "::error::main mudou antes da publicação"; exit 1; }
+          local_id="$(docker image inspect crmini:smoke --format '{{.Id}}')"
+          sha_tag="$IMAGE:sha-$GITHUB_SHA"
+          web_tag="$IMAGE:$VERSION"
+          docker tag crmini:smoke "$sha_tag"
+          docker tag crmini:smoke "$web_tag"
+          [[ "$(docker image inspect "$sha_tag" --format '{{.Id}}')" == "$local_id" ]] &&
+          [[ "$(docker image inspect "$web_tag" --format '{{.Id}}')" == "$local_id" ]] || {
+            echo "::error::As tags não apontam para a imagem testada"; exit 1;
+          }
+          docker push "$sha_tag"
+          docker push "$web_tag"
+          # Digest do REGISTRO, não o output do build local: a conversão do
+          # Docker daemon pode alterar o manifest sem alterar o image ID.
+          sha_digest="$(docker buildx imagetools inspect "$sha_tag" --format '{{.Manifest.Digest}}')"
+          web_digest="$(docker buildx imagetools inspect "$web_tag" --format '{{.Manifest.Digest}}')"
+          [[ "$sha_digest" =~ ^sha256:[a-f0-9]{64}$ && "$sha_digest" == "$web_digest" ]] || {
+            echo "::error::Tags publicadas com manifests diferentes"; exit 1;
+          }
+          docker pull "$IMAGE@$sha_digest"
+          [[ "$(docker image inspect "$IMAGE@$sha_digest" --format '{{.Id}}')" == "$local_id" ]] || {
+            echo "::error::O digest do registro não aponta para a imagem testada"; exit 1;
+          }
+          echo "digest=$sha_digest" >> "$GITHUB_OUTPUT"
+          echo "image=$IMAGE@$sha_digest" >> "$GITHUB_OUTPUT"
+      - name: Resumo da imagem
+        if: always()
+        env:
+          VERSION: ${{ steps.version.outputs.tag }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+          PUBLISHED_IMAGE: ${{ steps.publish.outputs.image }}
+          SMOKE: ${{ steps.smoke.outcome }}
+          PUBLISH: ${{ steps.publish.outcome }}
+          REGISTRY_AUTH: ${{ steps.registry_auth.outcome }}
+          STARTED: ${{ steps.clock.outputs.started }}
+        run: |
+          {
+            echo "## Imagem web"
+            echo "- Commit: \`$GITHUB_SHA\` (${GITHUB_REF_NAME})"
+            echo "- Gates: \`concluídos no workflow chamador\`"
+            echo "- Tag: \`${VERSION:-não gerada}\`"
+            echo "- Digest: \`${DIGEST:-não publicado}\`"
+            echo "- Imagem validada: \`${PUBLISHED_IMAGE:-não validada}\`"
+            echo "- Smoke: \`$SMOKE\`"
+            echo "- Publicação (após smoke): \`$PUBLISH\`"
+            echo "- Autenticação GHCR (GITHUB_TOKEN, sem PAT): \`$REGISTRY_AUTH\`"
+            echo "- Duração da publicação: $(( $(date -u +%s) - ${STARTED:-$(date -u +%s)} ))s"
+          } >> "$GITHUB_STEP_SUMMARY"

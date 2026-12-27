@@ -84,10 +84,15 @@ O schema também pode ser aplicado isoladamente com `npm run db:migrate:postgres
 
 ### Imagem Docker para o modo web
 
-O `Dockerfile` gera a imagem web standalone com PostgreSQL. Pull requests e
-execuções manuais validam build e smoke sem publicar; pushes em `main`
-publicam `sha-<SHA>` e a mesma tag `vX.Y.Z` da release desktop publica
-`ghcr.io/crmini/crmini:vX.Y.Z` após os gates de CI (sem `latest`).
+O `Dockerfile` gera a imagem web standalone com PostgreSQL. Pull requests
+validam build e smoke sem publicar. Pushes em `main` e execuções manuais
+**sobre main** chamam gates, publicam `sha-<SHA completo>` e
+`web-vX.Y.0` no GHCR e implantam o digest validado após migrations. Cada
+publicação incrementa o minor a partir da última release desktop publicada e
+da última tag web no pacote GHCR; tags desktop **não** disparam deploy web.
+**Um administrador deve configurar required reviewers nos ambientes
+ContainerRegistry e Production**; referenciá-los no YAML não exige aprovação
+por si só. Não há tag `latest`.
 Para configuração de runtime, GHCR, Azure Container Apps, migrations, backups,
 retenção e limitações de segurança, veja o
 [guia da imagem web](docs/container-registry.md).
@@ -162,7 +167,7 @@ A preferência de barra lateral recolhida/expandida é salva em `userData/prefer
 
 ## Distribuição (GitHub Releases)
 
-O aplicativo desktop é distribuído pelo GitHub Releases: enviar uma tag `vX.Y.Z` dispara o workflow `.github/workflows/release.yml`, que gera os instaladores em um runner `windows-latest` e os anexa à release da tag. **A mesma tag, no mesmo commit**, dispara `.github/workflows/container.yml` para testar e publicar a imagem web `ghcr.io/crmini/crmini:vX.Y.Z` no GHCR. As duas execuções são independentes: confira ambas antes de anunciar a versão; sucesso de uma não garante sucesso da outra.
+O aplicativo desktop é distribuído pelo GitHub Releases: enviar uma tag `vX.Y.Z` dispara apenas `.github/workflows/release.yml`, que gera instaladores em `windows-latest`. A publicação e o deploy web são independentes, exclusivos de pushes em `main` ou dispatch sobre `main`; a tag desktop não os aciona.
 
 Para publicar uma versão:
 
@@ -285,7 +290,7 @@ node .next/standalone/server.js
 
 ### Integração contínua
 
-O workflow [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) roda em push para `main` e em pull requests, no Node.js 22: instala as dependências com `npm ci` e executa `npm run lint`, `npm run coverage` (testes + pisos de cobertura) e `npm run build`. Um push novo no mesmo ref cancela a execução anterior, e o relatório de `coverage/` é publicado como artefato `coverage-report` quando o job falha. `npm run format:check` ainda não é um gate do CI, porque há arquivos preexistentes fora do padrão do Prettier; a verificação continua local, antes do commit.
+No PR, [`.github/workflows/container.yml`](./.github/workflows/container.yml) chama o [CI reutilizável](./.github/workflows/ci.yml) e testa a imagem sem publicar. Para push em `main` ou dispatch sobre `main`, [`.github/workflows/deploy-web.yml`](./.github/workflows/deploy-web.yml) chama o mesmo CI uma vez (lint, cobertura, build e integração PostgreSQL), depois container para publicar e testar a imagem e finalmente Production para migrations e deploy. Atualize checks obrigatórios que apontavam para a execução independente do CI. O relatório de `coverage/` é publicado como artefato `coverage-report` quando o job falha. `npm run format:check` ainda não é um gate do CI.
 
 O workflow [`.github/workflows/release.yml`](./.github/workflows/release.yml) também executa `npm run coverage` antes de empacotar os instaladores, então uma tag `vX.Y.Z` não publica release com teste ou cobertura falhando.
 

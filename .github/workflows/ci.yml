@@ -1,26 +1,15 @@
 name: CI
 
-# Verificação contínua de pushes em `main` e de pull requests: lint, testes com
+# Verificação reutilizável pelo workflow Container: lint, testes com
 # piso de cobertura, testes de integração PostgreSQL e build de produção. Antes
 # disso, essas quebras só apareciam no workflow de release, que empacota no
 # Windows e é caro.
 on:
-  push:
-    branches:
-      - main
-  pull_request:
   workflow_call:
 
 # O CI só lê o código; nenhum passo publica artefatos ou releases.
 permissions:
   contents: read
-
-# Um push novo no mesmo ref cancela a execução anterior: validar o commit
-# obsoleto não agrega e consome minutos do runner.
-concurrency:
-  # Chamadas pelo workflow Container não devem cancelar o CI independente.
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   # Suíte padrão: SQLite em memória, unidades e regras. Não depende de serviço

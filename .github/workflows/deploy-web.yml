@@ -1,0 +1,280 @@
+name: Deploy web
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    if: github.ref == 'refs/heads/main'
+    needs: quality
+    uses: ./.github/workflows/container.yml
+    permissions:
+      contents: read
+      packages: write
+
+  production:
+    if: github.ref == 'refs/heads/main'
+    needs: [quality, image]
+    runs-on: ubuntu-latest
+    environment: Production
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      IMAGE: ${{ needs.image.outputs.image }}
+      VERSION_TAG: ${{ needs.image.outputs.version_tag }}
+      DIGEST: ${{ needs.image.outputs.digest }}
+      RESOURCE_GROUP: ${{ vars.CRMINIWEB_AZURE_RESOURCE_GROUP }}
+      MIGRATION_JOB: ${{ vars.CRMINIWEB_AZURE_MIGRATION_JOB }}
+      APP: ${{ vars.CRMINIWEB_AZURE_CONTAINER_APP }}
+    steps:
+      - name: Marcar início do deploy
+        id: clock
+        run: echo "started=$(date -u +%s)" >> "$GITHUB_OUTPUT"
+      - name: Conferir configuração de produção
+        env:
+          CLIENT_ID: ${{ secrets.CRMINIWEB_AZURE_CLIENT_ID }}
+          TENANT_ID: ${{ secrets.CRMINIWEB_AZURE_TENANT_ID }}
+          SUBSCRIPTION_ID: ${{ secrets.CRMINIWEB_AZURE_SUBSCRIPTION_ID }}
+        run: |
+          set -euo pipefail
+          for name in IMAGE RESOURCE_GROUP MIGRATION_JOB APP CLIENT_ID TENANT_ID SUBSCRIPTION_ID; do
+            [[ -n "${!name}" ]] || { echo "::error::Configuração ausente: $name"; exit 1; }
+          done
+          [[ "$IMAGE" =~ ^[^[:space:]]+@sha256:[a-f0-9]{64}$ ]] || { echo "::error::Imagem não fixada por digest"; exit 1; }
+          [[ "${{ needs.image.outputs.commit }}" == "$GITHUB_SHA" ]] || { echo "::error::SHA da imagem diverge do CI"; exit 1; }
+          [[ "$IMAGE" == *"@$DIGEST" ]] || { echo "::error::Digest diverge do output"; exit 1; }
+      # A aprovação pode ocorrer dias após o push. Não modificar produção com
+      # um commit que já não é a ponta atual de main.
+      - name: Impedir deploy de commit obsoleto
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          [[ "$main" == "$GITHUB_SHA" ]] || {
+            echo "::error::main mudou desde os gates: aprovado $GITHUB_SHA, atual $main"
+            exit 1
+          }
+      - name: Autenticar no Azure via OIDC
+        id: azure_auth
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.CRMINIWEB_AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.CRMINIWEB_AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.CRMINIWEB_AZURE_SUBSCRIPTION_ID }}
+      - name: Conferir recursos e probes existentes
+        id: preflight
+        run: |
+          set -euo pipefail
+          job="$(az containerapp job show -n "$MIGRATION_JOB" -g "$RESOURCE_GROUP" -o json)"
+          config="$(az containerapp show -n "$APP" -g "$RESOURCE_GROUP" -o json)"
+          previous="$(CONFIG="$config" python3 -c 'import json,os; print(json.loads(os.environ["CONFIG"])["properties"].get("latestReadyRevisionName") or "nenhuma")')"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          JOB="$job" CONFIG="$config" python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          job = json.loads(os.environ["JOB"])["properties"]
+          template = job["template"]
+          jobs = template.get("containers", [])
+          if len(jobs) != 1 or jobs[0].get("command") != ["node", "database/postgresql/migrate.cjs"]:
+              sys.exit("::error::Job deve executar node database/postgresql/migrate.cjs em um único container")
+          if job.get("configuration", {}).get("triggerType") != "Manual":
+              sys.exit("::error::Job de migrations deve ser manual")
+          registries = job.get("configuration", {}).get("registries") or []
+          if registries and not any(r.get("server", "").lower() == "ghcr.io" for r in registries):
+              sys.exit("::error::Job de migrations não tem acesso configurado ao GHCR")
+          app = json.loads(os.environ["CONFIG"])["properties"]
+          containers = app["template"]["containers"]
+          if app["configuration"].get("activeRevisionsMode") != "Single":
+              sys.exit("::error::O deploy exige activeRevisionsMode Single")
+          if len(containers) != 1 or not any(
+              probe.get("type", "").lower() == "readiness"
+              for probe in containers[0].get("probes", [])
+          ):
+              sys.exit("::error::Configure readiness probe no único container")
+          PY
+      - name: Confirmar main novamente antes das migrations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          [[ "$main" == "$GITHUB_SHA" ]] || {
+            echo "::error::main mudou antes das migrations: aprovado $GITHUB_SHA, atual $main"
+            exit 1
+          }
+      - name: Fixar digest no template do job de migrations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          [[ "$main" == "$GITHUB_SHA" ]] || { echo "::error::main mudou antes do update do job"; exit 1; }
+          az containerapp job update --name "$MIGRATION_JOB" \
+            --resource-group "$RESOURCE_GROUP" --image "$IMAGE" --output none
+          configured="$(az containerapp job show --name "$MIGRATION_JOB" \
+            --resource-group "$RESOURCE_GROUP" --query 'properties.template.containers[0].image' -o tsv)"
+          [[ "$configured" == "$IMAGE" ]] || { echo "::error::Job não usa o digest esperado"; exit 1; }
+      - name: Executar migrations com o digest validado
+        id: migration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          started="$(date -u +%s)"
+          previous="$(az containerapp job execution list --name "$MIGRATION_JOB" \
+            --resource-group "$RESOURCE_GROUP" --query '[].name' -o tsv)"
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          [[ "$main" == "$GITHUB_SHA" ]] || { echo "::error::main mudou antes do start do job"; exit 1; }
+          execution="$(az containerapp job start --name "$MIGRATION_JOB" \
+            --resource-group "$RESOURCE_GROUP" --query name -o tsv)"
+          [[ -n "$execution" && "$execution" != "None" ]] || { echo "::error::Execução de migration não retornada"; exit 1; }
+          echo "execution=$execution" >> "$GITHUB_OUTPUT"
+          if grep -Fxq -- "$execution" <<< "$previous"; then
+            echo "::error::Job retornou execução anterior: $execution"
+            exit 1
+          fi
+          for attempt in {1..60}; do
+            result="$(az containerapp job execution show --name "$MIGRATION_JOB" \
+              --resource-group "$RESOURCE_GROUP" --job-execution-name "$execution" \
+              --query '[name, properties.status]' -o tsv)"
+            name="$(head -n 1 <<< "$result")"
+            status="$(tail -n 1 <<< "$result")"
+            [[ "$name" == "$execution" ]] || { echo "::error::Execução retornada não corresponde a $execution"; exit 1; }
+            case "$status" in
+              Succeeded)
+                echo "duration=$(( $(date -u +%s) - started ))" >> "$GITHUB_OUTPUT"
+                exit 0 ;;
+              Failed|Stopped|Canceled|Cancelled) echo "::error::Migration $execution: $status"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Migration $execution excedeu 10 minutos"
+          exit 1
+      - name: Implantar exatamente o digest validado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')"
+          [[ "$main" == "$GITHUB_SHA" ]] || { echo "::error::main mudou antes do deploy"; exit 1; }
+          az containerapp update --name "$APP" --resource-group "$RESOURCE_GROUP" \
+            --image "$IMAGE" --output none
+      - name: Verificar última revisão implantada
+        id: revision
+        run: |
+          set -euo pipefail
+          for attempt in {1..60}; do
+            app_json="$(az containerapp show -n "$APP" -g "$RESOURCE_GROUP" -o json)"
+            revision="$(APP_JSON="$app_json" python3 - <<'PY'
+          import json, os
+          app = json.loads(os.environ["APP_JSON"])["properties"]
+          ready = app.get("latestReadyRevisionName")
+          latest = app.get("latestRevisionName")
+          traffic = app.get("configuration", {}).get("ingress", {}).get("traffic", [])
+          if ready and ready == latest and any(
+              (t.get("revisionName") == ready or t.get("latestRevision") is True)
+              and t.get("weight") == 100 for t in traffic
+          ):
+              print(ready)
+          PY
+            )"
+            if [[ -n "$revision" ]]; then
+              details="$(az containerapp revision show -n "$APP" -g "$RESOURCE_GROUP" \
+                --revision "$revision" -o json)"
+              if DETAILS="$details" python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          revision = json.loads(os.environ["DETAILS"])["properties"]
+          containers = revision["template"]["containers"]
+          healthy = (
+              len(containers) == 1
+              and containers[0]["image"] == os.environ["IMAGE"]
+              and revision.get("active") is True
+              and revision.get("healthState") == "Healthy"
+              and revision.get("runningState") == "Running"
+          )
+          sys.exit(0 if healthy else 1)
+          PY
+              then
+                echo "new=$revision" >> "$GITHUB_OUTPUT"
+                echo "Revisão $revision ativa, saudável e no digest esperado"
+                exit 0
+              fi
+            fi
+            sleep 10
+          done
+          echo "::error::Última revisão não ficou saudável no digest esperado em 10 minutos"
+          exit 1
+      # Somente endpoint HTTPS autorizado e acessível do runner. Ingress
+      # privado sem acesso do runner exige monitor dentro da rede, não abertura
+      # de ingress público para satisfazer o workflow.
+      - name: Smoke HTTP autorizado (quando configurado)
+        id: http
+        env:
+          SMOKE_URL: ${{ vars.CRMINIWEB_SMOKE_URL }}
+          SMOKE_TOKEN: ${{ secrets.CRMINIWEB_SMOKE_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$SMOKE_URL" || -n "$SMOKE_TOKEN" ]]; then
+            [[ "$SMOKE_URL" == https://* && -n "$SMOKE_TOKEN" ]] || {
+              echo "::error::Configure ambos CRMINIWEB_SMOKE_URL (HTTPS) e CRMINIWEB_SMOKE_TOKEN"
+              exit 1
+            }
+            curl --fail --silent --show-error --max-time 15 --retry 3 \
+              --header "Authorization: Bearer $SMOKE_TOKEN" "$SMOKE_URL" >/dev/null
+          else
+            echo "Ingress privado: valide HTTP com monitor autorizado dentro da rede"
+          fi
+      - name: Resumo do deploy web
+        if: always()
+        env:
+          GATES: ${{ needs.quality.result }}
+          IMAGE_RESULT: ${{ needs.image.result }}
+          EXECUTION: ${{ steps.migration.outputs.execution }}
+          MIGRATION_RESULT: ${{ steps.migration.outcome }}
+          MIGRATION_DURATION: ${{ steps.migration.outputs.duration }}
+          PREVIOUS: ${{ steps.preflight.outputs.previous }}
+          NEW: ${{ steps.revision.outputs.new }}
+          VALIDATION: ${{ steps.revision.outcome }}
+          HTTP_RESULT: ${{ steps.http.outcome }}
+          AZURE_AUTH: ${{ steps.azure_auth.outcome }}
+          SMOKE_URL: ${{ vars.CRMINIWEB_SMOKE_URL }}
+          STARTED: ${{ steps.clock.outputs.started }}
+        run: |
+          safe_url="não configurada"
+          if [[ -n "$SMOKE_URL" ]]; then
+            safe_url="$(python3 -c 'import os,urllib.parse; u=urllib.parse.urlsplit(os.environ["SMOKE_URL"]); print(urllib.parse.urlunsplit((u.scheme,u.hostname or "",u.path,"","")))')"
+          fi
+          {
+            echo "## Deploy web"
+            echo "- Commit/branch: \`$GITHUB_SHA\` / \`$GITHUB_REF_NAME\`"
+            echo "- Gates CI: \`$GATES\`; build/publicação/smoke da imagem: \`$IMAGE_RESULT\`"
+            echo "- Tag: \`${VERSION_TAG:-não gerada}\`; digest: \`${DIGEST:-não publicado}\`"
+            echo "- Imagem: \`${IMAGE:-não publicada}\`"
+            echo "- Autenticação Azure OIDC: \`$AZURE_AUTH\`; GHCR: GITHUB_TOKEN"
+            echo "- App/job: \`${APP:-não configurado}\` / \`${MIGRATION_JOB:-não configurado}\`"
+            echo "- Migration: \`${EXECUTION:-não iniciada}\` / \`$MIGRATION_RESULT\` (${MIGRATION_DURATION:-n/a}s)"
+            echo "- Revisão anterior/nova: \`${PREVIOUS:-não consultada}\` / \`${NEW:-não verificada}\`"
+            echo "- Validação revisão/HTTP: \`$VALIDATION\` / \`$HTTP_RESULT\`"
+            echo "- URL de smoke (sem query/credenciais): \`$safe_url\`"
+            echo "- Duração do job: $(( $(date -u +%s) - ${STARTED:-$(date -u +%s)} ))s"
+          } >> "$GITHUB_STEP_SUMMARY"
