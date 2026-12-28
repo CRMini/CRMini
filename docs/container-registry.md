@@ -205,6 +205,17 @@ backup e custos **antes** de cada aprovação. Após o deploy, confira a revisã
 o monitor HTTP autenticado dentro da rede e os uploads. Sem required
 reviewers, não há pausa de aprovação.
 
+Em execuções antigas que transferiam `crmini-image` entre jobs, o artefato
+tinha retenção de um dia. Se um rerun apenas de `publish` falhar com
+`Artifact not found`, reexecutar somente esse job não recria a imagem, e o
+rerun usa o workflow do commit original, não o atual. O workflow atual
+constrói, testa e publica a imagem no mesmo job, sem esse artefato. Para
+publicar a ponta atual de `main`, um operador autorizado pode iniciar uma
+nova execução de **Deploy web** por `workflow_dispatch` em `main`, após
+conferir as permissões do GHCR e os pré-requisitos acima. Essa execução
+também pode executar migrations e implantar em produção; confira as
+aprovações e o plano de recuperação antes de iniciá-la.
+
 Se a migration **falhar**, não implante a imagem; identifique a execução
 indicada no resumo, inspecione logs no Azure e confira migrations aplicadas
 e o backup antes de reexecutar. A sequência de arquivos não é transação
