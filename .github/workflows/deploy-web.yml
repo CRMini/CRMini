@@ -41,6 +41,7 @@ jobs:
       MIGRATION_JOB: ${{ vars.CRMINIWEB_AZURE_MIGRATION_JOB }}
       APP: ${{ vars.CRMINIWEB_AZURE_CONTAINER_APP }}
     steps:
+      - uses: actions/checkout@v4
       - name: Marcar início do deploy
         id: clock
         run: echo "started=$(date -u +%s)" >> "$GITHUB_OUTPUT"
@@ -84,31 +85,7 @@ jobs:
           config="$(az containerapp show -n "$APP" -g "$RESOURCE_GROUP" -o json)"
           previous="$(CONFIG="$config" python3 -c 'import json,os; print(json.loads(os.environ["CONFIG"])["properties"].get("latestReadyRevisionName") or "nenhuma")')"
           echo "previous=$previous" >> "$GITHUB_OUTPUT"
-          JOB="$job" CONFIG="$config" python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          job = json.loads(os.environ["JOB"])["properties"]
-          template = job["template"]
-          jobs = template.get("containers", [])
-          if len(jobs) != 1 or jobs[0].get("command") != ["node", "database/postgresql/migrate.cjs"]:
-              sys.exit("::error::Job deve executar node database/postgresql/migrate.cjs em um único container")
-          if job.get("configuration", {}).get("triggerType") != "Manual":
-              sys.exit("::error::Job de migrations deve ser manual")
-          registries = job.get("configuration", {}).get("registries") or []
-          if registries and not any(r.get("server", "").lower() == "ghcr.io" for r in registries):
-              sys.exit("::error::Job de migrations não tem acesso configurado ao GHCR")
-          app = json.loads(os.environ["CONFIG"])["properties"]
-          containers = app["template"]["containers"]
-          if app["configuration"].get("activeRevisionsMode") != "Single":
-              sys.exit("::error::O deploy exige activeRevisionsMode Single")
-          if len(containers) != 1 or not any(
-              probe.get("type", "").lower() == "readiness"
-              for probe in containers[0].get("probes", [])
-          ):
-              sys.exit("::error::Configure readiness probe no único container")
-          PY
+          JOB="$job" CONFIG="$config" python3 scripts/deploy-web-preflight.py
       - name: Confirmar main novamente antes das migrations
         env:
           GH_TOKEN: ${{ github.token }}

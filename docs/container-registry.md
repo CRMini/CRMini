@@ -165,9 +165,40 @@ PostgreSQL descartável e precisa de Docker e `curl` locais.
 
 ## Pré-requisitos manuais no Azure Container Apps
 
-Não há provisionamento Azure neste repositório. Um operador precisa criar o
-Container Apps Environment, a aplicação, a rede/saída para PostgreSQL e um
-registro/secret para a imagem GHCR. Configure manualmente:
+O ambiente `cae-crmini`, a aplicação `crmini-web` e o job manual
+`crmini-migrations` existem no resource group `rg-crmini`; a variável não
+sensível `CRMINIWEB_AZURE_MIGRATION_JOB=crmini-migrations` existe no ambiente
+GitHub Production. O job está provisionado, mas ainda usa a imagem de exemplo
+`mcr.microsoft.com/k8se/quickstart-jobs:latest`, sem comando, args ou variáveis
+de banco. Tem um container de `0.25` CPU / `0.5Gi`, timeout de 1800 segundos,
+zero retries e paralelismo/conclusões de 1. Há referência a um secret de
+registro GHCR no **job**, mas isso não prova que a credencial consegue fazer
+pull; não altere o valor desse secret. A tentativa anterior de criar o job
+com a imagem privada GHCR falhou com `UNAUTHORIZED`; esse recurso parcial
+foi removido. O digest conhecido como executável é
+`ghcr.io/crmini/crmini@sha256:cd314ed302fdabdd4a5616e4bac8959898c367366d35d4de312435fbfadf2e60`,
+mas **não foi validado o pull autenticado pelo Azure com a credencial do job**.
+Não substitua a imagem de exemplo até comprovar esse acesso, nem use o digest
+antigo configurado no app. O app continua em estado `Failed`, sem revisão
+pronta nem probe de readiness. Nenhuma migration foi executada nesta preparação.
+
+O secret `CRM_POSTGRES_URL` existe no repositório GitHub (inspeção somente
+dos nomes, sem ler valores), não no ambiente Production. O job ainda não possui
+secret nem variável `CRM_POSTGRES_URL`. O workflow **não transfere** o secret
+GitHub para o Azure: passá-lo como argumento da CLI exporia a URL na listagem
+de processos. Configure-o manualmente pelo portal Azure, sem copiar o valor
+para comandos, arquivos temporários ou logs. O ambiente Production está sem
+required reviewers: manter essa configuração inalterada não equivale a exigir
+aprovação para um push em `main`.
+
+**Não aprove Production nem inicie o job** antes de completar e verificar
+os pré-requisitos abaixo. O workflow de deploy inicia o job em pushes de
+`main` após as aprovações de Production; o ambiente Production ainda precisa
+ter required reviewers configurados para impedir execuções automáticas sem
+aprovação.
+
+Um operador precisa configurar a rede/saída para o PostgreSQL Supabase,
+credenciais e runtime, sem adicionar valores secretos ao repositório:
 
 1. O workflow usa o digest publicado; para operações manuais, escolha uma tag
    `web-vX.Y.0` ou `sha-<SHA>` publicada e fixe o digest. Se o pacote GHCR for privado, configure credenciais de **leitura**
@@ -182,12 +213,31 @@ registro/secret para a imagem GHCR. Configure manualmente:
 3. Provisione armazenamento persistente para `/app/data/assets` (por exemplo,
    volume Azure Files) e verifique que o mount é gravável pelo usuário `node`.
    Configure backups do PostgreSQL **e** dos logos, retenção e recuperação.
-4. Configure o job manual `CRMINIWEB_AZURE_MIGRATION_JOB` para rodar
-   `node database/postgresql/migrate.cjs` com acesso ao mesmo banco/secret.
-   O workflow atualiza a imagem do template para o digest escolhido, inicia
-   uma execução própria e aguarda seu sucesso
-   antes de atualizar a revisão. Verifique HTTP,
-   conexão com banco e uploads antes de encaminhar tráfego.
+4. Antes de qualquer execução, obtenha a URL de conexão correta por canal
+   seguro; a presença do secret GitHub `CRM_POSTGRES_URL` não configura o job.
+   No **portal Azure**, abra o Container Apps Job `crmini-migrations` e adicione
+   o secret `postgres-url` com a URL; no único container do job, configure
+   `CRM_POSTGRES_URL` como referência ao secret `postgres-url` e
+   `CRM_DB_DRIVER=postgres`. Confira apenas os nomes e a referência, **não**
+   leia nem imprima o valor. Verifique conectividade de rede com o banco e
+   prepare backup antes de executar migrations.
+5. Configure manualmente o job para executar `command: ["node"]` e
+   `args: ["database/postgresql/migrate.cjs"]`. O preflight do deploy exige
+   exatamente essa separação entre comando e argumentos; uma configuração
+   equivalente em uma única string não passa na validação. Valide previamente o acesso de leitura
+   ao pacote GHCR com a credencial já referenciada pelo **job**, sem alterar
+   seu valor. A imagem executável conhecida é
+   `ghcr.io/crmini/crmini@sha256:cd314ed302fdabdd4a5616e4bac8959898c367366d35d4de312435fbfadf2e60`,
+   mas o pull autenticado pelo Azure **não foi verificado**; não atualize a
+   imagem do job sem confirmar o acesso. Se falhar, um operador autorizado
+   deve corrigir a permissão de leitura antes de mudar o template. Ajuste
+   tamanho, timeout e limites conforme aprovação do operador.
+
+Com os pré-requisitos verificados e a aprovação de Production configurada,
+o workflow atualiza o template do job para o digest publicado, inicia sua
+própria execução e aguarda o sucesso antes de atualizar o app. Verifique
+HTTP, conexão com banco e uploads antes de encaminhar tráfego. **Não aprove
+Production nem inicie o job enquanto os pré-requisitos não forem concluídos.**
 
 ## Primeira publicação, recuperação e custos
 
