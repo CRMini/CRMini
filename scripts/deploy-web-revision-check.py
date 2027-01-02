@@ -23,5 +23,21 @@ def ready_revision(app):
     return None
 
 
+def healthy_revision(details, image):
+    revision = details["properties"]
+    containers = revision["template"]["containers"]
+    return (
+        len(containers) == 1
+        and containers[0]["image"] == image
+        and revision.get("active") is True
+        and revision.get("healthState") == "Healthy"
+        and revision.get("runningState") in ("Running", "RunningAtMaxScale")
+    )
+
+
 if __name__ == "__main__":
+    if "DETAILS" in os.environ:
+        raise SystemExit(
+            0 if healthy_revision(json.loads(os.environ["DETAILS"]), os.environ["IMAGE"]) else 1
+        )
     print(ready_revision(json.loads(os.environ["APP_JSON"])) or "")

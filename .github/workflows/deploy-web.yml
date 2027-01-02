@@ -163,22 +163,7 @@ jobs:
             if [[ -n "$revision" ]]; then
               details="$(az containerapp revision show -n "$APP" -g "$RESOURCE_GROUP" \
                 --revision "$revision" -o json)"
-              if DETAILS="$details" python3 - <<'PY'
-          import json
-          import os
-          import sys
-
-          revision = json.loads(os.environ["DETAILS"])["properties"]
-          containers = revision["template"]["containers"]
-          healthy = (
-              len(containers) == 1
-              and containers[0]["image"] == os.environ["IMAGE"]
-              and revision.get("active") is True
-              and revision.get("healthState") == "Healthy"
-              and revision.get("runningState") == "Running"
-          )
-          sys.exit(0 if healthy else 1)
-          PY
+              if DETAILS="$details" python3 scripts/deploy-web-revision-check.py
               then
                 echo "new=$revision" >> "$GITHUB_OUTPUT"
                 echo "Revisão $revision ativa, saudável e no digest esperado"
