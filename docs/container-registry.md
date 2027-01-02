@@ -179,8 +179,23 @@ foi removido. O digest conhecido como executável é
 `ghcr.io/crmini/crmini@sha256:cd314ed302fdabdd4a5616e4bac8959898c367366d35d4de312435fbfadf2e60`,
 mas **não foi validado o pull autenticado pelo Azure com a credencial do job**.
 Não substitua a imagem de exemplo até comprovar esse acesso, nem use o digest
-antigo configurado no app. O app continua em estado `Failed`, sem revisão
-pronta nem probe de readiness. Nenhuma migration foi executada nesta preparação.
+antigo configurado no app. Em consulta somente leitura posterior, o app
+`crmini-web` apresentou uma probe HTTP de readiness em `/`, porta `3000`, e
+`latestReadyRevisionName=crmini-web--0000005`. Portanto, a probe **existe**;
+o estado `Failed` e a ausência de revisão pronta descritos anteriormente não
+devem ser tratados como estado atual. Nenhuma migration nem atualização do app
+foi executada nessa consulta.
+
+`/` não é endpoint de saúde adequado: o dashboard captura falhas de banco e
+ainda retorna HTTP 200. O endpoint `GET /api/health` da versão que contém esta
+alteração devolve 200 somente quando a leitura PostgreSQL funciona e 503 caso
+contrário, sem dados do banco na resposta. Antes de mudar a probe no Azure,
+confirme que a **imagem em execução** inclui essa rota e que ela responde
+corretamente dentro da rede; uma imagem anterior pode devolver 404. Configure
+então a readiness HTTP com caminho `/api/health`, porta `3000` e esquema HTTP
+(TLS é responsabilidade do ingress); ajuste timeout e períodos considerando
+o tempo de conexão ao banco. Não mude a probe para uma rota ausente na imagem
+atual e não execute migrations ou deploy apenas para testar a probe.
 
 O secret `CRM_POSTGRES_URL` existe no repositório GitHub (inspeção somente
 dos nomes, sem ler valores), não no ambiente Production. O job ainda não possui
